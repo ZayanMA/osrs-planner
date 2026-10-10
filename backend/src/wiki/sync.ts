@@ -2,85 +2,36 @@
  * Mirrors the gameplay parts of the OSRS Wiki into backend/data/wiki as markdown files
  * in topic folders, plus an index of titles, aliases and summaries.
  *
- *   npm run wiki:sync            first run downloads everything; later runs fetch only what changed
- *   npm run wiki:sync -- --full  re-download everything
+ * A full sync downloads everything; an incremental one fetches only the pages the wiki's
+ * recent changes say were edited, moved or deleted since the last sync. Run it from the app,
+ * or with `npm run wiki:sync` (see cli.ts).
  *
  * Requests go one at a time with the app's User-Agent, as the wiki asks of API users.
  */
-import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { config } from "../config.js";
 import { wikiUrl } from "../osrs/wiki.js";
-import { classify, fileName, FOLDERS, INDEX_FILE, WIKI_DIR, type IndexEntry, type WikiIndex } from "./mirror.js";
+import { queryPages, sleep, type ApiPage, type Params } from "./api.js";
+import { changesSince, isPending, needsFullSync } from "./changes.js";
+import { classify, fileName, INDEX_FILE, readIndex, WIKI_DIR, type IndexEntry, type WikiIndex } from "./mirror.js";
 import { convertWikitext } from "./wikitext.js";
 
-const API = "https://oldschool.runescape.wiki/api.php";
-/** Recent changes only go back so far; older mirrors get a full re-download. */
-const INCREMENTAL_MAX_AGE_DAYS = 25;
+export type SyncMode = "full" | "incremental";
 
-interface ApiPage {
-  pageid?: number;
-  title: string;
-  missing?: boolean;
-  redirect?: boolean;
-  revisions?: { revid: number; slots: { main: { content: string } } }[];
-  categories?: { title: string }[];
-  /** Titles that redirect to this page. */
-  redirects?: { title: string }[];
+export interface SyncProgress {
+  mode: SyncMode;
+  phase: string;
+  done: number;
+  total?: number;
 }
 
-type Params = Record<string, string>;
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function api<T>(params: Params): Promise<T> {
-  const url = `${API}?${new URLSearchParams({ action: "query", format: "json", formatversion: "2", maxlag: "5", ...params })}`;
-  for (let attempt = 0; ; attempt++) {
-    const res = await fetch(url, { headers: { "User-Agent": config.userAgent } });
-    const retryable = res.status === 429 || res.status >= 500;
-    if (res.ok) {
-      const body = (await res.json()) as T & { error?: { code: string; info: string } };
-      if (body.error?.code === "maxlag" && attempt < 6) {
-        await sleep(5000);
-        continue;
-      }
-      if (body.error) throw new Error(`Wiki API: ${body.error.info}`);
-      return body;
-    }
-    if (!retryable || attempt >= 5) throw new Error(`Wiki API returned HTTP ${res.status}`);
-    await sleep(Number(res.headers.get("retry-after")) * 1000 || 2000 * 2 ** attempt);
-  }
-}
-
-/**
- * Runs a query and all its continuations, yielding each complete batch of pages.
- * A batch can span several responses when one page's categories spill over.
- */
-async function* queryPages(params: Params): AsyncGenerator<ApiPage[]> {
-  let cont: Params = {};
-  let batch = new Map<number | string, ApiPage>();
-  for (;;) {
-    const res = await api<{ query?: { pages?: ApiPage[] }; continue?: Params; batchcomplete?: boolean }>({ ...params, ...cont });
-    for (const page of res.query?.pages ?? []) {
-      const key = page.pageid ?? page.title;
-      const seen = batch.get(key);
-      if (!seen) batch.set(key, page);
-      else {
-        seen.categories = [...(seen.categories ?? []), ...(page.categories ?? [])];
-        seen.redirects = [...(seen.redirects ?? []), ...(page.redirects ?? [])];
-        seen.revisions ??= page.revisions;
-      }
-    }
-    if (res.batchcomplete) {
-      yield [...batch.values()];
-      batch = new Map();
-    }
-    if (!res.continue) break;
-    cont = res.continue;
-    await sleep(150);
-  }
-  if (batch.size) yield [...batch.values()];
+export interface SyncResult {
+  mode: SyncMode;
+  /** Pages in the mirror afterwards. */
+  pages: number;
+  /** Incremental only: pages re-fetched. */
+  fetched?: number;
 }
 
 const PAGE_PROPS: Params = {
@@ -123,26 +74,15 @@ async function writePage(dir: string, page: ApiPage, taken: Set<string>): Promis
   return { title: page.title, path: file, folder, url, summary: converted.summary, aliases: (page.redirects ?? []).map((r) => r.title), revid: rev.revid };
 }
 
-async function loadIndex(): Promise<WikiIndex | null> {
-  try {
-    return JSON.parse(await readFile(path.join(WIKI_DIR, INDEX_FILE), "utf8")) as WikiIndex;
-  } catch {
-    return null;
-  }
-}
-
 async function saveIndex(dir: string, entries: Map<string, IndexEntry>, syncedAt: string): Promise<void> {
   const index: WikiIndex = { syncedAt, pages: [...entries.values()].sort((a, b) => a.path.localeCompare(b.path)) };
-  await writeFile(path.join(dir, INDEX_FILE), JSON.stringify(index));
+  // Write then rename, so the app never reads a half-written index.
+  const file = path.join(dir, INDEX_FILE);
+  await writeFile(`${file}.tmp`, JSON.stringify(index));
+  await rename(`${file}.tmp`, file);
 }
 
-function report(entries: Map<string, IndexEntry>) {
-  const counts = new Map<string, number>();
-  for (const e of entries.values()) counts.set(e.folder, (counts.get(e.folder) ?? 0) + 1);
-  for (const folder of Object.keys(FOLDERS)) console.log(`  ${folder.padEnd(22)} ${counts.get(folder) ?? 0}`);
-}
-
-async function fullSync(): Promise<void> {
+async function fullSync(progress: (p: SyncProgress) => void): Promise<SyncResult> {
   const started = new Date().toISOString();
   // Build into a fresh folder and swap it in at the end, so a failed run leaves the old mirror intact.
   const dir = `${WIKI_DIR}.new`;
@@ -153,17 +93,18 @@ async function fullSync(): Promise<void> {
   const taken = new Set<string>();
   let seen = 0;
   const params = { generator: "allpages", gapnamespace: "0", gapfilterredir: "nonredirects", gaplimit: "50", ...PAGE_PROPS };
+  progress({ mode: "full", phase: "Downloading pages", done: 0 });
   for await (const pages of queryPages(params)) {
     for (const page of pages) {
       seen++;
       const entry = await writePage(dir, page, taken);
       if (entry) entries.set(entry.title, entry);
     }
-    process.stdout.write(`\rRead ${seen} pages, kept ${entries.size}…`);
+    progress({ mode: "full", phase: `Downloading pages (kept ${entries.size})`, done: seen });
   }
-  console.log();
 
   await saveIndex(dir, entries, started);
+  progress({ mode: "full", phase: "Swapping in the new copy", done: seen });
   await rm(WIKI_DIR, { recursive: true, force: true });
   // Windows refuses to rename a folder something has open (a terminal, antivirus); wait and retry.
   for (let attempt = 1; ; attempt++) {
@@ -176,40 +117,31 @@ async function fullSync(): Promise<void> {
       await sleep(3000);
     }
   }
-  console.log(`Mirrored ${entries.size} pages into ${WIKI_DIR}:`);
-  report(entries);
+  return { mode: "full", pages: entries.size };
 }
 
-async function incrementalSync(index: WikiIndex): Promise<void> {
+async function incrementalSync(index: WikiIndex, progress: (p: SyncProgress) => void): Promise<SyncResult> {
   const started = new Date().toISOString();
-  const changed = new Set<string>();
-  let cont: Params = {};
-  for (;;) {
-    const res = await api<{ query: { recentchanges: { title: string; logparams?: { target_title?: string } }[] }; continue?: Params }>({
-      list: "recentchanges", rcnamespace: "0", rcend: index.syncedAt, rcprop: "title|loginfo", rctype: "edit|new|log", rclimit: "max", ...cont,
-    });
-    for (const rc of res.query.recentchanges) {
-      changed.add(rc.title);
-      if (rc.logparams?.target_title) changed.add(rc.logparams.target_title);
-    }
-    if (!res.continue) break;
-    cont = res.continue;
-    await sleep(150);
-  }
-  console.log(`${changed.size} pages changed since ${index.syncedAt}.`);
+  progress({ mode: "incremental", phase: "Checking what changed", done: 0 });
+  // Always ask the wiki again (maxAge 0); only changes since the last check are fetched.
+  const { changes } = await changesSince(index, 0);
 
   const entries = new Map(index.pages.map((e) => [e.title, e]));
   const taken = new Set(index.pages.map((e) => e.path.toLowerCase()));
-  const titles = [...changed];
+  // Pages the mirror already has at their newest revision are skipped.
+  const titles = [...changes].filter(([title, change]) => isPending(change, entries.get(title))).map(([title]) => title);
+
+  const drop = async (title: string) => {
+    const old = entries.get(title);
+    if (!old) return;
+    await rm(path.join(WIKI_DIR, old.path), { force: true });
+    taken.delete(old.path.toLowerCase());
+    entries.delete(title);
+  };
+
+  progress({ mode: "incremental", phase: "Updating pages", done: 0, total: titles.length });
   for (let i = 0; i < titles.length; i += 50) {
     const batch = titles.slice(i, i + 50);
-    const drop = async (title: string) => {
-      const old = entries.get(title);
-      if (!old) return;
-      await rm(path.join(WIKI_DIR, old.path), { force: true });
-      taken.delete(old.path.toLowerCase());
-      entries.delete(title);
-    };
     // redirects=1 swaps each redirect for the page it points to, so a new alias refreshes that page.
     const returned = new Set<string>();
     for await (const pages of queryPages({ titles: batch.join("|"), redirects: "1", ...PAGE_PROPS })) {
@@ -223,22 +155,44 @@ async function incrementalSync(index: WikiIndex): Promise<void> {
     }
     // A mirrored page that came back as something else has become a redirect.
     for (const title of batch) if (!returned.has(title)) await drop(title);
-    process.stdout.write(`\rUpdated ${Math.min(i + 50, titles.length)}/${titles.length}…`);
+    progress({ mode: "incremental", phase: "Updating pages", done: Math.min(i + 50, titles.length), total: titles.length });
   }
-  if (titles.length) console.log();
 
   await saveIndex(WIKI_DIR, entries, started);
-  console.log(`Mirror now has ${entries.size} pages.`);
+  return { mode: "incremental", pages: entries.size, fetched: titles.length };
 }
 
-async function main() {
-  const index = existsSync(path.join(WIKI_DIR, INDEX_FILE)) ? await loadIndex() : null;
-  const ageDays = index ? (Date.now() - Date.parse(index.syncedAt)) / 86_400_000 : Infinity;
-  if (index && !process.argv.includes("--full") && ageDays < INCREMENTAL_MAX_AGE_DAYS) await incrementalSync(index);
-  else await fullSync();
+const LOCK_FILE = path.join(config.dataDir, "wiki-sync.lock");
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: it exists but belongs to someone else.
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 
-main().catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+/** Stops the app and `npm run wiki:sync` from syncing at the same time. */
+async function lock(): Promise<() => Promise<void>> {
+  await mkdir(config.dataDir, { recursive: true });
+  const pid = Number(await readFile(LOCK_FILE, "utf8").catch(() => ""));
+  if (pid && pid !== process.pid && alive(pid)) throw new Error(`A wiki sync is already running (process ${pid}).`);
+  // No lock, or a stale one left by a process that died mid-sync.
+  await writeFile(LOCK_FILE, String(process.pid));
+  return () => rm(LOCK_FILE, { force: true });
+}
+
+/** Brings the mirror up to date: incrementally when it can, otherwise (or with full) from scratch. */
+export async function syncWiki(opts: { full?: boolean; onProgress?: (p: SyncProgress) => void } = {}): Promise<SyncResult> {
+  const progress = opts.onProgress ?? (() => {});
+  const unlock = await lock();
+  try {
+    const index = await readIndex();
+    if (index && !opts.full && !needsFullSync(index)) return await incrementalSync(index, progress);
+    return await fullSync(progress);
+  } finally {
+    await unlock();
+  }
+}

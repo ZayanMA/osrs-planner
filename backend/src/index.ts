@@ -7,6 +7,7 @@ import { createChat, deleteChat, getChat, listChats, saveChat, titleFrom } from 
 import { getPlayer } from "./osrs/player.js";
 import { providers } from "./providers/index.js";
 import { getSettings, MODEL_OPTIONS, SettingsPatch, updateSettings } from "./settings.js";
+import { startSync, wikiStatus } from "./wiki/service.js";
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
@@ -26,6 +27,16 @@ app.patch("/api/settings", async (req, res) => {
   const body = SettingsPatch.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: body.error.message });
   res.json({ ...(await updateSettings(body.data)), options: MODEL_OPTIONS });
+});
+
+app.get("/api/wiki", async (_req, res) => {
+  res.json(await wikiStatus());
+});
+
+app.post("/api/wiki/sync", async (req, res) => {
+  const body = z.object({ full: z.boolean().optional() }).safeParse(req.body ?? {});
+  if (!startSync(body.success ? !!body.data.full : false)) return res.status(409).json({ error: "A wiki sync is already running." });
+  res.status(202).json(await wikiStatus());
 });
 
 app.get("/api/player/:username",async (req, res) => {

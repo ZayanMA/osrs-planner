@@ -49,11 +49,15 @@ Set `ANTHROPIC_API_KEY` in `backend/.env`.
 
 ### Local wiki copy (optional, recommended)
 
+Open **Settings → Local wiki copy → Download** in the app, or run:
+
 ```bash
 cd backend && npm run wiki:sync
 ```
 
-This downloads the gameplay parts of the OSRS Wiki (quests, items, monsters, bosses, NPCs, skills, locations, minigames, diaries and guides) into `backend/data/wiki` as markdown files in topic folders, plus an index of titles, aliases and summaries. The first run takes about 15 minutes; running it again only fetches pages edited since the last sync (or everything, with `npm run wiki:sync -- --full`).
+This downloads the gameplay parts of the OSRS Wiki (quests, items, monsters, bosses, NPCs, skills, locations, minigames, diaries and guides) into `backend/data/wiki` as markdown files in topic folders, plus an index of titles, aliases and summaries. The first run takes about 15 minutes; syncing again only fetches pages edited since the last sync (or everything, with **Full resync** or `npm run wiki:sync -- --full`).
+
+While the app is open it checks the wiki's recent changes every 15 minutes, asking only for changes since its last check. When pages in your copy have been edited on the wiki, a notice offers to sync them. A copy older than 25 days gets downloaded again, because updates rely on the wiki's recent changes list and that only goes back so far.
 
 Once it exists, the AI gets tools to browse, search, grep and read that copy, which is faster and more thorough than the live wiki. The live wiki tools stay available for pages the copy leaves out. Wiki content is [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/), so keep the copy for your own use.
 

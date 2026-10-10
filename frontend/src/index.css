@@ -328,3 +328,12 @@ input, select, textarea {
 @media (max-width: 400px) {
   .player-panel { width: 100%; }
 }
+
+/* Local wiki copy */
+.wiki-notice { display: flex; align-items: center; gap: 10px; }
+.wiki-notice span { flex: 1; }
+.wiki-notice button:not(.icon-button) { padding: 4px 10px; font-size: 13px; }
+.wiki-sync { border-top: 1px solid var(--border); padding-top: 12px; }
+.wiki-sync progress { width: 100%; accent-color: var(--accent); }
+.wiki-sync-actions { display: flex; gap: 8px; margin-top: 4px; }
+button.secondary { background: var(--surface-2); color: var(--text); }

@@ -31,6 +31,19 @@ export interface Settings extends ModelSettings {
   options: { claudeCode: ModelOption[]; anthropic: ModelOption[] };
 }
 
+export interface WikiStatus {
+  available: boolean;
+  syncedAt?: string;
+  pages?: number;
+  needsFull: boolean;
+  outdated: number;
+  created: number;
+  checkedAt?: string;
+  checkError?: string;
+  running: { mode: "full" | "incremental"; phase: string; done: number; total?: number; startedAt: string } | null;
+  last: { ok: boolean; message: string; finishedAt: string } | null;
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   const body = res.status === 204 ? {} : await res.json().catch(() => ({}));
@@ -48,6 +61,8 @@ export const api = {
   createChat: (username?: string) => request<Chat>("/api/chats", json("POST", { username })),
   renameChat: (id: string, title: string) => request<Chat>(`/api/chats/${id}`, json("PATCH", { title })),
   deleteChat: (id: string) => request<unknown>(`/api/chats/${id}`, { method: "DELETE" }),
+  wiki: () => request<WikiStatus>("/api/wiki"),
+  syncWiki: (full = false) => request<WikiStatus>("/api/wiki/sync", json("POST", { full })),
   send: sendMessage,
 };
 

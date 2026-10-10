@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { api, type ModelSettings, type Settings } from "./api";
+import { WikiSyncSection, type useWikiStatus } from "./WikiSync";
 
 interface Props {
+  wiki: ReturnType<typeof useWikiStatus>;
   onClose: () => void;
   /** Called after a save so the AI picker can refresh its "model ..." notes. */
   onSaved: () => void;
 }
 
-export default function SettingsDialog({ onClose, onSaved }: Props) {
+export default function SettingsDialog({ wiki, onClose, onSaved }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -58,6 +60,7 @@ export default function SettingsDialog({ onClose, onSaved }: Props) {
         )}
         {error && <p className="error">{error}</p>}
         {saved && <p className="saved">Saved. New messages use this model.</p>}
+        <WikiSyncSection {...wiki} />
       </div>
     </div>
   );

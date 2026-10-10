@@ -5,6 +5,7 @@ import { api, type ChatSummary, type Message, type Player, type ProviderId, type
 import PlayerPanel from "./PlayerPanel";
 import SettingsDialog from "./SettingsDialog";
 import Sidebar from "./Sidebar";
+import { describeOutOfDate, useWikiStatus, wikiNeedsSync } from "./WikiSync";
 
 const STORAGE_KEY = "osrs-planner:prefs";
 
@@ -120,6 +121,9 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [playerOpen, setPlayerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const wiki = useWikiStatus();
+  // The sync a dismissed out-of-date notice was about; a later sync brings it back when needed.
+  const [wikiDismissed, setWikiDismissed] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const busy = pendingId !== null;
 
@@ -295,6 +299,13 @@ export default function App() {
           </button>
         </header>
         {active && !active.ready && <p className="notice">{active.detail}</p>}
+        {wikiNeedsSync(wiki.status) && wikiDismissed !== wiki.status!.syncedAt && (
+          <p className="notice wiki-notice">
+            <span>{describeOutOfDate(wiki.status!)}</span>
+            <button onClick={() => wiki.sync()}>Sync now</button>
+            <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => setWikiDismissed(wiki.status!.syncedAt!)}>✕</button>
+          </p>
+        )}
 
         <main className="chat">
           {messages.length === 0 && (
@@ -365,7 +376,7 @@ export default function App() {
         open={playerOpen}
         onClose={() => setPlayerOpen(false)}
       />
-      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} onSaved={refreshProviders} />}
+      {settingsOpen && <SettingsDialog wiki={wiki} onClose={() => setSettingsOpen(false)} onSaved={refreshProviders} />}
     </div>
   );
 }

@@ -47,7 +47,12 @@ async function texts(): Promise<Map<string, string>> {
   return l.texts;
 }
 
-const brief = (p: IndexEntry) => ({ title: p.title, path: p.path, summary: p.summary, url: p.url });
+/** The mirror's index, cached until a sync rewrites it; null if there's no mirror yet. */
+export async function mirrorIndex(): Promise<WikiIndex | null> {
+  return mirrorAvailable() ? (await load()).index : null;
+}
+
+const brief =(p: IndexEntry) => ({ title: p.title, path: p.path, summary: p.summary, url: p.url });
 
 export async function listWiki(folder?: string, offset = 0) {
   const { index } = await load();

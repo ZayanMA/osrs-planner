@@ -1,9 +1,19 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { config } from "../config.js";
 
 /** Where `npm run wiki:sync` writes the local copy of the wiki. */
 export const WIKI_DIR = path.join(config.dataDir, "wiki");
 export const INDEX_FILE = "index.json";
+
+/** The mirror's index straight from disk, or null if there's no mirror yet. */
+export async function readIndex(): Promise<WikiIndex | null> {
+  try {
+    return JSON.parse(await readFile(path.join(WIKI_DIR, INDEX_FILE), "utf8")) as WikiIndex;
+  } catch {
+    return null;
+  }
+}
 
 export interface IndexEntry {
   title: string;
