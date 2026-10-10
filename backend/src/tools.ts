@@ -59,7 +59,7 @@ export const tools: PlannerTool[] = [
     name: "get_player",
     description:
       "Get a player's skill levels, combat level, completed/in-progress quests, achievement diaries and boss/minigame counts. " +
-      "Quests and diaries come from the WikiSync RuneLite plugin; if the player hasn't synced, quests is null and you must ask them instead of assuming.",
+      "Quests and diaries come from the WikiSync RuneLite plugin; they are null if the player hasn't synced with it.",
     schema: z.object({ username }),
     run: async ({ username }) => {
       const player = await getPlayer(username);
@@ -80,9 +80,9 @@ export const tools: PlannerTool[] = [
     name: "find_money_makers",
     description:
       "List OSRS Wiki money making guides this player meets the requirements for, sorted by the wiki's estimated profit per hour. " +
-      "Each result has a wiki url to cite. Profit figures use cached wiki prices and assume efficient play. " +
-      "'otherRequirements' is free text (items, diaries) that you must check yourself. " +
-      "Use includeNearMisses to see methods the player is 1-2 requirements away from.",
+      "Each result has a wiki url. Profit figures use cached wiki prices and assume efficient play. " +
+      "'otherRequirements' is free text (items, diaries) that isn't checked against the account. " +
+      "includeNearMisses also returns methods the player is 1-2 requirements away from.",
     schema: z.object({
       username,
       category: z.string().optional().describe("Filter by category substring, e.g. 'Skilling', 'Combat', 'Hunter', 'Processing', 'Collecting'"),
@@ -121,10 +121,10 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "wiki_page",
     description:
-      "Read an OSRS Wiki page as wikitext (truncated to ~15k chars). Read the real page before giving locations, requirements, drops or step-by-step instructions. " +
-      "For long pages, first read without a section to get the section list, then request a section index.",
+      "Read an OSRS Wiki page as wikitext (truncated to ~15k chars). " +
+      "Also returns the page's section list; pass a section index to read just that section.",
     schema: z.object({
-      title: z.string().min(1).describe("Exact page title, e.g. 'Money making guide/Hunting pyre foxes'"),
+      title: z.string().min(1).describe("Exact page title, e.g. 'Dragon Slayer I'"),
       section: z.number().int().min(0).optional(),
     }),
     run: async ({ title, section }) => {
@@ -141,8 +141,7 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "ge_price",
     description:
-      "Live Grand Exchange price for an item from the OSRS Wiki real-time prices API: instant buy/sell price, items traded in the last hour, and the 4-hour buy limit. " +
-      "Check volume before recommending a method that produces a lot of one item.",
+      "Live Grand Exchange price for an item from the OSRS Wiki real-time prices API: instant buy/sell price, items traded in the last hour, and the 4-hour buy limit.",
     schema: z.object({ item: z.string().min(1) }),
     run: async ({ item }) => {
       const price = await lookupPrice(item);
