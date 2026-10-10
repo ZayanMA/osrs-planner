@@ -26,7 +26,7 @@ export const anthropicApiProvider: Provider = {
       : { ready: false, detail: "Set ANTHROPIC_API_KEY in backend/.env to enable." };
   },
 
-  async chat(history, username) {
+  async chat(history, username, emit) {
     if (!config.anthropic.apiKey) throw new Error("ANTHROPIC_API_KEY is not set.");
     client ??= new Anthropic({ apiKey: config.anthropic.apiKey });
     const model = (await getSettings()).anthropicModel;
@@ -39,9 +39,9 @@ export const anthropicApiProvider: Provider = {
     const steps: ToolStep[] = [];
 
     for (let i = 0; i < MAX_ITERATIONS; i++) {
-      const response = await client.beta.messages.create({
+      const stream = client.beta.messages.stream({
         model,
-        max_tokens: 16000,
+        max_tokens: 64000,
         system: systemPrompt(username),
         tools: apiTools,
         messages,
@@ -49,6 +49,9 @@ export const anthropicApiProvider: Provider = {
         // If a safety classifier declines, the API retries on a fallback model instead of refusing outright.
         ...fallback,
       });
+      if (i > 0) emit({ type: "turn" });
+      stream.on("text", (delta) => emit({ type: "text", delta }));
+      const response = await stream.finalMessage();
 
       if (response.stop_reason === "pause_turn") {
         messages.push({ role: "assistant", content: response.content });
@@ -73,7 +76,13 @@ export const anthropicApiProvider: Provider = {
 
       messages.push({ role: "assistant", content: response.content });
       // All results go back in one user message so Claude keeps making parallel calls.
-      const results = await Promise.all(toolUses.map((use) => runTool(use.name, use.input)));
+      const results = await Promise.all(
+        toolUses.map(async (use) => {
+          const result = await runTool(use.name, use.input);
+          emit({ type: "step", step: result.step });
+          return result;
+        }),
+      );
       steps.push(...results.map((r) => r.step));
       messages.push({
         role: "user",

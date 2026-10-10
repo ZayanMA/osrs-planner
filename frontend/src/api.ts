@@ -48,9 +48,45 @@ export const api = {
   createChat: (username?: string) => request<Chat>("/api/chats", json("POST", { username })),
   renameChat: (id: string, title: string) => request<Chat>(`/api/chats/${id}`, json("PATCH", { title })),
   deleteChat: (id: string) => request<unknown>(`/api/chats/${id}`, { method: "DELETE" }),
-  send: (id: string, provider: ProviderId, content: string, username?: string) =>
-    request<Chat>(`/api/chats/${id}/messages`, json("POST", { provider, content, username })),
+  send: sendMessage,
 };
+
+export type LiveEvent =
+  | { type: "step"; step: ToolStep }
+  | { type: "text"; delta: string }
+  | { type: "turn" };
+
+/** Sends a message and calls onEvent as the reply is written; resolves with the saved chat. */
+async function sendMessage(
+  id: string,
+  provider: ProviderId,
+  content: string,
+  username: string | undefined,
+  onEvent: (event: LiveEvent) => void,
+): Promise<Chat> {
+  const res = await fetch(`/api/chats/${id}/messages`, json("POST", { provider, content, username }));
+  if (!res.ok || !res.body) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? `Request failed (${res.status})`);
+  }
+
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value;
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      const event = JSON.parse(line) as LiveEvent | { type: "done"; chat: Chat };
+      if (event.type === "done") return event.chat;
+      onEvent(event);
+    }
+  }
+  throw new Error("The connection closed before the reply finished. Reopen the chat to see if it was saved.");
+}
 
 function json(method: string, body: unknown): RequestInit {
   return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };

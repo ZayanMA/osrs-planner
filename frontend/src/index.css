@@ -164,7 +164,10 @@ input, select, textarea {
 .msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-text); max-width: 85%; }
 .msg.assistant { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); }
 .msg.error { color: var(--danger); }
-.msg.thinking { color: var(--muted); font-style: italic; }
+.msg .thinking { color: var(--muted); font-style: italic; }
+/* A blinking caret while the reply is still being written. */
+.msg.live:not(:has(.thinking))::after { content: "▍"; color: var(--accent); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
 .msg h1, .msg h2, .msg h3 { font-size: 16px; margin: 0.8em 0 0.3em; }
 .msg ul, .msg ol { padding-left: 1.3em; margin: 0.4em 0; }
 .msg a { color: var(--accent); }

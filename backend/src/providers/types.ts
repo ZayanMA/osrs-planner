@@ -12,10 +12,19 @@ export interface ChatResult {
   steps: ToolStep[];
 }
 
+/** Progress reported while a reply is being written, for the UI to show live. */
+export type ChatEvent =
+  | { type: "step"; step: ToolStep }
+  | { type: "text"; delta: string }
+  /** The model started a new turn; text sent so far was interim and is replaced. */
+  | { type: "turn" };
+
+export type Emit = (event: ChatEvent) => void;
+
 export interface Provider {
   id: ProviderId;
   label: string;
   /** Cheap config check so the UI can grey out providers that can't work. */
   status(): Promise<{ ready: boolean; detail: string }>;
-  chat(history: ChatTurn[], username?: string): Promise<ChatResult>;
+  chat(history: ChatTurn[], username: string | undefined, emit: Emit): Promise<ChatResult>;
 }

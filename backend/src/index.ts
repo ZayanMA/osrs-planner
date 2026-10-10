@@ -94,13 +94,21 @@ app.post("/api/chats/:id/messages", async (req, res) => {
   Object.assign(chat, { username, provider, updatedAt: now() });
   await saveChat(chat);
 
+  // The reply streams as newline-delimited JSON: live events while it's written,
+  // then { type: "done", chat }. If the browser goes away, the reply still finishes and saves.
+  res.status(200).set({ "Content-Type": "application/x-ndjson", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
+  res.flushHeaders();
+  const send = (event: object) => {
+    if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(event)}\n`);
+  };
+
   inFlight.add(chat.id);
   try {
     const history = chat.messages
       .filter((m) => !m.error)
       .slice(-HISTORY_LIMIT)
       .map(({ role, content }) => ({ role, content }));
-    const result = await providers[provider].chat(history, username);
+    const result = await providers[provider].chat(history, username, send);
     chat.messages.push({ role: "assistant", content: result.reply, steps: result.steps, createdAt: now() });
   } catch (err) {
     console.error(`[chat:${provider}]`, err);
@@ -111,7 +119,8 @@ app.post("/api/chats/:id/messages", async (req, res) => {
 
   chat.updatedAt = now();
   await saveChat(chat);
-  res.json(chat);
+  send({ type: "done", chat });
+  res.end();
 });
 
 app.use("/api", (err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

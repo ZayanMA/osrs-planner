@@ -42,10 +42,11 @@ function ExternalLink(props: ComponentProps<"a">) {
   return <a {...props} target="_blank" rel="noopener noreferrer" />;
 }
 
-function Steps({ steps }: { steps: ToolStep[] }) {
+function Steps({ steps, live }: { steps: ToolStep[]; live?: boolean }) {
+  const things = `${steps.length} thing${steps.length === 1 ? "" : "s"}`;
   return (
     <details className="steps" open>
-      <summary>Checked {steps.length} thing{steps.length === 1 ? "" : "s"} before answering</summary>
+      <summary>{live ? `Checked ${things} so far…` : `Checked ${things} before answering`}</summary>
       <ol>
         {steps.map((s, i) => (
           <li key={i} className={s.ok ? "" : "failed"}>
@@ -110,6 +111,8 @@ export default function App() {
   const [draft, setDraft] = useState("");
   // The chat currently waiting on a reply; you can browse other chats meanwhile.
   const [pendingId, setPendingId] = useState<string | null>(null);
+  // The reply being written for pendingId, as it streams in.
+  const [live, setLive] = useState<{ steps: ToolStep[]; text: string } | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [playerOpen, setPlayerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -190,6 +193,12 @@ export default function App() {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, busy]);
 
+  useEffect(() => {
+    // Follow the reply as it's written, unless the reader has scrolled up to look at something.
+    const fromBottom = document.documentElement.scrollHeight - window.scrollY - window.innerHeight;
+    if (live && fromBottom < 250) endRef.current?.scrollIntoView({ behavior: "auto" });
+  }, [live]);
+
   async function loadPlayer(name: string) {
     setPlayerError(null);
     try {
@@ -216,8 +225,16 @@ export default function App() {
         setActive(id);
       }
       setPendingId(id);
+      setLive({ steps: [], text: "" });
       refreshChats();
-      const chat = await api.send(id, provider, content, player?.username);
+      const chat = await api.send(id, provider, content, player?.username, (event) => {
+        setLive((l) => {
+          if (!l) return l;
+          if (event.type === "step") return { ...l, steps: [...l.steps, event.step] };
+          if (event.type === "text") return { ...l, text: l.text + event.delta };
+          return { ...l, text: "" }; // New turn: what came before was interim.
+        });
+      });
       if (activeRef.current === id) setMessages(chat.messages);
     } catch (err) {
       if (activeRef.current === id) {
@@ -225,6 +242,7 @@ export default function App() {
       }
     } finally {
       setPendingId(null);
+      setLive(null);
       refreshChats();
     }
   }
@@ -296,8 +314,15 @@ export default function App() {
               {!!m.steps?.length && <Sources steps={m.steps} reply={m.content} />}
             </div>
           ))}
-          {pendingId !== null && pendingId === activeId && (
-            <div className="msg assistant thinking">Checking your account and the wiki…</div>
+          {pendingId !== null && pendingId === activeId && live && (
+            <div className="msg assistant live">
+              {live.steps.length > 0 && <Steps steps={live.steps} live />}
+              {live.text ? (
+                <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ExternalLink }}>{live.text}</ReactMarkdown>
+              ) : (
+                <p className="thinking">{live.steps.length ? "Working it out…" : "Checking your account and the wiki…"}</p>
+              )}
+            </div>
           )}
           <div ref={endRef} />
         </main>

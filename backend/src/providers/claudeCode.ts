@@ -36,7 +36,7 @@ export const claudeCodeProvider: Provider = {
     return { ready: true, detail: `Uses the Claude account you're logged into with Claude Code on this machine, model ${claudeCodeModel}.` };
   },
 
-  async chat(history, username) {
+  async chat(history, username, emit) {
     const steps: ToolStep[] = [];
     const server = createSdkMcpServer({
       name: "osrs",
@@ -49,6 +49,7 @@ export const claudeCodeProvider: Provider = {
           async (args) => {
             const result = await runTool(t.name, args);
             steps.push(result.step);
+            emit({ type: "step", step: result.step });
             return { content: [{ type: "text", text: result.output }], isError: !result.ok };
           },
           { annotations: { readOnlyHint: true } },
@@ -69,12 +70,22 @@ export const claudeCodeProvider: Provider = {
         settingSources: [],
         persistSession: false,
         maxTurns: 25,
+        includePartialMessages: true,
         env: subprocessEnv(),
       },
     });
 
     try {
+      let turns = 0;
       for await (const message of conversation) {
+        if (message.type === "stream_event") {
+          const { event } = message;
+          if (event.type === "message_start" && turns++ > 0) emit({ type: "turn" });
+          if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+            emit({ type: "text", delta: event.delta.text });
+          }
+          continue;
+        }
         if (message.type !== "result") continue;
         if (message.subtype !== "success") throw new Error(`Claude Code stopped: ${message.subtype}`);
         // Auth and API failures arrive as a "success" result flagged is_error, with the message as the result text.
