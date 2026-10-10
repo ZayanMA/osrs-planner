@@ -1,0 +1,127 @@
+:root {
+  --bg: #f4efe4;
+  --surface: #fffaf0;
+  --surface-2: #ebe2cf;
+  --text: #2b2418;
+  --muted: #6e6250;
+  --accent: #8a5a12;
+  --accent-text: #fff8ea;
+  --border: #d6c9ae;
+  --ok: #2f6b2f;
+  --warn: #9a5b00;
+  --danger: #a32d2d;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1b1712;
+    --surface: #25201a;
+    --surface-2: #2f2920;
+    --text: #efe6d4;
+    --muted: #a8997f;
+    --accent: #e0a33a;
+    --accent-text: #1b1712;
+    --border: #3d3528;
+    --ok: #7cc47c;
+    --warn: #e6a94a;
+    --danger: #ef8a8a;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+button, input, select, textarea { font: inherit; color: inherit; }
+
+button {
+  background: var(--accent);
+  color: var(--accent-text);
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 14px;
+  cursor: pointer;
+  font-weight: 600;
+}
+button:disabled { opacity: 0.5; cursor: default; }
+
+input, select, textarea {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.app {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 16px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.topbar h1 { font-size: 20px; margin: 0; color: var(--accent); }
+.provider { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.provider select { max-width: 260px; }
+
+.notice { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); color: var(--warn); font-size: 13px; }
+
+.player form { display: flex; gap: 8px; }
+.player input { flex: 1; min-width: 0; }
+.error { color: var(--danger); margin: 6px 0 0; font-size: 14px; }
+
+.card {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.card strong { color: var(--text); font-size: 14px; }
+.card .ok { color: var(--ok); }
+.card .warn { color: var(--warn); }
+
+.chat { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+
+.empty { text-align: center; color: var(--muted); padding: 24px 0; }
+.suggestions { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.suggestions button {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-weight: 400;
+  max-width: 100%;
+}
+
+.msg { padding: 10px 14px; border-radius: 12px; max-width: 100%; overflow-wrap: anywhere; }
+.msg p { margin: 0.4em 0; }
+.msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-text); max-width: 85%; }
+.msg.assistant { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); }
+.msg.error { color: var(--danger); }
+.msg.thinking { color: var(--muted); font-style: italic; }
+.msg h1, .msg h2, .msg h3 { font-size: 16px; margin: 0.8em 0 0.3em; }
+.msg ul, .msg ol { padding-left: 1.3em; margin: 0.4em 0; }
+.msg a { color: var(--accent); }
+.msg table { border-collapse: collapse; display: block; overflow-x: auto; font-size: 13px; }
+.msg th, .msg td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
+
+.tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tools span { font-size: 11px; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 2px 8px; }
+
+.composer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 8px 0 4px; background: var(--bg); }
+.composer textarea { flex: 1; resize: none; min-width: 0; }

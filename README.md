@@ -1,0 +1,65 @@
+# OSRS Planner
+
+A self-hosted AI planner for Old School RuneScape. It looks up your real account (skills, quests, diaries) and the OSRS Wiki, then recommends money makers, quests and goals that fit what you can actually do, with the catches spelled out up front.
+
+You choose which AI runs it:
+
+| Provider | What it uses | Cost |
+|---|---|---|
+| **Claude Code** (default) | The Claude account you're logged into with Claude Code on your machine | Counts toward your Claude subscription usage |
+| **Anthropic API** | Your own `ANTHROPIC_API_KEY` | Pay per use |
+| **Local model** | [Ollama](https://ollama.com) running on your machine | Free, but weaker at following the "check the wiki first" rules |
+
+This app never asks for, sees or stores your Claude login. In Claude Code mode it runs the Claude Code bundled with the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk), which uses your existing login on your machine. You're responsible for using your own Claude account in line with Anthropic's terms.
+
+## What it knows
+
+| Data | Source |
+|---|---|
+| Skill levels, boss and minigame counts | [OSRS Hiscores](https://secure.runescape.com/m=hiscore_oldschool/overall) |
+| Quests and achievement diaries | [WikiSync](https://oldschool.runescape.wiki/w/RuneScape:WikiSync), a RuneLite plugin. Install it and log in once. |
+| Money makers and their requirements | The OSRS Wiki's money making guide data |
+| Guides, locations, drops | The OSRS Wiki |
+| Live GE prices and volume | [OSRS Wiki real-time prices](https://prices.runescape.wiki) |
+
+Without WikiSync, the planner still has your levels but asks you about quests instead of guessing.
+
+## Setup
+
+You need Node.js 20 or newer.
+
+```bash
+git clone https://github.com/ZayanMA/osrs-planner
+cd osrs-planner/frontend && npm install && npm run build
+cd ../backend && npm install && cp .env.example .env
+npm run build && npm start
+```
+
+Open http://127.0.0.1:4100.
+
+### Claude Code mode
+
+Log in to Claude Code once on the same machine: run `claude` in a terminal and use `/login`. If you don't have the `claude` command, [install Claude Code](https://code.claude.com/docs) first.
+
+Claude Code mode ignores any `ANTHROPIC_API_KEY` in `.env`, so it always uses your login rather than the key.
+
+### API key mode
+
+Set `ANTHROPIC_API_KEY` in `backend/.env`. The default model is `claude-opus-5-5`. Change it with `ANTHROPIC_MODEL`.
+
+### Local model mode
+
+Install Ollama and pull a model that supports tool calling, for example `ollama pull qwen3:8b`. Then set `OLLAMA_MODEL` in `.env` if you use a different model.
+
+## Development
+
+```bash
+cd backend && npm run dev     # API on :4100, restarts on change
+cd frontend && npm run dev    # UI on :5173, proxies /api to the backend
+```
+
+The tools the AI can call are defined once in `backend/src/tools.ts`. Each provider in `backend/src/providers/` adapts them to its own tool format.
+
+## Security
+
+The server listens on `127.0.0.1` only. Don't expose it to a network without adding your own authentication: anyone who can reach it can spend your Claude usage or API credit.
