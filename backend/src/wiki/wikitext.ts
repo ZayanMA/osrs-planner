@@ -1,0 +1,274 @@
+/**
+ * Turns OSRS Wiki wikitext into readable markdown for the local mirror: links become
+ * plain text, common templates become words ("{{SCP|Attack|40}}" -> "40 Attack"), drop
+ * tables become lists and the page's infobox is pulled out as structured fields.
+ */
+
+interface Template {
+  name: string;
+  /** Positional params, already converted. */
+  args: string[];
+  /** Named params, already converted. */
+  params: Record<string, string>;
+}
+
+/** Index just past the "}}" / "]]" that closes the opener at `start`, or -1. */
+function findClose(text: string, start: number, open: string, close: string): number {
+  let depth = 0;
+  for (let i = start; i < text.length - 1; i++) {
+    const pair = text.slice(i, i + 2);
+    if (pair === open) {
+      depth++;
+      i++;
+    } else if (pair === close) {
+      depth--;
+      i++;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return -1;
+}
+
+/** Splits on "|" that isn't inside a nested template or link. */
+function splitTopLevel(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let last = 0;
+  for (let i = 0; i < text.length; i++) {
+    const pair = text.slice(i, i + 2);
+    if (pair === "{{" || pair === "[[") {
+      depth++;
+      i++;
+    } else if (pair === "}}" || pair === "]]") {
+      depth--;
+      i++;
+    } else if (text[i] === "|" && depth === 0) {
+      parts.push(text.slice(last, i));
+      last = i + 1;
+    }
+  }
+  parts.push(text.slice(last));
+  return parts;
+}
+
+function parseTemplate(inner: string): Template {
+  const [rawName, ...rest] = splitTopLevel(inner);
+  const t: Template = { name: rawName.trim().replace(/_/g, " ").toLowerCase(), args: [], params: {} };
+  for (const part of rest) {
+    const eq = part.indexOf("=");
+    // "=" inside a nested template or link isn't a param name separator.
+    const before = eq === -1 ? "" : part.slice(0, eq);
+    if (eq !== -1 && !/[{[]/.test(before)) t.params[before.trim().toLowerCase()] = inline(part.slice(eq + 1)).trim();
+    else t.args.push(inline(part).trim());
+  }
+  return t;
+}
+
+const DROP = new Set([
+  "dropstablehead", "dropstablebottom", "dropstableheadalt", "refn", "efn", "citation", "external", "has quick guide",
+  "questreqstart", "clear", "reflist", "notelist", "otheruses", "redirect", "about", "fact", "cn", "citation needed",
+  "stub", "incomplete", "update", "relativelocation", "map", "listen", "sic", "anchor", "!", "=", "-", "toc", "dpl",
+  "has calculator", "has strategy guide", "flipped", "hasdisambig", "combatstyles",
+]);
+
+/** Renders one template as text. Infoboxes are handled separately and render as nothing here. */
+function renderTemplate(t: Template): string {
+  const { name, args, params } = t;
+  const a0 = args[0] ?? "";
+  if (name.startsWith("#") || name.startsWith("cite") || DROP.has(name)) return "";
+  // The first infobox becomes the page's fields; later ones (e.g. item combat bonuses) stay as text.
+  if (name.startsWith("infobox")) return renderFields(params);
+  if (name.startsWith("navbox") || name.endsWith(" navbox") || name.endsWith(" nav")) return "";
+
+  switch (name) {
+    case "scp":
+    case "skill clickpic": {
+      const level = args[1] ?? params.level ?? "";
+      if (/^quests?$/i.test(a0)) return level;
+      return level ? `${level} ${a0}` : a0;
+    }
+    case "plink":
+    case "plinkp":
+    case "plinkt":
+    case "plinkcontents":
+      return params.txt || params.text || a0;
+    case "coins":
+      return `${a0} coins`;
+    case "kg":
+      return `${a0} kg`;
+    case "nowrap":
+    case "nobr":
+    case "tooltip":
+    case "hover":
+      return a0;
+    case "boostable":
+      return /^y/i.test(a0) ? " (boostable)" : /^n/i.test(a0) ? " (not boostable)" : "";
+    case "main":
+      return `(Main article: ${args.join(", ")})`;
+    case "see also":
+      return `(See also: ${args.join(", ")})`;
+    case "members":
+      return /^y/i.test(a0) ? "(members)" : "";
+    case "dropsline": {
+      const qty = params.quantity ? ` × ${params.quantity}` : "";
+      const rarity = params.rarity ? ` (${params.rarity}${params.raritynotes ? `, ${params.raritynotes}` : ""})` : "";
+      return `\n- ${params.name ?? a0}${qty}${rarity}`;
+    }
+    case "recommended equipment":
+    case "quest details":
+    case "mmgtable":
+    case "mmgsection":
+    case "diary tasks":
+      return renderFields(params, args);
+  }
+
+  // Unknown templates: big ones (lots of named fields) keep their fields, short ones keep their text.
+  const named = Object.entries(params).filter(([, v]) => v);
+  if (named.length >= 2) return renderFields(params, args);
+  return args.filter(Boolean).join(", ");
+}
+
+function renderFields(params: Record<string, string>, args: string[] = []): string {
+  const lines = Object.entries(params)
+    .filter(([k, v]) => v && !/^(image|map|.*map|.*image)\d*$/.test(k))
+    .map(([k, v]) => {
+      const label = k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, " ");
+      return v.includes("\n") ? `\n${label}:\n${v}` : `\n${label}: ${v}`;
+    });
+  const extra = args.filter(Boolean).map((v) => `\n${v}`);
+  return `${lines.join("")}${extra.join("")}\n`;
+}
+
+function replaceTemplates(text: string, render: (t: Template) => string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const start = text.indexOf("{{", i);
+    if (start === -1) break;
+    // "{{{param}}}" is template-parameter syntax; skip past it.
+    const end = findClose(text, start, "{{", "}}");
+    if (end === -1) break;
+    out += text.slice(i, start) + render(parseTemplate(text.slice(start + 2, end - 2)));
+    i = end;
+  }
+  return out + text.slice(i);
+}
+
+function replaceLinks(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const start = text.indexOf("[[", i);
+    if (start === -1) break;
+    const end = findClose(text, start, "[[", "]]");
+    if (end === -1) break;
+    const inner = text.slice(start + 2, end - 2);
+    const parts = splitTopLevel(inner);
+    const target = parts[0].trim();
+    let shown = "";
+    if (!/^(file|image|category|media|[a-z]{2,3}):/i.test(target)) {
+      shown = parts.length > 1 ? parts[parts.length - 1] : target.replace(/^:/, "").split("#").pop()!;
+      shown = replaceLinks(shown);
+    }
+    // Trailing letters stick to the link in wikitext: [[plank]]s -> planks.
+    out += text.slice(i, start) + shown;
+    i = end;
+  }
+  return out + text.slice(i);
+}
+
+/** Converts a fragment (template param, cell, line) without block-level handling. */
+function inline(text: string): string {
+  return replaceLinks(replaceTemplates(text, renderTemplate))
+    .replace(/\[(https?:\/\/[^\s\]]+)\s+([^\]]+)\]/g, "$2")
+    .replace(/\[(https?:\/\/[^\s\]]+)\]/g, "$1")
+    .replace(/'''''(.+?)'''''/g, "***$1***")
+    .replace(/'''(.+?)'''/g, "**$1**")
+    .replace(/''(.+?)''/g, "*$1*");
+}
+
+function convertTables(text: string): string {
+  return text.replace(/^\{\|[\s\S]*?^\|\}/gm, (table) => {
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let caption = "";
+    for (const raw of table.split("\n").slice(1, -1)) {
+      const line = raw.trim();
+      if (line.startsWith("|-")) {
+        if (row.length) rows.push(row);
+        row = [];
+      } else if (line.startsWith("|+")) {
+        caption = line.slice(2).trim();
+      } else if (line.startsWith("!") || line.startsWith("|")) {
+        const cells = line.slice(1).split(line.startsWith("!") ? /!!|\|\|/ : /\|\|/);
+        for (const cell of cells) {
+          // "style=... | content": the part after the first top-level pipe is the content.
+          const parts = splitTopLevel(cell);
+          const content = parts.length > 1 && /=/.test(parts[0]) && !/[[{]/.test(parts[0]) ? parts.slice(1).join("|") : cell;
+          row.push(content.trim());
+        }
+      } else if (row.length) {
+        row[row.length - 1] += ` ${line}`;
+      }
+    }
+    if (row.length) rows.push(row);
+    const body = rows.filter((r) => r.some(Boolean)).map((r) => `| ${r.join(" | ")} |`).join("\n");
+    return `${caption ? `${caption}\n` : ""}${body}`;
+  });
+}
+
+export interface ConvertedPage {
+  /** Fields from the page's first infobox, e.g. { members: "Yes", difficulty: "Experienced" }. */
+  infobox: Record<string, string>;
+  infoboxType?: string;
+  markdown: string;
+  /** First sentence of the intro. */
+  summary: string;
+}
+
+export function convertWikitext(wikitext: string): ConvertedPage {
+  let infobox: Record<string, string> = {};
+  let infoboxType: string | undefined;
+
+  let text = wikitext
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<ref[^>/]*\/>/gi, "")
+    .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, "")
+    .replace(/<gallery[^>]*>[\s\S]*?<\/gallery>/gi, "")
+    .replace(/<(noinclude|includeonly)>[\s\S]*?<\/\1>/gi, "")
+    .replace(/__[A-Z]+__/g, "");
+
+  // Pull out the first infobox as fields before the rest is flattened.
+  text = replaceTemplates(text, (t) => {
+    if (!infoboxType && t.name.startsWith("infobox")) {
+      infoboxType = t.name.replace(/^infobox\s*/, "");
+      infobox = Object.fromEntries(
+        Object.entries(t.params).filter(([k, v]) => v && !/(image|map|^id\d*$|^aka$|^update\d*$|^removal|^dropversion)/.test(k)),
+      );
+      return "";
+    }
+    return renderTemplate(t);
+  });
+
+  text = convertTables(text)
+    // Block syntax first, while "*" and "#" at a line start can only mean lists:
+    // bold ('''x''' -> **x**) and markdown headings (## x) would otherwise look like lists.
+    .replace(/^(\*+)\s*/gm, (_m, stars: string) => `${"  ".repeat(stars.length - 1)}- `)
+    .replace(/^(#+)\s*/gm, (_m, hashes: string) => `${"  ".repeat(hashes.length - 1)}1. `)
+    .replace(/^(={2,6})\s*(.+?)\s*\1\s*$/gm, (_m, eq: string, title: string) => `${"#".repeat(eq.length)} ${title}`)
+    .replace(/^;\s*(.+)$/gm, "'''$1'''")
+    .replace(/^:+\s*/gm, "");
+  text = inline(text)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/?[a-z][^>]*>/gi, "")
+    .replace(/&nbsp;/g, " ")
+    // "{{SCP|Crafting|8}} [[Crafting]]" shows as icon + level + link; keep one skill name.
+    .replace(/\b(\d[\d,]*) ([A-Z][a-z]+) \2\b/g, "$1 $2")
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  const intro = text.split(/\n#/)[0].replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+  const summary = (intro.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? intro).slice(0, 300);
+  return { infobox, infoboxType, markdown: text, summary };
+}

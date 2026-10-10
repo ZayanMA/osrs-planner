@@ -47,6 +47,16 @@ Claude Code mode ignores any `ANTHROPIC_API_KEY` in `.env`, so it always uses yo
 
 Set `ANTHROPIC_API_KEY` in `backend/.env`.
 
+### Local wiki copy (optional, recommended)
+
+```bash
+cd backend && npm run wiki:sync
+```
+
+This downloads the gameplay parts of the OSRS Wiki (quests, items, monsters, bosses, NPCs, skills, locations, minigames, diaries and guides) into `backend/data/wiki` as markdown files in topic folders, plus an index of titles, aliases and summaries. The first run takes about 15 minutes; running it again only fetches pages edited since the last sync (or everything, with `npm run wiki:sync -- --full`).
+
+Once it exists, the AI gets tools to browse, search, grep and read that copy, which is faster and more thorough than the live wiki. The live wiki tools stay available for pages the copy leaves out. Wiki content is [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/), so keep the copy for your own use.
+
 ### Choosing a model
 
 Both Claude modes start on `claude-sonnet-5-5`. Pick Haiku, Sonnet or Opus for each mode from the settings cog at the bottom of the chat sidebar; the choice is saved in `backend/data/settings.json`. `CLAUDE_CODE_MODEL` and `ANTHROPIC_MODEL` in `.env` only set the starting model.

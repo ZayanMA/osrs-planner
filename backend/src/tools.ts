@@ -3,6 +3,7 @@ import { getPlayer } from "./osrs/player.js";
 import { findMoneyMakers } from "./osrs/moneyMakers.js";
 import { readWikiPage, searchWiki, wikiUrl } from "./osrs/wiki.js";
 import { lookupPrice } from "./osrs/prices.js";
+import { findWiki, grepWiki, listWiki, mirrorAvailable, readWiki } from "./wiki/local.js";
 
 export interface Source {
   title: string;
@@ -34,6 +35,8 @@ export interface PlannerTool<S extends z.ZodObject = z.ZodObject> {
   name: string;
   description: string;
   schema: S;
+  /** Needs the local wiki copy; hidden until `npm run wiki:sync` has made one. */
+  local?: boolean;
   run: (input: z.infer<S>) => Promise<ToolOutcome>;
 }
 
@@ -106,8 +109,88 @@ export const tools: PlannerTool[] = [
     },
   }),
   defineTool({
+    name: "wiki_list",
+    description:
+      "Browse the local copy of the OSRS Wiki, which is organised into topic folders of markdown pages. " +
+      "With no folder, lists the folders, what each holds and how many pages it has. With a folder, lists its page titles (300 at a time; use offset for more).",
+    schema: z.object({
+      folder: z.string().optional().describe("e.g. 'quests', 'bosses', 'guides/training'"),
+      offset: z.number().int().min(0).optional(),
+    }),
+    local: true,
+    run: async ({ folder, offset }) => {
+      const data = await listWiki(folder, offset);
+      return {
+        data,
+        label: folder ? `Listed the wiki's ${folder} pages` : "Listed the wiki's folders",
+        detail: "total" in data ? `${data.total} pages` : undefined,
+      };
+    },
+  }),
+  defineTool({
+    name: "wiki_find",
+    description:
+      "Find pages in the local copy of the OSRS Wiki by title, alias (including common misspellings and abbreviations like 'DS2') or text. " +
+      "Returns the best matches with their path, one-line summary and url. Optionally limited to one folder.",
+    schema: z.object({
+      query: z.string().min(1),
+      folder: z.string().optional(),
+      limit: z.number().int().min(1).max(30).optional(),
+    }),
+    local: true,
+    run: async ({ query, folder, limit }) => {
+      const data = await findWiki(query, folder, limit);
+      return {
+        data,
+        label: `Looked up "${query}" in the wiki${folder ? ` (${folder})` : ""}`,
+        detail: data.results.length ? `Best match: ${data.results[0].title}` : "No matches",
+      };
+    },
+  }),
+  defineTool({
+    name: "wiki_grep",
+    description:
+      "Search every line of the local OSRS Wiki copy for a regular expression (case-insensitive), optionally within one folder. " +
+      "Returns matching lines with their page, up to 3 per page, plus how many pages matched. " +
+      "Each page starts with header lines like 'members: Yes', 'difficulty: Experienced' or 'combat: 83' from its infobox.",
+    schema: z.object({
+      pattern: z.string().min(1),
+      folder: z.string().optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    }),
+    local: true,
+    run: async ({ pattern, folder, limit }) => {
+      const data = await grepWiki(pattern, folder, limit);
+      return {
+        data,
+        label: `Searched the wiki${folder ? `'s ${folder}` : ""} for /${pattern}/`,
+        detail: `${data.pagesMatched} page${data.pagesMatched === 1 ? "" : "s"} matched`,
+      };
+    },
+  }),
+  defineTool({
+    name: "wiki_read",
+    description:
+      "Read a page from the local OSRS Wiki copy by title, alias or path. Returns its header (url, categories, infobox fields), " +
+      `the page text (up to ${(14_000).toLocaleString("en-GB")} characters) and its section outline. Pass a section number or heading to read just that part.`,
+    schema: z.object({
+      page: z.string().min(1).describe("Title, alias or path, e.g. 'Dragon Slayer I', 'DS1' or 'quests/Dragon Slayer I.md'"),
+      section: z.union([z.string(), z.number()]).optional(),
+    }),
+    local: true,
+    run: async ({ page, section }) => {
+      const data = await readWiki(page, section);
+      if (!data) return { data: { error: `No page "${page}" in the local wiki copy. Try wiki_find, or the live wiki_page.` }, label: `Tried to read "${page}"`, detail: "Not in the local copy" };
+      return {
+        data,
+        label: `Read "${data.title}"${"section" in data && data.section ? ` (${data.section})` : ""}`,
+        sources: [{ title: `OSRS Wiki: ${data.title}`, url: data.url }],
+      };
+    },
+  }),
+  defineTool({
     name: "wiki_search",
-    description: "Search the Old School RuneScape Wiki. Returns page titles, urls and snippets.",
+    description: "Search the live Old School RuneScape Wiki (every page, always current). Returns page titles, urls and snippets.",
     schema: z.object({ query: z.string().min(1) }),
     run: async ({ query }) => {
       const results = await searchWiki(query);
@@ -121,7 +204,7 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "wiki_page",
     description:
-      "Read an OSRS Wiki page as wikitext (truncated to ~15k chars). " +
+      "Read a page from the live OSRS Wiki as wikitext (truncated to ~15k chars). " +
       "Also returns the page's section list; pass a section index to read just that section.",
     schema: z.object({
       title: z.string().min(1).describe("Exact page title, e.g. 'Dragon Slayer I'"),
@@ -157,8 +240,14 @@ export const tools: PlannerTool[] = [
   }),
 ];
 
+/** The tools to offer right now: the local-wiki ones only once a copy has been synced. */
+export function activeTools(): PlannerTool[] {
+  const local = mirrorAvailable();
+  return tools.filter((t) => local || !t.local);
+}
+
 export async function runTool(name: string, rawInput: unknown): Promise<{ ok: boolean; output: string; step: ToolStep }> {
-  const t = tools.find((x) => x.name === name);
+  const t = activeTools().find((x) => x.name === name);
   const failed = (label: string, output: string) => ({ ok: false, output, step: { name, label, detail: output, sources: [], ok: false } });
   if (!t) return failed(name, `Unknown tool: ${name}`);
 

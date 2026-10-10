@@ -35,6 +35,10 @@ const STEP_ICONS: Record<string, string> = {
   find_money_makers: "💰",
   wiki_search: "🔎",
   wiki_page: "📖",
+  wiki_list: "🗂️",
+  wiki_find: "🔎",
+  wiki_grep: "🔍",
+  wiki_read: "📖",
   ge_price: "📈",
 };
 

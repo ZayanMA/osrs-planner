@@ -1,7 +1,7 @@
 import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
 import { systemPrompt } from "../prompt.js";
 import { getSettings } from "../settings.js";
-import { runTool, tools, type ToolStep } from "../tools.js";
+import { activeTools, runTool, type ToolStep } from "../tools.js";
 import type { ChatTurn, Provider } from "./types.js";
 
 /**
@@ -38,6 +38,7 @@ export const claudeCodeProvider: Provider = {
 
   async chat(history, username, emit) {
     const steps: ToolStep[] = [];
+    const tools = activeTools();
     const server = createSdkMcpServer({
       name: "osrs",
       version: "0.1.0",

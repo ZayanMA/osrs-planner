@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { config } from "../config.js";
 import { systemPrompt } from "../prompt.js";
-import { runTool, tools, type ToolStep } from "../tools.js";
+import { activeTools, runTool, type ToolStep } from "../tools.js";
 import type { Emit, Provider } from "./types.js";
 
 /**
@@ -19,7 +19,7 @@ interface OllamaMessage {
   tool_name?: string;
 }
 
-const ollamaTools = tools.map((t) => ({
+const ollamaTools = () => activeTools().map((t) => ({
   type: "function",
   function: { name: t.name, description: t.description, parameters: z.toJSONSchema(t.schema) },
 }));
@@ -39,7 +39,7 @@ async function streamChat(messages: OllamaMessage[], emit: Emit): Promise<Ollama
   const res = await fetch(`${config.ollama.url}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model: config.ollama.model, messages, tools: ollamaTools, stream: true }),
+    body: JSON.stringify({ model: config.ollama.model, messages, tools: ollamaTools(), stream: true }),
   });
   if (!res.ok || !res.body) throw new Error(`Ollama returned HTTP ${res.status}: ${await res.text()}`);
 

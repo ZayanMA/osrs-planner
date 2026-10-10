@@ -3,12 +3,12 @@ import { z } from "zod";
 import { config } from "../config.js";
 import { systemPrompt } from "../prompt.js";
 import { getSettings } from "../settings.js";
-import { runTool, tools, type ToolStep } from "../tools.js";
+import { activeTools, runTool, type ToolStep } from "../tools.js";
 import type { Provider } from "./types.js";
 
 const MAX_ITERATIONS = 20;
 
-const apiTools: Anthropic.Beta.BetaTool[] = tools.map((t) => ({
+const apiTools = (): Anthropic.Beta.BetaTool[] => activeTools().map((t) => ({
   name: t.name,
   description: t.description,
   input_schema: z.toJSONSchema(t.schema) as Anthropic.Beta.BetaTool.InputSchema,
@@ -35,6 +35,7 @@ export const anthropicApiProvider: Provider = {
       ? {}
       : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
 
+    const tools = apiTools();
     const messages: Anthropic.Beta.BetaMessageParam[] = history.map((t) => ({ role: t.role, content: t.content }));
     const steps: ToolStep[] = [];
 
@@ -43,7 +44,7 @@ export const anthropicApiProvider: Provider = {
         model,
         max_tokens: 64000,
         system: systemPrompt(username),
-        tools: apiTools,
+        tools,
         messages,
         output_config: { effort: "medium" },
         // If a safety classifier declines, the API retries on a fallback model instead of refusing outright.
