@@ -1,3 +1,4 @@
+import { config } from "../config.js";
 import { cached, getJson, MINUTE, NotFoundError } from "./http.js";
 
 interface HiscoreSkill { id: number; name: string; rank: number; level: number; xp: number }
@@ -37,13 +38,14 @@ const fetchHiscores = cached(5 * MINUTE, async (username: string) => {
 });
 
 const fetchWikiSync = cached(5 * MINUTE, async (username: string) => {
-  const data = await getJson<WikiSyncResponse | { code: string }>(
-    `https://sync.runescape.wiki/runelite/player/${encodeURIComponent(username)}/STANDARD`,
-  ).catch((err) => {
-    if (err instanceof NotFoundError) return null;
-    throw err;
+  const res = await fetch(`https://sync.runescape.wiki/runelite/player/${encodeURIComponent(username)}/STANDARD`, {
+    headers: { "User-Agent": config.userAgent },
   });
-  return data && "quests" in data ? data : null;
+  // Players who've never synced get HTTP 400 with code NO_USER_DATA, not a 404.
+  if (res.status === 400 || res.status === 404) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status} from WikiSync`);
+  const data = (await res.json()) as WikiSyncResponse | { code: string };
+  return "quests" in data ? data : null;
 });
 
 export function combatLevel(l: Record<string, number>): number {
