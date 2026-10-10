@@ -75,7 +75,9 @@ app.patch("/api/chats/:id", async (req, res) => {
 });
 
 app.delete("/api/chats/:id", async (req, res) => {
+  const session = (await getChat(req.params.id))?.session;
   if (!(await deleteChat(req.params.id))) return res.status(404).json({ error: "Chat not found" });
+  if (session) await providers[session.provider].forgetSession?.(session.id);
   res.status(204).end();
 });
 
@@ -115,12 +117,15 @@ app.post("/api/chats/:id/messages", async (req, res) => {
 
   inFlight.add(chat.id);
   try {
-    const history = chat.messages
-      .filter((m) => !m.error)
-      .slice(-HISTORY_LIMIT)
-      .map(({ role, content }) => ({ role, content }));
-    const result = await providers[provider].chat(history, username, send);
+    const kept = chat.messages.filter((m) => !m.error);
+    const history = kept.slice(-HISTORY_LIMIT).map(({ role, content }) => ({ role, content }));
+    // Resume only if that session saw every earlier message; otherwise it would miss some.
+    const s = chat.session;
+    const session = s?.provider === provider && s.covers === kept.length - 1 ? s.id : undefined;
+    const result = await providers[provider].chat(history, username, send, session);
     chat.messages.push({ role: "assistant", content: result.reply, steps: result.steps, createdAt: now() });
+    if (s && s.id !== result.session) await providers[s.provider].forgetSession?.(s.id);
+    chat.session = result.session ? { provider, id: result.session, covers: kept.length + 1 } : undefined;
   } catch (err) {
     console.error(`[chat:${provider}]`, err);
     chat.messages.push({ role: "assistant", content: err instanceof Error ? err.message : String(err), error: true, createdAt: now() });

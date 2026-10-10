@@ -10,6 +10,8 @@ export interface ChatResult {
   reply: string;
   /** Every tool call made while answering, in order. */
   steps: ToolStep[];
+  /** The provider's own session for this chat, if it keeps one; passed back with the next message. */
+  session?: string;
 }
 
 /** Progress reported while a reply is being written, for the UI to show live. */
@@ -26,5 +28,11 @@ export interface Provider {
   label: string;
   /** Cheap config check so the UI can grey out providers that can't work. */
   status(): Promise<{ ready: boolean; detail: string }>;
-  chat(history: ChatTurn[], username: string | undefined, emit: Emit): Promise<ChatResult>;
+  /**
+   * session is what this provider returned last time, when every earlier message in history went
+   * through it; a provider that keeps one can then send just the new message.
+   */
+  chat(history: ChatTurn[], username: string | undefined, emit: Emit, session?: string): Promise<ChatResult>;
+  /** Deletes a session chat() returned, once its chat is deleted or it has been replaced. */
+  forgetSession?(session: string): Promise<void>;
 }

@@ -18,6 +18,8 @@ export interface Chat {
   title: string;
   username?: string;
   provider?: ProviderId;
+  /** A provider session holding this chat's full context, tool results included, as of `covers` messages. */
+  session?: { provider: ProviderId; id: string; covers: number };
   createdAt: string;
   updatedAt: string;
   messages: StoredMessage[];
