@@ -263,10 +263,12 @@ input, select, textarea {
   border-radius: 2px;
 }
 .skill img { position: absolute; left: 5px; top: 50%; transform: translateY(-50%); max-width: 24px; max-height: 24px; image-rendering: pixelated; }
-.skill .lvl { position: absolute; font-size: 13px; font-weight: 700; line-height: 1; }
-.skill .now { right: 22px; top: 4px; }
-.skill .base { right: 5px; bottom: 4px; }
-.skill .base::before { content: "/"; position: absolute; left: -9px; top: -5px; font-weight: 400; }
+/* Current level up-left of the slash, base level down-right, as in game. */
+.skill .nums { position: absolute; right: 4px; top: 3px; bottom: 3px; width: 50px; font-size: 13px; font-weight: 700; line-height: 1; }
+.skill .nums > span { position: absolute; }
+.skill .now { top: 0; right: calc(50% + 5px); }
+.skill .slash { top: 50%; left: 50%; transform: translate(-50%, -50%); font-weight: 400; }
+.skill .base { bottom: 0; left: calc(50% + 5px); }
 .skill.total {
   grid-column: 1 / -1;
   display: grid;

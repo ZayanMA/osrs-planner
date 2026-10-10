@@ -61,7 +61,7 @@ export default function PlayerPanel({ nameInput, onNameChange, onLoad, player, e
                 <img src={icon("Stats_icon.png")} alt="Skills" />
               </button>
               <button role="tab" aria-selected={tab === "quests"} className={tab === "quests" ? "active" : ""} onClick={() => setTab("quests")} title="Quest List">
-                <img src={icon("Quest_list_icon.png")} alt="Quest List" />
+                <img src={icon("Quest_point_icon.png")} alt="Quest List" />
               </button>
             </div>
             <div className="osrs-frame" role="tabpanel">
@@ -82,8 +82,11 @@ function SkillsTab({ player }: { player: Player }) {
         return (
           <div key={skill} className="skill" title={`${skill}: ${level}`}>
             <img src={icon(`${skill}_icon.png`)} alt="" loading="lazy" />
-            <span className="lvl now">{level}</span>
-            <span className="lvl base">{level}</span>
+            <span className="nums" aria-hidden>
+              <span className="now">{level}</span>
+              <span className="slash">/</span>
+              <span className="base">{level}</span>
+            </span>
           </div>
         );
       })}
