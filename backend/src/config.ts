@@ -23,13 +23,13 @@ export const config = {
 
   defaultProvider: (env.DEFAULT_PROVIDER as ProviderId | undefined) ?? "claude-code",
 
+  // Starting models only: once one is picked in the UI's settings, that wins.
   claudeCode: {
-    // Unset = whatever model the user's Claude Code defaults to.
-    model: env.CLAUDE_CODE_MODEL || undefined,
+    model: env.CLAUDE_CODE_MODEL || "claude-sonnet-5-5",
   },
   anthropic: {
     apiKey: env.ANTHROPIC_API_KEY || undefined,
-    model: env.ANTHROPIC_MODEL ?? "claude-opus-5-5",
+    model: env.ANTHROPIC_MODEL || "claude-sonnet-5-5",
   },
   ollama: {
     url: (env.OLLAMA_URL ?? "http://127.0.0.1:11434").replace(/\/$/, ""),

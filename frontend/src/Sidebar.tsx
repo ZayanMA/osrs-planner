@@ -10,6 +10,7 @@ interface Props {
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
+  onOpenSettings: () => void;
 }
 
 function when(iso: string): string {
@@ -21,7 +22,7 @@ function when(iso: string): string {
   return "Older";
 }
 
-export default function Sidebar({ chats, activeId, open, onSelect, onNew, onRename, onDelete, onClose }: Props) {
+export default function Sidebar({ chats, activeId, open, onSelect, onNew, onRename, onDelete, onClose, onOpenSettings }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
 
@@ -98,6 +99,9 @@ export default function Sidebar({ chats, activeId, open, onSelect, onNew, onRena
             </section>
           ))}
         </nav>
+        <footer className="sidebar-footer">
+          <button className="icon-button" aria-label="Settings" title="Settings" onClick={onOpenSettings}>⚙</button>
+        </footer>
       </aside>
     </>
   );

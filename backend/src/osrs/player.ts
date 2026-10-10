@@ -21,7 +21,7 @@ export interface Player {
   totalLevel: number;
   sources: { hiscores: boolean; wikisync: boolean; wikisyncUpdated?: string };
   /** null when the player hasn't synced with the WikiSync RuneLite plugin. */
-  quests: { completed: string[]; inProgress: string[] } | null;
+  quests: { completed: string[]; inProgress: string[]; notStarted: string[] } | null;
   diaries: Record<string, string[]> | null;
   activities: { name: string; score: number }[];
 }
@@ -70,12 +70,9 @@ export async function getPlayer(username: string): Promise<Player | null> {
   delete levels.Overall;
   if (!levels.Hitpoints) levels.Hitpoints = 10;
 
-  const quests = ws
-    ? {
-        completed: Object.entries(ws.quests).filter(([q, v]) => v === 2 && q !== ".").map(([q]) => q),
-        inProgress: Object.entries(ws.quests).filter(([, v]) => v === 1).map(([q]) => q),
-      }
-    : null;
+  const byStatus = (status: 0 | 1 | 2) =>
+    Object.entries(ws?.quests ?? {}).filter(([q, v]) => v === status && q !== ".").map(([q]) => q);
+  const quests = ws ? { completed: byStatus(2), inProgress: byStatus(1), notStarted: byStatus(0) } : null;
 
   const diaries = ws
     ? Object.fromEntries(

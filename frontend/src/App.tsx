@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type ChatSummary, type Message, type Player, type ProviderId, type ProviderInfo, type Source, type ToolStep } from "./api";
+import PlayerPanel from "./PlayerPanel";
+import SettingsDialog from "./SettingsDialog";
 import Sidebar from "./Sidebar";
 
 const STORAGE_KEY = "osrs-planner:prefs";
@@ -109,14 +111,20 @@ export default function App() {
   // The chat currently waiting on a reply; you can browse other chats meanwhile.
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [playerOpen, setPlayerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const busy = pendingId !== null;
 
-  useEffect(() => {
+  function refreshProviders() {
     api.providers().then((r) => {
       setProviders(r.providers);
       setProvider((p) => p ?? r.default);
     }).catch(() => setProviders([]));
+  }
+
+  useEffect(() => {
+    refreshProviders();
     refreshChats();
     if (prefs.username) loadPlayer(prefs.username);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -221,11 +229,6 @@ export default function App() {
     }
   }
 
-  function onSubmitName(e: FormEvent) {
-    e.preventDefault();
-    if (nameInput.trim()) loadPlayer(nameInput);
-  }
-
   const active = providers.find((p) => p.id === provider);
 
   return (
@@ -239,6 +242,10 @@ export default function App() {
         onRename={renameChat}
         onDelete={removeChat}
         onClose={() => setSidebarOpen(false)}
+        onOpenSettings={() => {
+          setSidebarOpen(false);
+          setSettingsOpen(true);
+        }}
       />
       <div className="app">
         <header className="topbar">
@@ -261,24 +268,12 @@ export default function App() {
               ))}
             </select>
           </label>
+          <button className="player-toggle" aria-label="Show your account" onClick={() => setPlayerOpen(true)}>
+            {player ? player.username : "Load name"}
+          </button>
         </header>
         {active && !active.ready && <p className="notice">{active.detail}</p>}
-  
-        <section className="player">
-          <form onSubmit={onSubmitName}>
-            <input
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              placeholder="Your RuneScape name"
-              maxLength={12}
-              aria-label="RuneScape name"
-            />
-            <button type="submit">Load</button>
-          </form>
-          {playerError && <p className="error">{playerError}</p>}
-          {player && <PlayerCard player={player} />}
-        </section>
-  
+
         <main className="chat">
           {messages.length === 0 && (
             <div className="empty">
@@ -323,29 +318,25 @@ export default function App() {
                 send(draft);
               }
             }}
-            placeholder={player ? `Ask about ${player.username}…` : "Load your name above, then ask away…"}
+            placeholder={player ? `Ask about ${player.username}…` : "Load your name in the account panel, then ask away…"}
             rows={2}
           />
           <button type="submit" disabled={!draft.trim() || busy || !provider}>Send</button>
         </form>
       </div>
-    </div>
-  );
-}
-
-function PlayerCard({ player }: { player: Player }) {
-  const top = Object.entries(player.levels).sort((a, b) => b[1] - a[1]).slice(0, 4);
-  return (
-    <div className="card">
-      <strong>{player.username}</strong>
-      <span>Combat {player.combatLevel}</span>
-      <span>Total {player.totalLevel}</span>
-      <span>Best: {top.map(([s, l]) => `${s} ${l}`).join(", ")}</span>
-      <span className={player.quests ? "ok" : "warn"}>
-        {player.quests
-          ? `${player.quests.completed.length} quests done (WikiSync)`
-          : "No quest data. Install the WikiSync RuneLite plugin and log in once."}
-      </span>
+      <PlayerPanel
+        nameInput={nameInput}
+        onNameChange={setNameInput}
+        onLoad={(name) => {
+          loadPlayer(name);
+          setPlayerOpen(false);
+        }}
+        player={player}
+        error={playerError}
+        open={playerOpen}
+        onClose={() => setPlayerOpen(false)}
+      />
+      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} onSaved={refreshProviders} />}
     </div>
   );
 }

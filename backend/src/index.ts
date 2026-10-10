@@ -6,6 +6,7 @@ import { config, type ProviderId } from "./config.js";
 import { createChat, deleteChat, getChat, listChats, saveChat, titleFrom } from "./chats.js";
 import { getPlayer } from "./osrs/player.js";
 import { providers } from "./providers/index.js";
+import { getSettings, MODEL_OPTIONS, SettingsPatch, updateSettings } from "./settings.js";
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
@@ -17,7 +18,17 @@ app.get("/api/providers", async (_req, res) => {
   res.json({ default: config.defaultProvider, providers: list });
 });
 
-app.get("/api/player/:username", async (req, res) => {
+app.get("/api/settings", async (_req, res) => {
+  res.json({ ...(await getSettings()), options: MODEL_OPTIONS });
+});
+
+app.patch("/api/settings", async (req, res) => {
+  const body = SettingsPatch.safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: body.error.message });
+  res.json({ ...(await updateSettings(body.data)), options: MODEL_OPTIONS });
+});
+
+app.get("/api/player/:username",async (req, res) => {
   try {
     const player = await getPlayer(req.params.username);
     if (!player) return res.status(404).json({ error: "Player not found on the Hiscores or WikiSync." });

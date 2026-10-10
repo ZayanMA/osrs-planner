@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { config } from "../config.js";
 import { systemPrompt } from "../prompt.js";
+import { getSettings } from "../settings.js";
 import { runTool, tools, type ToolStep } from "../tools.js";
 import type { Provider } from "./types.js";
 
@@ -21,28 +22,32 @@ export const anthropicApiProvider: Provider = {
 
   async status() {
     return config.anthropic.apiKey
-      ? { ready: true, detail: `Pay-per-use API, model ${config.anthropic.model}.` }
+      ? { ready: true, detail: `Pay-per-use API, model ${(await getSettings()).anthropicModel}.` }
       : { ready: false, detail: "Set ANTHROPIC_API_KEY in backend/.env to enable." };
   },
 
   async chat(history, username) {
     if (!config.anthropic.apiKey) throw new Error("ANTHROPIC_API_KEY is not set.");
     client ??= new Anthropic({ apiKey: config.anthropic.apiKey });
+    const model = (await getSettings()).anthropicModel;
+    // Haiku has no server-side refusal fallback; the other current models do.
+    const fallback = model.includes("haiku")
+      ? {}
+      : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
 
     const messages: Anthropic.Beta.BetaMessageParam[] = history.map((t) => ({ role: t.role, content: t.content }));
     const steps: ToolStep[] = [];
 
     for (let i = 0; i < MAX_ITERATIONS; i++) {
       const response = await client.beta.messages.create({
-        model: config.anthropic.model,
+        model,
         max_tokens: 16000,
         system: systemPrompt(username),
         tools: apiTools,
         messages,
         output_config: { effort: "medium" },
         // If a safety classifier declines, the API retries on a fallback model instead of refusing outright.
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
+        ...fallback,
       });
 
       if (response.stop_reason === "pause_turn") {

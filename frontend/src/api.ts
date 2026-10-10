@@ -8,7 +8,7 @@ export interface Player {
   combatLevel: number;
   totalLevel: number;
   sources: { hiscores: boolean; wikisync: boolean; wikisyncUpdated?: string };
-  quests: { completed: string[]; inProgress: string[] } | null;
+  quests: { completed: string[]; inProgress: string[]; notStarted: string[] } | null;
 }
 
 export interface ChatTurn { role: "user" | "assistant"; content: string }
@@ -25,6 +25,12 @@ export interface ChatSummary {
 }
 export interface Chat extends ChatSummary { messages: Message[] }
 
+export interface ModelOption { id: string; label: string }
+export interface ModelSettings { claudeCodeModel: string; anthropicModel: string }
+export interface Settings extends ModelSettings {
+  options: { claudeCode: ModelOption[]; anthropic: ModelOption[] };
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   const body = res.status === 204 ? {} : await res.json().catch(() => ({}));
@@ -34,6 +40,8 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   providers: () => request<{ default: ProviderId; providers: ProviderInfo[] }>("/api/providers"),
+  settings: () => request<Settings>("/api/settings"),
+  updateSettings: (patch: Partial<ModelSettings>) => request<Settings>("/api/settings", json("PATCH", patch)),
   player: (name: string) => request<Player>(`/api/player/${encodeURIComponent(name)}`),
   chats: () => request<ChatSummary[]>("/api/chats"),
   chat: (id: string) => request<Chat>(`/api/chats/${id}`),

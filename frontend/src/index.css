@@ -90,8 +90,9 @@ input, select, textarea {
   padding: 16px 10px;
   background: var(--surface);
   border-right: 1px solid var(--border);
-  overflow-y: auto;
 }
+.sidebar nav { flex: 1; min-height: 0; overflow-y: auto; }
+.sidebar-footer { display: flex; justify-content: flex-end; border-top: 1px solid var(--border); padding-top: 8px; }
 .new-chat { width: 100%; }
 .sidebar-empty { color: var(--muted); font-size: 13px; padding: 0 6px; }
 .sidebar h2 {
@@ -146,26 +147,6 @@ input, select, textarea {
 
 .notice { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); color: var(--warn); font-size: 13px; }
 
-.player form { display: flex; gap: 8px; }
-.player input { flex: 1; min-width: 0; }
-.error { color: var(--danger); margin: 6px 0 0; font-size: 14px; }
-
-.card {
-  margin-top: 10px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  padding: 10px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  font-size: 13px;
-  color: var(--muted);
-}
-.card strong { color: var(--text); font-size: 14px; }
-.card .ok { color: var(--ok); }
-.card .warn { color: var(--warn); }
-
 .chat { flex: 1; display: flex; flex-direction: column; gap: 10px; }
 
 .empty { text-align: center; color: var(--muted); padding: 24px 0; }
@@ -215,3 +196,130 @@ input, select, textarea {
 
 .composer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 8px 0 4px; background: var(--bg); }
 .composer textarea { flex: 1; resize: none; min-width: 0; }
+
+.error { color: var(--danger); margin: 6px 0 0; font-size: 14px; }
+.muted { color: var(--muted); }
+
+.icon-button { background: none; color: var(--muted); padding: 4px 8px; font-size: 18px; font-weight: 400; line-height: 1; }
+.icon-button:hover { color: var(--text); }
+
+/* Account panel on the right */
+.player-panel {
+  width: 300px;
+  flex-shrink: 0;
+  height: 100vh;
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 12px;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  overflow-y: auto;
+}
+.player-panel form { display: flex; gap: 8px; }
+.player-panel input { flex: 1; min-width: 0; }
+.panel-empty { color: var(--muted); font-size: 13px; margin: 0; }
+.player-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; color: var(--muted); }
+.player-head strong { color: var(--text); font-size: 15px; }
+.player-toggle { display: none; background: var(--surface); color: var(--text); border: 1px solid var(--border); font-weight: 400; font-size: 13px; padding: 6px 10px; }
+
+/* In-game interface look: brown stone, yellow numbers with a hard black shadow. */
+.osrs-tabs { display: flex; gap: 2px; }
+.osrs-tabs button {
+  width: 38px;
+  height: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: #3e3529;
+  border: 2px solid #1e1a14;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+}
+.osrs-tabs button.active { background: #6b2a1d; box-shadow: inset 0 0 6px #b0412a; }
+.osrs-tabs img { max-width: 26px; max-height: 26px; image-rendering: pixelated; }
+.osrs-frame {
+  --osrs-yellow: #ffff00;
+  background: #3e3529;
+  border: 2px solid #1e1a14;
+  box-shadow: inset 0 0 0 1px #5b4f3e;
+  border-radius: 0 4px 4px 4px;
+  padding: 6px;
+  font-family: "RuneScape UF", "RuneScape Small", "Trebuchet MS", system-ui, sans-serif;
+  color: var(--osrs-yellow);
+  text-shadow: 1px 1px 0 #000;
+}
+.osrs-text { color: var(--osrs-yellow); font-size: 13px; }
+
+.skills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+.skill {
+  position: relative;
+  height: 34px;
+  background: linear-gradient(#5c5141, #4a4033);
+  border: 1px solid #2a241b;
+  box-shadow: inset 1px 1px 0 #7a6c56, inset -1px -1px 0 #2f281f;
+  border-radius: 2px;
+}
+.skill img { position: absolute; left: 5px; top: 50%; transform: translateY(-50%); max-width: 24px; max-height: 24px; image-rendering: pixelated; }
+.skill .lvl { position: absolute; font-size: 13px; font-weight: 700; line-height: 1; }
+.skill .now { right: 22px; top: 4px; }
+.skill .base { right: 5px; bottom: 4px; }
+.skill .base::before { content: "/"; position: absolute; left: -9px; top: -5px; font-weight: 400; }
+.skill.total {
+  grid-column: 1 / -1;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.quests { display: flex; flex-direction: column; gap: 4px; }
+.quest-title { color: #ff981f; font-weight: 700; text-align: center; font-size: 15px; }
+.quest-count { text-align: center; }
+.quests ul { list-style: none; margin: 0; padding: 4px 2px; max-height: 60vh; overflow-y: auto; border-top: 1px solid #2a241b; }
+.quests li { font-size: 13px; line-height: 1.45; }
+.quests a { text-decoration: none; }
+.quests a:hover { text-decoration: underline; }
+.quests a.done { color: #0dc10d; }
+.quests a.started { color: #ffff00; }
+.quests a.todo { color: #ff0000; }
+.quest-missing { margin: 4px; }
+
+/* Settings dialog */
+.modal-scrim { position: fixed; inset: 0; z-index: 30; background: rgb(0 0 0 / 0.45); display: grid; place-items: center; padding: 16px; }
+.modal {
+  width: min(440px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.3);
+}
+.modal header { display: flex; align-items: center; justify-content: space-between; }
+.modal h2 { margin: 0; font-size: 17px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.field span { font-weight: 600; }
+.field small { color: var(--muted); font-size: 12px; }
+.saved { color: var(--ok); font-size: 13px; margin: 0; }
+
+@media (max-width: 1150px) {
+  .player-toggle { display: block; }
+  .player-panel {
+    position: fixed;
+    right: 0;
+    z-index: 20;
+    transform: translateX(100%);
+    transition: transform 0.2s ease;
+    box-shadow: -4px 0 16px rgb(0 0 0 / 0.2);
+  }
+  .player-panel.open { transform: none; }
+  .scrim.right.show { display: block; position: fixed; inset: 0; z-index: 10; background: rgb(0 0 0 / 0.35); }
+}
+@media (max-width: 400px) {
+  .player-panel { width: 100%; }
+}

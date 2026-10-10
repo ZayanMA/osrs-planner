@@ -66,8 +66,10 @@ export const tools: PlannerTool[] = [
       if (!player) return notFound(username);
       const sources = [hiscoresSource(player.username)];
       if (player.sources.wikisync) sources.push({ title: "WikiSync (quests and diaries)", url: wikiUrl("RuneScape:WikiSync") });
+      // The not-started list is for the UI's quest tab; it's long and the model doesn't need it.
+      const quests = player.quests && { completed: player.quests.completed, inProgress: player.quests.inProgress };
       return {
-        data: { ...player, hiscoresUrl: sources[0].url },
+        data: { ...player, quests, hiscoresUrl: sources[0].url },
         label: `Looked up ${player.username}'s account`,
         detail: `Combat ${player.combatLevel}, total ${player.totalLevel}${player.quests ? `, ${player.quests.completed.length} quests done` : ", no quest data (WikiSync not synced)"}`,
         sources,

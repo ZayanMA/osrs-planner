@@ -1,6 +1,6 @@
 import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
-import { config } from "../config.js";
 import { systemPrompt } from "../prompt.js";
+import { getSettings } from "../settings.js";
 import { runTool, tools, type ToolStep } from "../tools.js";
 import type { ChatTurn, Provider } from "./types.js";
 
@@ -32,7 +32,8 @@ export const claudeCodeProvider: Provider = {
   label: "Claude Code (your Claude login)",
 
   async status() {
-    return { ready: true, detail: "Uses the Claude account you're logged into with Claude Code on this machine." };
+    const { claudeCodeModel } = await getSettings();
+    return { ready: true, detail: `Uses the Claude account you're logged into with Claude Code on this machine, model ${claudeCodeModel}.` };
   },
 
   async chat(history, username) {
@@ -59,7 +60,7 @@ export const claudeCodeProvider: Provider = {
       prompt: transcript(history),
       options: {
         systemPrompt: systemPrompt(username),
-        model: config.claudeCode.model,
+        model: (await getSettings()).claudeCodeModel,
         mcpServers: { osrs: server },
         // No built-in Claude Code tools (Bash, file edits, ...): only the OSRS tools.
         tools: [],

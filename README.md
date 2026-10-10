@@ -45,7 +45,11 @@ Claude Code mode ignores any `ANTHROPIC_API_KEY` in `.env`, so it always uses yo
 
 ### API key mode
 
-Set `ANTHROPIC_API_KEY` in `backend/.env`. The default model is `claude-opus-5-5`. Change it with `ANTHROPIC_MODEL`.
+Set `ANTHROPIC_API_KEY` in `backend/.env`.
+
+### Choosing a model
+
+Both Claude modes start on `claude-sonnet-5-5`. Pick Haiku, Sonnet or Opus for each mode from the settings cog at the bottom of the chat sidebar; the choice is saved in `backend/data/settings.json`. `CLAUDE_CODE_MODEL` and `ANTHROPIC_MODEL` in `.env` only set the starting model.
 
 ### Local model mode
 
