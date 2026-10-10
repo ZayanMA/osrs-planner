@@ -1,19 +1,15 @@
 import type { ProviderId } from "../config.js";
+import type { ToolStep } from "../tools.js";
 
 export interface ChatTurn {
   role: "user" | "assistant";
   content: string;
 }
 
-export interface ToolCallLog {
-  name: string;
-  input: unknown;
-  ok: boolean;
-}
-
 export interface ChatResult {
   reply: string;
-  toolCalls: ToolCallLog[];
+  /** Every tool call made while answering, in order. */
+  steps: ToolStep[];
 }
 
 export interface Provider {

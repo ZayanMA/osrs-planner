@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { config } from "../config.js";
 import { systemPrompt } from "../prompt.js";
-import { runTool, tools } from "../tools.js";
-import type { Provider, ToolCallLog } from "./types.js";
+import { runTool, tools, type ToolStep } from "../tools.js";
+import type { Provider } from "./types.js";
 
 /**
  * Local models through Ollama's native /api/chat endpoint. Use a model with
@@ -52,7 +52,7 @@ export const ollamaProvider: Provider = {
 
   async chat(history, username) {
     const messages: OllamaMessage[] = [{ role: "system", content: systemPrompt(username) }, ...history];
-    const toolCalls: ToolCallLog[] = [];
+    const steps: ToolStep[] = [];
 
     for (let i = 0; i < MAX_ITERATIONS; i++) {
       const { message } = await post<{ message: OllamaMessage }>("/api/chat", {
@@ -63,11 +63,11 @@ export const ollamaProvider: Provider = {
       });
       messages.push(message);
 
-      if (!message.tool_calls?.length) return { reply: message.content.trim(), toolCalls };
+      if (!message.tool_calls?.length) return { reply: message.content.trim(), steps };
 
       for (const call of message.tool_calls) {
         const result = await runTool(call.function.name, call.function.arguments);
-        toolCalls.push({ name: call.function.name, input: call.function.arguments, ok: result.ok });
+        steps.push(result.step);
         messages.push({ role: "tool", tool_name: call.function.name, content: result.output });
       }
     }

@@ -2,8 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { config } from "../config.js";
 import { systemPrompt } from "../prompt.js";
-import { runTool, tools } from "../tools.js";
-import type { Provider, ToolCallLog } from "./types.js";
+import { runTool, tools, type ToolStep } from "../tools.js";
+import type { Provider } from "./types.js";
 
 const MAX_ITERATIONS = 20;
 
@@ -30,7 +30,7 @@ export const anthropicApiProvider: Provider = {
     client ??= new Anthropic({ apiKey: config.anthropic.apiKey });
 
     const messages: Anthropic.Beta.BetaMessageParam[] = history.map((t) => ({ role: t.role, content: t.content }));
-    const toolCalls: ToolCallLog[] = [];
+    const steps: ToolStep[] = [];
 
     for (let i = 0; i < MAX_ITERATIONS; i++) {
       const response = await client.beta.messages.create({
@@ -57,25 +57,28 @@ export const anthropicApiProvider: Provider = {
         .trim();
 
       if (response.stop_reason === "refusal") {
-        return { reply: text || "Claude declined to answer that request.", toolCalls };
+        return { reply: text || "Claude declined to answer that request.", steps };
       }
 
       const toolUses = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
       if (response.stop_reason !== "tool_use" || toolUses.length === 0) {
         if (response.stop_reason === "max_tokens") throw new Error("Response hit max_tokens before finishing.");
-        return { reply: text, toolCalls };
+        return { reply: text, steps };
       }
 
       messages.push({ role: "assistant", content: response.content });
       // All results go back in one user message so Claude keeps making parallel calls.
-      const results = await Promise.all(
-        toolUses.map(async (use): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
-          const result = await runTool(use.name, use.input);
-          toolCalls.push({ name: use.name, input: use.input, ok: result.ok });
-          return { type: "tool_result", tool_use_id: use.id, content: result.output, is_error: !result.ok };
-        }),
-      );
-      messages.push({ role: "user", content: results });
+      const results = await Promise.all(toolUses.map((use) => runTool(use.name, use.input)));
+      steps.push(...results.map((r) => r.step));
+      messages.push({
+        role: "user",
+        content: results.map((r, i): Anthropic.Beta.BetaToolResultBlockParam => ({
+          type: "tool_result",
+          tool_use_id: toolUses[i].id,
+          content: r.output,
+          is_error: !r.ok,
+        })),
+      });
     }
 
     throw new Error(`Stopped after ${MAX_ITERATIONS} tool rounds without a final answer.`);

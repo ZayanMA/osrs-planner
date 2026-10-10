@@ -25,7 +25,9 @@ export async function lookupPrice(itemName: string) {
   const price = latest.data[item.id];
   const vol = hourly.data[item.id];
   return {
+    id: item.id,
     name: item.name,
+    url: `https://prices.runescape.wiki/osrs/item/${item.id}`,
     members: item.members,
     instantBuy: price?.high ?? null,
     instantSell: price?.low ?? null,

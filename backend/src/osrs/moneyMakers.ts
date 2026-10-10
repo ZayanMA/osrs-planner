@@ -1,5 +1,6 @@
 import { cached, getJson, HOUR } from "./http.js";
 import { hasQuest, type Player } from "./player.js";
+import { wikiUrl } from "./wiki.js";
 
 interface GuideJson {
   activity: string;
@@ -97,6 +98,7 @@ function playerLevel(player: Player, skill: string): number | undefined {
 
 export interface Match {
   page: string;
+  url: string;
   activity: string;
   category: string;
   intensity: string | null;
@@ -137,6 +139,7 @@ export async function findMoneyMakers(
 
     results.push({
       page: g.page,
+      url: wikiUrl(g.page),
       activity: g.activity,
       category: g.category,
       intensity: g.intensity,

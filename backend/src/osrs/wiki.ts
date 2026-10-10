@@ -3,6 +3,10 @@ import { cached, getJson, HOUR } from "./http.js";
 const API = "https://oldschool.runescape.wiki/api.php";
 const MAX_CHARS = 15_000;
 
+export function wikiUrl(title: string): string {
+  return `https://oldschool.runescape.wiki/w/${encodeURI(title.replace(/ /g, "_"))}`;
+}
+
 function apiUrl(params: Record<string, string>): string {
   return `${API}?${new URLSearchParams({ format: "json", formatversion: "2", ...params })}`;
 }
@@ -13,6 +17,7 @@ export const searchWiki = cached(HOUR, async (query: string) => {
   );
   return (data.query?.search ?? []).map((r) => ({
     title: r.title,
+    url: wikiUrl(r.title),
     snippet: r.snippet.replace(/<[^>]+>/g, ""),
   }));
 });
@@ -40,7 +45,7 @@ export const readWikiPage = cached(HOUR, async (title: string, section?: number)
   const text = tidyWikitext(data.parse.wikitext);
   return {
     title: data.parse.title,
-    url: `https://oldschool.runescape.wiki/w/${encodeURI(data.parse.title.replace(/ /g, "_"))}`,
+    url: wikiUrl(data.parse.title),
     sections: data.parse.sections.map((s) => `${s.index}: ${s.line.replace(/<[^>]+>/g, "")}`),
     truncated: text.length > MAX_CHARS,
     wikitext: text.slice(0, MAX_CHARS),

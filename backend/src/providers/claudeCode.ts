@@ -1,8 +1,8 @@
 import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
 import { config } from "../config.js";
 import { systemPrompt } from "../prompt.js";
-import { runTool, tools } from "../tools.js";
-import type { ChatTurn, Provider, ToolCallLog } from "./types.js";
+import { runTool, tools, type ToolStep } from "../tools.js";
+import type { ChatTurn, Provider } from "./types.js";
 
 /**
  * Runs the conversation through the Claude Code that the Agent SDK bundles, which
@@ -36,7 +36,7 @@ export const claudeCodeProvider: Provider = {
   },
 
   async chat(history, username) {
-    const toolCalls: ToolCallLog[] = [];
+    const steps: ToolStep[] = [];
     const server = createSdkMcpServer({
       name: "osrs",
       version: "0.1.0",
@@ -47,7 +47,7 @@ export const claudeCodeProvider: Provider = {
           t.schema.shape,
           async (args) => {
             const result = await runTool(t.name, args);
-            toolCalls.push({ name: t.name, input: args, ok: result.ok });
+            steps.push(result.step);
             return { content: [{ type: "text", text: result.output }], isError: !result.ok };
           },
           { annotations: { readOnlyHint: true } },
@@ -78,7 +78,7 @@ export const claudeCodeProvider: Provider = {
         if (message.subtype !== "success") throw new Error(`Claude Code stopped: ${message.subtype}`);
         // Auth and API failures arrive as a "success" result flagged is_error, with the message as the result text.
         if (message.is_error) throw new Error(message.result);
-        return { reply: message.result, toolCalls };
+        return { reply: message.result, steps };
       }
     } catch (err) {
       if (err instanceof Error && /not logged in|\/login/i.test(err.message)) {

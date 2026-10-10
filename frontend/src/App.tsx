@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, type ChatTurn, type Player, type ProviderId, type ProviderInfo, type ToolCall } from "./api";
+import { api, type ChatTurn, type Player, type ProviderId, type ProviderInfo, type Source, type ToolStep } from "./api";
 
-interface Message extends ChatTurn { toolCalls?: ToolCall[]; error?: boolean }
+interface Message extends ChatTurn { steps?: ToolStep[]; error?: boolean }
 
 const STORAGE_KEY = "osrs-planner:prefs";
 
@@ -29,13 +29,71 @@ const SUGGESTIONS = [
   "Which quests would unlock the most for my account?",
 ];
 
-const TOOL_LABELS: Record<string, string> = {
-  get_player: "checked your stats",
-  find_money_makers: "searched money makers",
-  wiki_search: "searched the wiki",
-  wiki_page: "read the wiki",
-  ge_price: "checked GE prices",
+const STEP_ICONS: Record<string, string> = {
+  get_player: "👤",
+  find_money_makers: "💰",
+  wiki_search: "🔎",
+  wiki_page: "📖",
+  ge_price: "📈",
 };
+
+function ExternalLink(props: ComponentProps<"a">) {
+  return <a {...props} target="_blank" rel="noopener noreferrer" />;
+}
+
+function Steps({ steps }: { steps: ToolStep[] }) {
+  return (
+    <details className="steps" open>
+      <summary>Checked {steps.length} thing{steps.length === 1 ? "" : "s"} before answering</summary>
+      <ol>
+        {steps.map((s, i) => (
+          <li key={i} className={s.ok ? "" : "failed"}>
+            <span className="icon" aria-hidden>{s.ok ? STEP_ICONS[s.name] ?? "•" : "⚠️"}</span>
+            <div>
+              <div className="label">
+                {s.sources[0] ? <ExternalLink href={s.sources[0].url}>{s.label}</ExternalLink> : s.label}
+              </div>
+              {s.detail && <div className="detail">{s.detail}</div>}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+/** Sources the reply links to, then everything else the tools looked at. */
+function Sources({ steps, reply }: { steps: ToolStep[]; reply: string }) {
+  const unique = new Map<string, Source>();
+  for (const s of steps.flatMap((step) => step.sources)) unique.set(s.url, s);
+  const all = [...unique.values()];
+  if (!all.length) return null;
+  const cited = all.filter((s) => reply.includes(s.url));
+  const other = all.filter((s) => !reply.includes(s.url));
+  const list = (items: Source[]) => (
+    <ol>
+      {items.map((s) => (
+        <li key={s.url}><ExternalLink href={s.url}>{s.title}</ExternalLink></li>
+      ))}
+    </ol>
+  );
+  return (
+    <div className="sources">
+      {cited.length > 0 && (
+        <>
+          <h4>Sources</h4>
+          {list(cited)}
+        </>
+      )}
+      {other.length > 0 && (
+        <details>
+          <summary>{cited.length ? "Also looked at" : "Data used"} ({other.length})</summary>
+          {list(other)}
+        </details>
+      )}
+    </div>
+  );
+}
 
 export default function App() {
   const prefs = loadPrefs();
@@ -84,7 +142,7 @@ export default function App() {
     setBusy(true);
     try {
       const res = await api.chat(provider, history.map(({ role, content }) => ({ role, content })), player?.username);
-      setMessages([...history, { role: "assistant", content: res.reply, toolCalls: res.toolCalls }]);
+      setMessages([...history, { role: "assistant", content: res.reply, steps: res.steps }]);
     } catch (err) {
       setMessages([...history, { role: "assistant", content: err instanceof Error ? err.message : String(err), error: true }]);
     } finally {
@@ -151,18 +209,13 @@ export default function App() {
         )}
         {messages.map((m, i) => (
           <div key={i} className={`msg ${m.role}${m.error ? " error" : ""}`}>
+            {!!m.steps?.length && <Steps steps={m.steps} />}
             {m.role === "assistant" && !m.error ? (
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ExternalLink }}>{m.content}</ReactMarkdown>
             ) : (
               <p>{m.content}</p>
             )}
-            {!!m.toolCalls?.length && (
-              <div className="tools">
-                {[...new Set(m.toolCalls.map((t) => TOOL_LABELS[t.name] ?? t.name))].map((label) => (
-                  <span key={label}>{label}</span>
-                ))}
-              </div>
-            )}
+            {!!m.steps?.length && <Sources steps={m.steps} reply={m.content} />}
           </div>
         ))}
         {busy && <div className="msg assistant thinking">Checking your account and the wiki…</div>}

@@ -12,8 +12,9 @@ export interface Player {
 }
 
 export interface ChatTurn { role: "user" | "assistant"; content: string }
-export interface ToolCall { name: string; input: unknown; ok: boolean }
-export interface ChatResult { reply: string; toolCalls: ToolCall[] }
+export interface Source { title: string; url: string }
+export interface ToolStep { name: string; label: string; detail?: string; sources: Source[]; ok: boolean }
+export interface ChatResult { reply: string; steps: ToolStep[] }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);

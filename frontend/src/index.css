@@ -120,8 +120,28 @@ input, select, textarea {
 .msg table { border-collapse: collapse; display: block; overflow-x: auto; font-size: 13px; }
 .msg th, .msg td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
 
-.tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.tools span { font-size: 11px; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 2px 8px; }
+.steps {
+  background: var(--surface-2);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.steps summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+.steps ol { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.steps li { display: flex; gap: 8px; align-items: flex-start; }
+.steps .icon { width: 18px; text-align: center; flex-shrink: 0; }
+.steps .label a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 2px; }
+.steps .label a:hover { text-decoration-color: var(--accent); }
+.steps .detail { color: var(--muted); font-size: 12px; }
+.steps li.failed .label, .steps li.failed .detail { color: var(--danger); }
+
+.sources { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; font-size: 13px; }
+.sources h4 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.sources ol { margin: 0; padding-left: 1.4em; }
+.sources li { margin: 2px 0; }
+.sources details { margin-top: 6px; color: var(--muted); }
+.sources summary { cursor: pointer; font-size: 12px; }
 
 .composer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 8px 0 4px; background: var(--bg); }
 .composer textarea { flex: 1; resize: none; min-width: 0; }
