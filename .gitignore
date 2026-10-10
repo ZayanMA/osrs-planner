@@ -5,3 +5,4 @@ dist/
 *.tsbuildinfo
 CLAUDE.md
 backend/data/
+.claude/launch.json
