@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, type ChatTurn, type Player, type ProviderId, type ProviderInfo, type Source, type ToolStep } from "./api";
-
-interface Message extends ChatTurn { steps?: ToolStep[]; error?: boolean }
+import { api, type ChatSummary, type Message, type Player, type ProviderId, type ProviderInfo, type Source, type ToolStep } from "./api";
+import Sidebar from "./Sidebar";
 
 const STORAGE_KEY = "osrs-planner:prefs";
 
@@ -102,19 +101,80 @@ export default function App() {
   const [nameInput, setNameInput] = useState(prefs.username ?? "");
   const [player, setPlayer] = useState<Player | null>(null);
   const [playerError, setPlayerError] = useState<string | null>(null);
+  const [chats, setChats] = useState<ChatSummary[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const activeRef = useRef<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
+  // The chat currently waiting on a reply; you can browse other chats meanwhile.
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const busy = pendingId !== null;
 
   useEffect(() => {
     api.providers().then((r) => {
       setProviders(r.providers);
       setProvider((p) => p ?? r.default);
     }).catch(() => setProviders([]));
+    refreshChats();
     if (prefs.username) loadPlayer(prefs.username);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function setActive(id: string | null) {
+    activeRef.current = id;
+    setActiveId(id);
+  }
+
+  async function refreshChats() {
+    try {
+      setChats(await api.chats());
+    } catch {
+      // Leave the current list; the next action will retry.
+    }
+  }
+
+  async function selectChat(id: string) {
+    setSidebarOpen(false);
+    if (id === activeRef.current) return;
+    setActive(id);
+    setMessages([]);
+    try {
+      const chat = await api.chat(id);
+      if (activeRef.current !== id) return;
+      setMessages(chat.messages);
+      if (chat.username && chat.username.toLowerCase() !== player?.username.toLowerCase()) {
+        setNameInput(chat.username);
+        loadPlayer(chat.username);
+      }
+    } catch (err) {
+      setMessages([{ role: "assistant", content: err instanceof Error ? err.message : String(err), error: true }]);
+    }
+  }
+
+  function newChat() {
+    setSidebarOpen(false);
+    setActive(null);
+    setMessages([]);
+  }
+
+  async function renameChat(id: string, title: string) {
+    try {
+      await api.renameChat(id, title);
+    } finally {
+      refreshChats();
+    }
+  }
+
+  async function removeChat(id: string) {
+    try {
+      await api.deleteChat(id);
+      if (activeRef.current === id) newChat();
+    } finally {
+      refreshChats();
+    }
+  }
 
   useEffect(() => {
     // Braces matter: newer browsers return a Promise from scrollIntoView, which
@@ -135,18 +195,29 @@ export default function App() {
   }
 
   async function send(text: string) {
-    if (!text.trim() || !provider || busy) return;
-    const history: Message[] = [...messages.filter((m) => !m.error), { role: "user", content: text.trim() }];
-    setMessages(history);
+    const content = text.trim();
+    if (!content || !provider || busy) return;
     setDraft("");
-    setBusy(true);
+    const shown: Message[] = [...messages, { role: "user", content }];
+    setMessages(shown);
+
+    let id = activeRef.current;
     try {
-      const res = await api.chat(provider, history.map(({ role, content }) => ({ role, content })), player?.username);
-      setMessages([...history, { role: "assistant", content: res.reply, steps: res.steps }]);
+      if (!id) {
+        id = (await api.createChat(player?.username)).id;
+        setActive(id);
+      }
+      setPendingId(id);
+      refreshChats();
+      const chat = await api.send(id, provider, content, player?.username);
+      if (activeRef.current === id) setMessages(chat.messages);
     } catch (err) {
-      setMessages([...history, { role: "assistant", content: err instanceof Error ? err.message : String(err), error: true }]);
+      if (activeRef.current === id) {
+        setMessages([...shown, { role: "assistant", content: err instanceof Error ? err.message : String(err), error: true }]);
+      }
     } finally {
-      setBusy(false);
+      setPendingId(null);
+      refreshChats();
     }
   }
 
@@ -158,91 +229,106 @@ export default function App() {
   const active = providers.find((p) => p.id === provider);
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <h1>OSRS Planner</h1>
-        <label className="provider">
-          <span>AI</span>
-          <select
-            value={provider ?? ""}
-            onChange={(e) => {
-              const id = e.target.value as ProviderId;
-              setProvider(id);
-              savePrefs({ ...loadPrefs(), provider: id });
-            }}
-          >
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}{p.ready ? "" : " (not set up)"}
-              </option>
-            ))}
-          </select>
-        </label>
-      </header>
-      {active && !active.ready && <p className="notice">{active.detail}</p>}
-
-      <section className="player">
-        <form onSubmit={onSubmitName}>
-          <input
-            value={nameInput}
-            onChange={(e) => setNameInput(e.target.value)}
-            placeholder="Your RuneScape name"
-            maxLength={12}
-            aria-label="RuneScape name"
-          />
-          <button type="submit">Load</button>
-        </form>
-        {playerError && <p className="error">{playerError}</p>}
-        {player && <PlayerCard player={player} />}
-      </section>
-
-      <main className="chat">
-        {messages.length === 0 && (
-          <div className="empty">
-            <p>Ask anything about your account.</p>
-            <div className="suggestions">
-              {SUGGESTIONS.map((s) => (
-                <button key={s} onClick={() => send(s)} disabled={!provider || busy}>{s}</button>
+    <div className="layout">
+      <Sidebar
+        chats={chats}
+        activeId={activeId}
+        open={sidebarOpen}
+        onSelect={selectChat}
+        onNew={newChat}
+        onRename={renameChat}
+        onDelete={removeChat}
+        onClose={() => setSidebarOpen(false)}
+      />
+      <div className="app">
+        <header className="topbar">
+          <button className="menu" aria-label="Show chats" onClick={() => setSidebarOpen(true)}>☰</button>
+          <h1>OSRS Planner</h1>
+          <label className="provider">
+            <span>AI</span>
+            <select
+              value={provider ?? ""}
+              onChange={(e) => {
+                const id = e.target.value as ProviderId;
+                setProvider(id);
+                savePrefs({ ...loadPrefs(), provider: id });
+              }}
+            >
+              {providers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}{p.ready ? "" : " (not set up)"}
+                </option>
               ))}
+            </select>
+          </label>
+        </header>
+        {active && !active.ready && <p className="notice">{active.detail}</p>}
+  
+        <section className="player">
+          <form onSubmit={onSubmitName}>
+            <input
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              placeholder="Your RuneScape name"
+              maxLength={12}
+              aria-label="RuneScape name"
+            />
+            <button type="submit">Load</button>
+          </form>
+          {playerError && <p className="error">{playerError}</p>}
+          {player && <PlayerCard player={player} />}
+        </section>
+  
+        <main className="chat">
+          {messages.length === 0 && (
+            <div className="empty">
+              <p>Ask anything about your account.</p>
+              <div className="suggestions">
+                {SUGGESTIONS.map((s) => (
+                  <button key={s} onClick={() => send(s)} disabled={!provider || busy}>{s}</button>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
-        {messages.map((m, i) => (
-          <div key={i} className={`msg ${m.role}${m.error ? " error" : ""}`}>
-            {!!m.steps?.length && <Steps steps={m.steps} />}
-            {m.role === "assistant" && !m.error ? (
-              <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ExternalLink }}>{m.content}</ReactMarkdown>
-            ) : (
-              <p>{m.content}</p>
-            )}
-            {!!m.steps?.length && <Sources steps={m.steps} reply={m.content} />}
-          </div>
-        ))}
-        {busy && <div className="msg assistant thinking">Checking your account and the wiki…</div>}
-        <div ref={endRef} />
-      </main>
-
-      <form
-        className="composer"
-        onSubmit={(e) => {
-          e.preventDefault();
-          send(draft);
-        }}
-      >
-        <textarea
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              send(draft);
-            }
+          )}
+          {messages.map((m, i) => (
+            <div key={i} className={`msg ${m.role}${m.error ? " error" : ""}`}>
+              {!!m.steps?.length && <Steps steps={m.steps} />}
+              {m.role === "assistant" && !m.error ? (
+                <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ExternalLink }}>{m.content}</ReactMarkdown>
+              ) : (
+                <p>{m.content}</p>
+              )}
+              {!!m.steps?.length && <Sources steps={m.steps} reply={m.content} />}
+            </div>
+          ))}
+          {pendingId !== null && pendingId === activeId && (
+            <div className="msg assistant thinking">Checking your account and the wiki…</div>
+          )}
+          <div ref={endRef} />
+        </main>
+  
+        <form
+          className="composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(draft);
           }}
-          placeholder={player ? `Ask about ${player.username}…` : "Load your name above, then ask away…"}
-          rows={2}
-        />
-        <button type="submit" disabled={!draft.trim() || busy || !provider}>Send</button>
-      </form>
+        >
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                send(draft);
+              }
+            }}
+            placeholder={player ? `Ask about ${player.username}…` : "Load your name above, then ask away…"}
+            rows={2}
+          />
+          <button type="submit" disabled={!draft.trim() || busy || !provider}>Send</button>
+        </form>
+      </div>
     </div>
   );
 }

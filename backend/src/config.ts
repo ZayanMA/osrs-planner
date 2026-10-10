@@ -1,4 +1,9 @@
 import "dotenv/config";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// backend/ — this file lives in backend/src (dev) or backend/dist (built).
+const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export type ProviderId = "claude-code" | "anthropic-api" | "ollama";
 
@@ -9,6 +14,9 @@ export const config = {
   // host user's own Claude subscription, so it must not be reachable by others.
   host: env.HOST ?? "127.0.0.1",
   port: Number(env.PORT ?? 4100),
+
+  // Saved chats live here as JSON files.
+  dataDir: path.resolve(backendRoot, env.DATA_DIR ?? "data"),
 
   // The OSRS Wiki and prices APIs ask for a descriptive User-Agent with contact info.
   userAgent: env.WIKI_USER_AGENT ?? "osrs-planner/0.1 (self-hosted; github.com/ZayanMA/osrs-planner)",

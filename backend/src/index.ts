@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { config, type ProviderId } from "./config.js";
+import { createChat, deleteChat, getChat, listChats, saveChat, titleFrom } from "./chats.js";
 import { getPlayer } from "./osrs/player.js";
 import { providers } from "./providers/index.js";
 
@@ -26,26 +27,86 @@ app.get("/api/player/:username", async (req, res) => {
   }
 });
 
-const ChatBody = z.object({
-  provider: z.enum(Object.keys(providers) as [ProviderId, ...ProviderId[]]),
-  username: z.string().max(12).optional(),
-  history: z
-    .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(20_000) }))
-    .min(1)
-    .max(60)
-    .refine((h) => h[h.length - 1].role === "user", "Last message must be from the user"),
+app.get("/api/chats", async (_req, res) => {
+  res.json(await listChats());
 });
 
-app.post("/api/chat", async (req, res) => {
-  const body = ChatBody.safeParse(req.body);
+app.post("/api/chats", async (req, res) => {
+  const username = z.object({ username: z.string().max(12).optional() }).safeParse(req.body ?? {});
+  res.status(201).json(await createChat(username.success ? username.data.username || undefined : undefined));
+});
+
+app.get("/api/chats/:id", async (req, res) => {
+  const chat = await getChat(req.params.id);
+  if (!chat) return res.status(404).json({ error: "Chat not found" });
+  res.json(chat);
+});
+
+app.patch("/api/chats/:id", async (req, res) => {
+  const body = z.object({ title: z.string().trim().min(1).max(80) }).safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: "Title must be 1-80 characters" });
+  const chat = await getChat(req.params.id);
+  if (!chat) return res.status(404).json({ error: "Chat not found" });
+  chat.title = body.data.title;
+  await saveChat(chat);
+  res.json(chat);
+});
+
+app.delete("/api/chats/:id", async (req, res) => {
+  if (!(await deleteChat(req.params.id))) return res.status(404).json({ error: "Chat not found" });
+  res.status(204).end();
+});
+
+const SendBody = z.object({
+  provider: z.enum(Object.keys(providers) as [ProviderId, ...ProviderId[]]),
+  username: z.string().max(12).optional(),
+  content: z.string().trim().min(1).max(20_000),
+});
+
+/** How many earlier messages are sent to the model with each new one. */
+const HISTORY_LIMIT = 40;
+const inFlight = new Set<string>();
+
+app.post("/api/chats/:id/messages", async (req, res) => {
+  const body = SendBody.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: body.error.message });
-  const { provider, username, history } = body.data;
+  const chat = await getChat(req.params.id);
+  if (!chat) return res.status(404).json({ error: "Chat not found" });
+  if (inFlight.has(chat.id)) return res.status(409).json({ error: "Still answering the previous message in this chat." });
+
+  const { provider, content } = body.data;
+  const username = body.data.username || chat.username;
+  const now = () => new Date().toISOString();
+
+  if (chat.messages.length === 0) chat.title = titleFrom(content);
+  chat.messages.push({ role: "user", content, createdAt: now() });
+  Object.assign(chat, { username, provider, updatedAt: now() });
+  await saveChat(chat);
+
+  inFlight.add(chat.id);
   try {
-    res.json(await providers[provider].chat(history, username || undefined));
+    const history = chat.messages
+      .filter((m) => !m.error)
+      .slice(-HISTORY_LIMIT)
+      .map(({ role, content }) => ({ role, content }));
+    const result = await providers[provider].chat(history, username);
+    chat.messages.push({ role: "assistant", content: result.reply, steps: result.steps, createdAt: now() });
   } catch (err) {
     console.error(`[chat:${provider}]`, err);
-    res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
+    chat.messages.push({ role: "assistant", content: err instanceof Error ? err.message : String(err), error: true, createdAt: now() });
+  } finally {
+    inFlight.delete(chat.id);
   }
+
+  chat.updatedAt = now();
+  await saveChat(chat);
+  res.json(chat);
+});
+
+app.use("/api", (err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err.message === "Invalid chat id") return res.status(400).json({ error: err.message });
+  console.error(err);
+  res.status(500).json({ error: "Internal error" });
 });
 
 // Serve the built frontend when it exists (npm run build in frontend/).

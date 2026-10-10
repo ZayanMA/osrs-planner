@@ -14,11 +14,20 @@ export interface Player {
 export interface ChatTurn { role: "user" | "assistant"; content: string }
 export interface Source { title: string; url: string }
 export interface ToolStep { name: string; label: string; detail?: string; sources: Source[]; ok: boolean }
-export interface ChatResult { reply: string; steps: ToolStep[] }
+export interface Message extends ChatTurn { steps?: ToolStep[]; error?: boolean; createdAt?: string }
+export interface ChatSummary {
+  id: string;
+  title: string;
+  username?: string;
+  provider?: ProviderId;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface Chat extends ChatSummary { messages: Message[] }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
-  const body = await res.json().catch(() => ({}));
+  const body = res.status === 204 ? {} : await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
   return body as T;
 }
@@ -26,10 +35,15 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 export const api = {
   providers: () => request<{ default: ProviderId; providers: ProviderInfo[] }>("/api/providers"),
   player: (name: string) => request<Player>(`/api/player/${encodeURIComponent(name)}`),
-  chat: (provider: ProviderId, history: ChatTurn[], username?: string) =>
-    request<ChatResult>("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ provider, history, username }),
-    }),
+  chats: () => request<ChatSummary[]>("/api/chats"),
+  chat: (id: string) => request<Chat>(`/api/chats/${id}`),
+  createChat: (username?: string) => request<Chat>("/api/chats", json("POST", { username })),
+  renameChat: (id: string, title: string) => request<Chat>(`/api/chats/${id}`, json("PATCH", { title })),
+  deleteChat: (id: string) => request<unknown>(`/api/chats/${id}`, { method: "DELETE" }),
+  send: (id: string, provider: ProviderId, content: string, username?: string) =>
+    request<Chat>(`/api/chats/${id}/messages`, json("POST", { provider, content, username })),
 };
+
+function json(method: string, body: unknown): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
