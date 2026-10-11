@@ -111,10 +111,11 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "wiki_list",
     description:
-      "Browse the local copy of the OSRS Wiki, which is organised into topic folders of markdown pages. " +
-      "With no folder, lists the folders, what each holds and how many pages it has. With a folder, lists its page titles (300 at a time; use offset for more).",
+      "Browse the local copy of the OSRS Wiki, which is organised into topic folders (some nested, e.g. items/equipment/ring) of markdown pages. " +
+      "With no folder, lists every folder, what it holds and how many pages are in it and below it. " +
+      "With a folder, lists its subfolders and the titles of pages directly in it (300 at a time; use offset for more).",
     schema: z.object({
-      folder: z.string().optional().describe("e.g. 'quests', 'bosses', 'guides/training'"),
+      folder: z.string().optional().describe("e.g. 'quests', 'bosses', 'concepts', 'items/equipment/ring'"),
       offset: z.number().int().min(0).optional(),
     }),
     local: true,
@@ -150,20 +151,33 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "wiki_grep",
     description:
-      "Search every line of the local OSRS Wiki copy for a regular expression (case-insensitive), optionally within one folder. " +
-      "Returns matching lines with their page, up to 3 per page, plus how many pages matched. " +
-      "Each page starts with header lines like 'members: Yes', 'difficulty: Experienced' or 'combat: 83' from its infobox.",
+      "Search the local OSRS Wiki copy, optionally within one folder (and its subfolders). " +
+      "Each page starts with header fields from its infobox, like 'members: Yes', 'difficulty: Experienced' or 'combat: 83'; " +
+      "equipment also has its combat bonuses, e.g. 'slot: ring', 'melee strength: +12', 'ranged strength', 'magic damage', 'stab attack', 'slash defence', 'prayer bonus'; " +
+      "fields that differ between versions of a monster or item list each value with its version, e.g. 'combat: 732 (Post-quest), 392 (Dragon Slayer II)'. " +
+      "pattern is a case-insensitive regular expression matched against every line; returns matching lines with their page, up to 3 per page. " +
+      "fields and category filter pages by their header: fields maps a header field to a value it must contain ('Yes'), " +
+      "a number comparison any number in it must pass ('>100', '<=50') or an exact value ('=Melee'); category is an exact wiki category name. " +
+      "With only filters, each match shows the filtered fields. Also returns how many pages matched in total.",
     schema: z.object({
-      pattern: z.string().min(1),
+      pattern: z.string().min(1).optional(),
+      fields: z.record(z.string(), z.string()).optional().describe("e.g. { \"members\": \"Yes\", \"combat\": \">100\" }"),
+      category: z.string().optional().describe("e.g. 'Slayer monsters'"),
       folder: z.string().optional(),
       limit: z.number().int().min(1).max(100).optional(),
     }),
     local: true,
-    run: async ({ pattern, folder, limit }) => {
-      const data = await grepWiki(pattern, folder, limit);
+    run: async ({ pattern, fields, category, folder, limit }) => {
+      if (!pattern && !fields && !category) return { data: { error: "Give a pattern, fields or category." }, label: "Searched the wiki", detail: "Nothing to search for" };
+      const data = await grepWiki({ pattern, fields, category, folder, limit });
+      const what = [
+        pattern && `/${pattern}/`,
+        category && `category ${category}`,
+        ...Object.entries(fields ?? {}).map(([k, v]) => `${k} ${/^[<>=]/.test(v) ? v : `= ${v}`}`),
+      ].filter(Boolean).join(", ");
       return {
         data,
-        label: `Searched the wiki${folder ? `'s ${folder}` : ""} for /${pattern}/`,
+        label: `Searched the wiki${folder ? `'s ${folder}` : ""} for ${what}`,
         detail: `${data.pagesMatched} page${data.pagesMatched === 1 ? "" : "s"} matched`,
       };
     },
@@ -171,26 +185,34 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "wiki_read",
     description:
-      "Read a page from the local OSRS Wiki copy by title, alias or path. Returns its header (url, categories, infobox fields), " +
-      `the page text (up to ${(14_000).toLocaleString("en-GB")} characters) and its section outline. Pass a section number or heading to read just that part.`,
+      "Read a page from the local OSRS Wiki copy by title, alias or path (case and folder don't need to be exact). Returns its header (url, categories, infobox fields), " +
+      `the page text (up to ${(14_000).toLocaleString("en-GB")} characters) and its section outline. Pass a section number or heading to read just that part, ` +
+      "or headerOnly to get just the header, outline and page length. If no page matches, returns the closest titles instead.",
     schema: z.object({
       page: z.string().min(1).describe("Title, alias or path, e.g. 'Dragon Slayer I', 'DS1' or 'quests/Dragon Slayer I.md'"),
       section: z.union([z.string(), z.number()]).optional(),
+      headerOnly: z.boolean().optional(),
     }),
     local: true,
-    run: async ({ page, section }) => {
-      const data = await readWiki(page, section);
-      if (!data) return { data: { error: `No page "${page}" in the local wiki copy. Try wiki_find, or the live wiki_page.` }, label: `Tried to read "${page}"`, detail: "Not in the local copy" };
+    run: async ({ page, section, headerOnly }) => {
+      const data = await readWiki(page, section, headerOnly);
+      if (!data.found) {
+        return {
+          data: { error: `No page "${page}" in the local wiki copy.`, closestTitles: data.suggestions },
+          label: `Tried to read "${page}"`,
+          detail: "Not in the local copy",
+        };
+      }
       return {
         data,
-        label: `Read "${data.title}"${"section" in data && data.section ? ` (${data.section})` : ""}`,
+        label: `Read "${data.title}"${"section" in data && data.section ? ` (${data.section})` : headerOnly ? " (header)" : ""}`,
         sources: [{ title: `OSRS Wiki: ${data.title}`, url: data.url }],
       };
     },
   }),
   defineTool({
     name: "wiki_search",
-    description: "Search the live Old School RuneScape Wiki (every page, always current). Returns page titles, urls and snippets.",
+    description: "Search the live Old School RuneScape Wiki (every page, always current). Returns page titles, urls and snippets. Pages in the local copy hold the same text, converted to markdown.",
     schema: z.object({ query: z.string().min(1) }),
     run: async ({ query }) => {
       const results = await searchWiki(query);
@@ -204,7 +226,7 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "wiki_page",
     description:
-      "Read a page from the live OSRS Wiki as wikitext (truncated to ~15k chars). " +
+      "Read a page from the live OSRS Wiki as raw wikitext (truncated to ~15k chars); pages in the local copy hold the same text, converted to markdown. " +
       "Also returns the page's section list; pass a section index to read just that section.",
     schema: z.object({
       title: z.string().min(1).describe("Exact page title, e.g. 'Dragon Slayer I'"),
