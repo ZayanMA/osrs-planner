@@ -196,13 +196,13 @@ const QUESTIONS: Question[] = [
   {
     id: "optimal-quests",
     ask: "What order should I do quests in? Use the wiki's optimal quest guide.",
-    route: { require: [["wiki_read"]], avoid: LIVE, maxCalls: 2 },
+    route: { require: [["wiki_read", "wiki_query"]], avoid: LIVE, maxCalls: 2 },
     facts: ["Gives an order of specific quests taken from the optimal quest guide"],
   },
   {
     id: "agility",
     ask: "What's the fastest way to train Agility from 50 to 70?",
-    route: { require: [["wiki_read"]], avoid: LIVE, maxCalls: 3 },
+    route: { require: [["wiki_read", "wiki_query"]], avoid: LIVE, maxCalls: 3 },
     facts: ["Recommends specific courses or methods for levels 50 to 70 (e.g. rooftop courses such as Seers' Village or Pollnivneach)"],
   },
   // Achievement diaries
