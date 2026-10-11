@@ -146,6 +146,9 @@ export class WikiDbWriter {
       WHERE ${col} NOT IN (SELECT title FROM pages) AND ${col} IN (SELECT alias FROM aliases)`);
     resolve("links", "target");
     resolve("drops", "item");
+    // Redirects that differ only in case ("ADDRESS FORM", "Address Form") are one alias here, since the
+    // column ignores case; keep one row each so queries joining aliases don't repeat pages.
+    this.db.exec("DELETE FROM aliases WHERE rowid NOT IN (SELECT MIN(rowid) FROM aliases GROUP BY alias, title)");
     this.db.exec("COMMIT");
     this.db.exec("ANALYZE");
     this.db.close();
