@@ -50,7 +50,7 @@ async function writePage(dir: string, page: ApiPage, taken: Set<string>): Promis
   const rev = page.revisions?.[0];
   if (page.missing || page.redirect || !rev || page.pageid === undefined) return null;
   const categories = new Set((page.categories ?? []).map((c) => c.title.replace(/^Category:/, "")));
-  const converted = convertWikitext(rev.slots.main.content);
+  const converted = convertWikitext(rev.slots.main.content, page.title);
   const folder = classify(page.title, categories, converted.infoboxType);
   if (!folder) return null;
 
