@@ -15,7 +15,7 @@ export const DB_FILE = "wiki.db";
 export const dbPath = (dir = WIKI_DIR) => path.join(dir, DB_FILE);
 
 /** Bump when SCHEMA or what's extracted changes, so the next sync rebuilds the database from scratch. */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 /** Whether the mirror has a database an incremental sync can update. */
 export function dbIsCurrent(dir = WIKI_DIR): boolean {
@@ -31,7 +31,7 @@ export function dbIsCurrent(dir = WIKI_DIR): boolean {
 
 /** Shown to the model in wiki_query's description, so keep it accurate and short. */
 export const SCHEMA = `
-CREATE TABLE pages (title TEXT PRIMARY KEY COLLATE NOCASE, folder TEXT, url TEXT, summary TEXT, infobox TEXT, members INTEGER, variant TEXT);
+CREATE TABLE pages (title TEXT COLLATE NOCASE, folder TEXT, url TEXT, summary TEXT, infobox TEXT, members INTEGER, variant TEXT);
 CREATE TABLE aliases (alias TEXT COLLATE NOCASE, title TEXT COLLATE NOCASE);
 CREATE TABLE fields (title TEXT COLLATE NOCASE, field TEXT COLLATE NOCASE, version TEXT, value TEXT, num REAL);
 CREATE TABLE categories (title TEXT COLLATE NOCASE, category TEXT COLLATE NOCASE);
@@ -41,6 +41,8 @@ CREATE TABLE requirements (title TEXT COLLATE NOCASE, type TEXT, name TEXT COLLA
 `.trim();
 
 const INDEXES = `
+CREATE UNIQUE INDEX pages_title_exact ON pages(title COLLATE BINARY);
+CREATE INDEX pages_title ON pages(title);
 CREATE INDEX pages_folder ON pages(folder);
 CREATE INDEX aliases_alias ON aliases(alias);
 CREATE INDEX fields_title ON fields(title);
@@ -53,6 +55,16 @@ CREATE INDEX drops_monster ON drops(monster);
 CREATE INDEX drops_item ON drops(item);
 CREATE INDEX requirements_title ON requirements(title);
 `;
+
+/**
+ * Not in SCHEMA, since queries don't need it: the redirect each link target or drop item was
+ * written as before close() pointed it at the page, so later syncs can redo that when redirects
+ * are deleted, retargeted or turned into pages.
+ */
+const RESOLVED = "CREATE TABLE resolved (tbl TEXT, row INTEGER, written TEXT, PRIMARY KEY (tbl, row)) WITHOUT ROWID;";
+
+/** Tables with a column close() resolves redirects in, and the column naming the page each row belongs to. */
+const RESOLVABLE = [["links", "target", "source"], ["drops", "item", "monster"]] as const;
 
 /** The first number in a field's text: "+12" -> 12, "1,020" -> 1020, "30 (Magic), 32 (Ranged)" -> 30. */
 function numberIn(value: string): number | null {
@@ -87,7 +99,7 @@ export class WikiDbWriter {
 
   private constructor(file: string, create: boolean) {
     this.db = new DatabaseSync(file);
-    if (create) this.db.exec(`${SCHEMA}\n${INDEXES}\nPRAGMA user_version = ${SCHEMA_VERSION};`);
+    if (create) this.db.exec(`${SCHEMA}\n${INDEXES}\n${RESOLVED}\nPRAGMA user_version = ${SCHEMA_VERSION};`);
     this.db.exec("BEGIN");
   }
 
@@ -101,10 +113,25 @@ export class WikiDbWriter {
     return new WikiDbWriter(dbPath(dir), false);
   }
 
+  /**
+   * Deletes a page's rows. Matches the title exactly rather than ignoring case as the columns do:
+   * after a move from "Fishing trawler" to "Fishing Trawler", removing the old title must keep the new one.
+   */
   remove(title: string) {
-    for (const [table, col] of [["pages", "title"], ["aliases", "title"], ["fields", "title"], ["categories", "title"], ["links", "source"], ["drops", "monster"], ["requirements", "title"]]) {
-      this.db.prepare(`DELETE FROM ${table} WHERE ${col} = ?`).run(title);
+    // "col = ?" first, so the case-insensitive index finds the rows.
+    const exact = (col: string) => `${col} = ? AND ${col} = ? COLLATE BINARY`;
+    for (const [table, , owner] of RESOLVABLE) {
+      this.db.prepare(`DELETE FROM resolved WHERE tbl = '${table}' AND row IN (SELECT rowid FROM ${table} WHERE ${exact(owner)})`).run(title, title);
     }
+    for (const [table, col] of [["pages", "title"], ["aliases", "title"], ["fields", "title"], ["categories", "title"], ["links", "source"], ["drops", "monster"], ["requirements", "title"]]) {
+      this.db.prepare(`DELETE FROM ${table} WHERE ${exact(col)}`).run(title, title);
+    }
+  }
+
+  /** Stops a title being an alias of any page but owner's: the redirect was deleted, retargeted or became a page. */
+  removeAlias(alias: string, owner: string | null) {
+    this.db.prepare("DELETE FROM aliases WHERE alias = ? AND alias = ? COLLATE BINARY AND (? IS NULL OR title != ? COLLATE BINARY)")
+      .run(alias, alias, owner, owner);
   }
 
   write({ entry, fields, facts }: PageRecord) {
@@ -141,11 +168,17 @@ export class WikiDbWriter {
 
   /** Points links and drops written as redirects (e.g. "DS2") at the page they redirect to, then saves. */
   close() {
-    const resolve = (table: string, col: string) => this.db.exec(`
-      UPDATE ${table} SET ${col} = (SELECT title FROM aliases WHERE alias = ${table}.${col} LIMIT 1)
-      WHERE ${col} NOT IN (SELECT title FROM pages) AND ${col} IN (SELECT alias FROM aliases)`);
-    resolve("links", "target");
-    resolve("drops", "item");
+    for (const [table, col] of RESOLVABLE) {
+      // Undo earlier syncs' resolutions first, since their redirects may have changed.
+      this.db.exec(`
+        UPDATE ${table} SET ${col} = (SELECT written FROM resolved WHERE tbl = '${table}' AND row = ${table}.rowid)
+        WHERE rowid IN (SELECT row FROM resolved WHERE tbl = '${table}');
+        DELETE FROM resolved WHERE tbl = '${table}';
+        INSERT INTO resolved SELECT '${table}', rowid, ${col} FROM ${table}
+        WHERE ${col} NOT IN (SELECT title FROM pages) AND ${col} IN (SELECT alias FROM aliases);
+        UPDATE ${table} SET ${col} = (SELECT title FROM aliases WHERE alias = ${table}.${col} LIMIT 1)
+        WHERE rowid IN (SELECT row FROM resolved WHERE tbl = '${table}');`);
+    }
     // Redirects that differ only in case ("ADDRESS FORM", "Address Form") are one alias here, since the
     // column ignores case; keep one row each so queries joining aliases don't repeat pages.
     this.db.exec("DELETE FROM aliases WHERE rowid NOT IN (SELECT MIN(rowid) FROM aliases GROUP BY alias, title)");
