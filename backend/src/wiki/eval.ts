@@ -321,6 +321,8 @@ interface Result {
   calls: number;
   live: number;
   failedReads: number;
+  /** wiki_read calls that asked for a whole page with full: true. */
+  fullReads: number;
   context: number;
   seconds: number;
   /** output is trimmed to what the judge saw, so verdicts can be checked by hand. */
@@ -459,6 +461,7 @@ async function main() {
     avgContextChars: Math.round(sum((r) => r.context) / n),
     liveCalls: sum((r) => r.live),
     failedReads: sum((r) => r.failedReads),
+    fullReads: sum((r) => r.fullReads),
     errors: results.filter((r) => r.error).length,
     avgSeconds: +(sum((r) => r.seconds) / n).toFixed(1),
   };
@@ -599,6 +602,7 @@ async function runOnce(q: Question, provider: Provider, username: string | undef
     live: calls.filter((c) => LIVE.includes(c.name)).length,
     // A miss on wiki_read still succeeds as a tool call; its label says so.
     failedReads: steps.filter((s) => s.name === "wiki_read" && (!s.ok || s.label.startsWith("Tried to read"))).length,
+    fullReads: calls.filter((c) => c.name === "wiki_read" && (c.input as { full?: boolean } | null)?.full === true).length,
     context: calls.reduce((n, c) => n + c.outputChars, 0),
     seconds: (Date.now() - started) / 1000,
     toolCalls: calls.map((c) => ({ ...c, output: trimForJudge(c.output) })),
