@@ -219,7 +219,7 @@ export interface GrepOptions {
 
 /** Default limits: lines for a pattern search, pages for a filter-only one (each a short line). */
 const GREP_LINES = 40;
-const GREP_PAGES = 50;
+const GREP_PAGES = 30;
 
 export async function grepWiki({ pattern, folder, fields, category, limit }: GrepOptions) {
   const { index } = await load();
@@ -240,7 +240,7 @@ export async function grepWiki({ pattern, folder, fields, category, limit }: Gre
   const max = limit ?? (re ? GREP_LINES : GREP_PAGES);
 
   // Grouped by page, so titles aren't repeated for every line.
-  const matches: ({ title: string; lines: string[] } | string)[] = [];
+  const matches: ({ title: string; url: string; lines: string[] } | string)[] = [];
   let shown = 0;
   let pagesMatched = 0;
   for (const p of index.pages) {
@@ -249,10 +249,10 @@ export async function grepWiki({ pattern, folder, fields, category, limit }: Gre
     if (wantCategory && !head?.get("categories")?.toLowerCase().split(", ").includes(wantCategory)) continue;
     if (filters.some(([k, v]) => !fieldMatches(head?.get(k), v))) continue;
     if (!re) {
-      // With only filters, each page is one line of its title and the filtered fields.
+      // With only filters, each page is one line of its title, the filtered fields and its url.
       pagesMatched++;
       if (shown < max) {
-        matches.push(`${p.title}${filters.length ? ` (${filters.map(([k]) => `${k}: ${head!.get(k)}`).join("; ")})` : ""}`);
+        matches.push(`${p.title}${filters.length ? ` (${filters.map(([k]) => `${k}: ${head!.get(k)}`).join("; ")})` : ""} ${p.url}`);
         shown++;
       }
       continue;
@@ -261,7 +261,7 @@ export async function grepWiki({ pattern, folder, fields, category, limit }: Gre
     if (!lines.length) continue;
     pagesMatched++;
     const take = lines.slice(0, Math.min(perPage, max - shown)).map((l) => l.trim().slice(0, 240));
-    if (take.length) matches.push({ title: p.title, lines: take });
+    if (take.length) matches.push({ title: p.title, url: p.url, lines: take });
     shown += take.length;
   }
   return { pattern, fields, category, pagesMatched, shown, matches };

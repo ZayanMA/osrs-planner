@@ -94,8 +94,7 @@ export const tools: PlannerTool[] = [
       "Use it for: money making methods with profit per hour (money_makers); skill training methods by level with XP/h (training_methods); the wiki's optimal quest order (quest_order); " +
       "quest requirements and what quests unlock (requirements, links); monster and item stats (fields); drops and drop rates (drops); " +
       "finding which section of which page covers a topic, without reading whole pages (sections_fts); and, with username, comparing any of these with the player's levels and quests.\n" +
-      "Pages are nodes and links are typed edges, so requirement and unlock chains can be followed with WITH RECURSIVE. Text comparisons on titles, fields and categories ignore case. " +
-      "A page's url is https://oldschool.runescape.wiki/w/ followed by its title with spaces as underscores.\n" +
+      "Pages are nodes and links are typed edges, so requirement and unlock chains can be followed with WITH RECURSIVE. Text comparisons on titles, fields and categories ignore case. Select pages.url for any page you cite.\n" +
       `Schema:\n${SCHEMA}\n` +
       "Notes: pages.folder is the wiki_list folder, e.g. 'quests', 'quests/miniquests', 'bosses', 'monsters', 'items/equipment/ring'. pages.members is 1, 0 or null. pages.variant is null for the normal, current in-game page, otherwise why it isn't one ('Last Man Standing', 'beta', 'Leagues', 'Deadman', 'interface', 'unobtainable', 'discontinued', 'Nightmare Zone', ...); add variant IS NULL to leave those out. " +
       "fields holds each page's infobox fields (e.g. 'combat', 'hitpoints', 'slot', 'melee strength', 'ranged strength', 'prayer bonus', 'weight', 'high alch', 'release'; quests also have 'quest points reward', 'difficulty', 'length'), " +
@@ -196,10 +195,10 @@ export const tools: PlannerTool[] = [
       "Each page starts with header fields from its infobox, like 'members: Yes', 'difficulty: Experienced' or 'combat: 83'; " +
       "equipment also has its combat bonuses, e.g. 'slot: ring', 'melee strength: +12', 'ranged strength', 'magic damage', 'stab attack', 'slash defence', 'prayer bonus'; " +
       "fields that differ between versions of a monster or item list each value with its version, e.g. 'combat: 732 (Post-quest), 392 (Dragon Slayer II)'. " +
-      "pattern is a case-insensitive regular expression matched against every line; returns matching lines grouped by page, up to 3 per page (1 when filtering), 40 lines by default. " +
+      "pattern is a case-insensitive regular expression matched against every line; returns matching lines grouped by page with its url, up to 3 per page (1 when filtering), 40 lines by default. " +
       "fields and category filter pages by their header: fields maps a header field to a value it must contain ('Yes'), " +
       "a number comparison any number in it must pass ('>100', '<=50') or an exact value ('=Melee'); category is an exact wiki category name. " +
-      "With only filters (no pattern), each match is one line of the page title and its filtered fields, 50 pages by default. Also returns how many pages matched in total.",
+      "With only filters (no pattern), each match is one line of the page title, its filtered fields and its url, 30 pages by default. Also returns how many pages matched in total.",
     schema: z.object({
       pattern: z.string().min(1).optional(),
       fields: z.record(z.string(), z.string()).optional().describe("e.g. { \"members\": \"Yes\", \"combat\": \">100\" }"),
