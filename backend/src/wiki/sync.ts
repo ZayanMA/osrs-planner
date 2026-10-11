@@ -209,6 +209,10 @@ async function refetch(index: WikiIndex, titles: string[], gone: string[], progr
   const taken = new Set(index.pages.map((e) => e.path.toLowerCase()));
   const db = WikiDbWriter.open(WIKI_DIR);
 
+  // Which page each redirect in the copy points to.
+  const aliasOf = new Map<string, string>();
+  for (const e of entries.values()) for (const a of e.aliases) aliasOf.set(a, e.title);
+
   const drop = async (title: string) => {
     db.remove(title);
     const old = entries.get(title);
@@ -216,26 +220,53 @@ async function refetch(index: WikiIndex, titles: string[], gone: string[], progr
     await rm(path.join(WIKI_DIR, old.path), { force: true });
     taken.delete(old.path.toLowerCase());
     entries.delete(title);
+    for (const a of old.aliases) if (aliasOf.get(a) === title) aliasOf.delete(a);
+  };
+
+  const write = async (page: ApiPage) => {
+    const entry = await writePage(WIKI_DIR, page, taken, db);
+    if (!entry) return;
+    entries.set(entry.title, entry);
+    for (const a of entry.aliases) aliasOf.set(a, entry.title);
+  };
+
+  // A redirect that was deleted, now points elsewhere or became a page is no longer the old page's alias.
+  const unalias = (title: string, owner: string | null) => {
+    db.removeAlias(title, owner);
+    const held = aliasOf.get(title);
+    if (!held || held === owner) return;
+    aliasOf.delete(title);
+    const entry = entries.get(held);
+    if (entry) entries.set(held, { ...entry, aliases: entry.aliases.filter((a) => a !== title) });
   };
 
   try {
-    for (const title of gone) await drop(title);
+    for (const title of gone) {
+      await drop(title);
+      unalias(title, null);
+    }
     progress({ mode: "incremental", phase: "Updating changed pages", done: 0, total: titles.length });
     for (let i = 0; i < titles.length; i += 50) {
       const batch = titles.slice(i, i + 50);
       // redirects=1 swaps each redirect for the page it points to, so a new alias refreshes that page.
-      const returned = new Set<string>();
-      for await (const { pages } of queryPages({ titles: batch.join("|"), redirects: "1", ...PAGE_PROPS })) {
-        for (const page of pages) {
-          returned.add(page.title);
-          // Rewrite from scratch: the page may have moved folder or been deleted.
-          await drop(page.title);
-          const entry = await writePage(WIKI_DIR, page, taken, db);
-          if (entry) entries.set(entry.title, entry);
-        }
-      }
-      // A mirrored page that came back as something else has become a redirect.
+      const fetched: ApiPage[] = [];
+      for await (const { pages } of queryPages({ titles: batch.join("|"), redirects: "1", ...PAGE_PROPS })) fetched.push(...pages);
+
+      // A mirrored page that came back as something else has become a redirect. Drop it before writing
+      // the batch: if only the case of its title changed, the new file has the same name on Windows.
+      const returned = new Set(fetched.map((p) => p.title));
       for (const title of batch) if (!returned.has(title)) await drop(title);
+      const owners = new Map<string, string>();
+      for (const page of fetched) {
+        if (!page.missing) owners.set(page.title, page.title);
+        for (const r of page.redirects ?? []) owners.set(r.title, page.title);
+      }
+      for (const title of batch) unalias(title, owners.get(title) ?? null);
+      for (const page of fetched) {
+        // Rewrite from scratch: the page may have moved folder or been deleted.
+        await drop(page.title);
+        await write(page);
+      }
       const done = Math.min(i + 50, titles.length);
       if (done < titles.length && (i / 50) % SAVE_EVERY === SAVE_EVERY - 1) {
         db.commit();
@@ -295,6 +326,8 @@ async function compareSync(index: WikiIndex, progress: (p: SyncProgress) => void
 
   // Mirrored pages the wiki no longer has have been deleted.
   const gone = index.pages.filter((p) => !listed.has(p.title)).map((p) => p.title);
+  // So have redirects to them, which would otherwise stay aliases of their old pages.
+  gone.push(...index.pages.flatMap((p) => p.aliases).filter((a) => !listed.has(a)));
   const entries = await refetch(index, titles, gone, progress);
   await saveIndex(WIKI_DIR, entries, started, latest);
   return { mode: "incremental", pages: entries.size, fetched: titles.length, compared: true };

@@ -71,6 +71,8 @@ Each sync also builds `backend/data/wiki/wiki.db`, a SQLite database of the same
 
 To check how well the AI answers with these tools, `npm run wiki:eval` (from `backend/`) runs a fixed set of questions through the default provider. Each question passes only if the AI took a sensible route (the right tools, no live-wiki lookups for pages the copy has, within a budget of calls and context) and a judge model finds the answer covers the question's key facts and actually answers what was asked. Add `-- --username <your RSN>` to include the questions about an account, and `-- --repeat 3` to ask each question several times and report pass rates, since a single run is noisy. Results are saved in `backend/data/wiki-eval/`. It uses your Claude usage like any other chat.
 
+`npm run wiki:test` (from `backend/`) checks the sync itself, offline: it runs syncs against a small fake wiki in a temporary folder and fails if an incremental sync (after edits, moves, deletions, redirect changes or a failed run) leaves the files, index or database different from a fresh full sync of the same pages.
+
 ### Choosing a model
 
 Both Claude modes start on `claude-sonnet-5-5`. Pick Haiku, Sonnet or Opus for each mode from the settings cog at the bottom of the chat sidebar; the choice is saved in `backend/data/settings.json`. `CLAUDE_CODE_MODEL` and `ANTHROPIC_MODEL` in `.env` only set the starting model.
