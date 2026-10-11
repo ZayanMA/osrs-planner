@@ -34,16 +34,39 @@ interface ToolOutcome {
  */
 export interface PlannerTool<S extends z.ZodObject = z.ZodObject> {
   name: string;
+  /** Under MAX_DESCRIPTION_CHARS: Claude Code cuts longer ones off. */
   description: string;
+  /** Longer notes than the description has room for, returned instead of running the tool when it's called with help: true. */
+  help?: string;
   schema: S;
   /** Needs the local wiki copy; hidden until `npm run wiki:sync` has made one. */
   local?: boolean;
   run: (input: z.infer<S>) => Promise<ToolOutcome>;
 }
 
+/** Claude Code shows the model only this much of an MCP tool's description, so every description must fit. */
+export const MAX_DESCRIPTION_CHARS = 4096;
+
 function defineTool<S extends z.ZodObject>(t: PlannerTool<S>): PlannerTool {
+  if (t.description.length > MAX_DESCRIPTION_CHARS) {
+    console.warn(`${t.name}'s description is ${t.description.length} characters, over the ${MAX_DESCRIPTION_CHARS} Claude Code shows: move some of it to help.`);
+  }
   return t as unknown as PlannerTool;
 }
+
+/** SCHEMA without column types, which take room and say little ("Text comparisons ... ignore case" covers the collations). */
+const COMPACT_SCHEMA = SCHEMA
+  .replace(/^CREATE (VIRTUAL )?TABLE /gm, "")
+  .replace(/ (TEXT|INTEGER|REAL)( COLLATE NOCASE| PRIMARY KEY)?(?=[,)])/g, "")
+  .replace(/;$/gm, "")
+  .replace(/ USING fts5\(((?:\w+, )*\w+), content='(\w+)', content_rowid='(\w+)'.*$/m, " ($1): full-text index of $2 (rowid = $2.$3), words stemmed");
+
+/** Tables wiki_query adds to each query, besides SCHEMA. */
+const QUERY_EXTRA_TABLES =
+  "With username: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), player_skills (skill, level), " +
+  "player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
+  "Always: money_makers (page, url, activity, category, members, intensity, profit_per_hour, other_requirements) and " +
+  "money_maker_requirements (page, type: 'skill' | 'quest', name, level, optional: 1 if only recommended).";
 
 const username = z.string().min(1).max(12).describe("The player's OSRS username (RSN)");
 
@@ -91,23 +114,25 @@ export const tools: PlannerTool[] = [
     name: "wiki_query",
     description:
       "Run one read-only SQLite SELECT against a database built from the local OSRS Wiki copy. Returns columns and rows (at most 200 rows / ~10k characters; 'more' says if there were more). " +
-      "Use it for: money making methods with profit per hour (money_makers); skill training methods by level with XP/h (training_methods); the wiki's optimal quest order (quest_order); " +
-      "quest requirements and what quests unlock (requirements, links); monster and item stats (fields); drops and drop rates (drops); " +
-      "finding which section of which page covers a topic, without reading whole pages (sections_fts); and, with username, comparing any of these with the player's levels and quests.\n" +
-      "Pages are nodes and links are typed edges, so requirement and unlock chains can be followed with WITH RECURSIVE. Text comparisons on titles, fields and categories ignore case. Select pages.url for any page you cite.\n" +
-      `Schema:\n${SCHEMA}\n` +
-      "Notes: pages.folder is the page's folder in the copy, e.g. 'quests', 'quests/miniquests', 'bosses', 'monsters', 'items/equipment/ring'. pages.members is 1, 0 or null. pages.variant is null for the normal, current in-game page, otherwise why it isn't one ('Last Man Standing', 'beta', 'Leagues', 'Deadman', 'interface', 'unobtainable', 'discontinued', 'Nightmare Zone', ...); add variant IS NULL to leave those out. " +
+      "Covers quest requirements and unlocks, item and monster stats, drops, page sections (full-text), training methods with XP/h, the optimal quest order " +
+      "and money makers with profit per hour; with username, the player's levels, quests and diaries. " +
+      "Pages are nodes and links typed edges, so chains can be followed WITH RECURSIVE. Text comparisons on titles, fields and categories ignore case. Select pages.url for any page you cite. " +
+      "sections_fts MATCH finds which section of which page covers something, without reading whole pages. " +
+      "help: true (no sql) returns more notes on the tables, and example queries.\n" +
+      `Tables:\n${COMPACT_SCHEMA}\n${QUERY_EXTRA_TABLES}\n` +
+      "Notes: pages.folder is e.g. 'quests', 'quests/miniquests', 'bosses', 'items/equipment/ring'. pages.members is 1, 0 or null. pages.variant is null for the normal, current in-game page; add variant IS NULL to leave out LMS, beta, Leagues and other variants. " +
       "fields holds each page's infobox fields (e.g. 'combat', 'hitpoints', 'slot', 'melee strength', 'ranged strength', 'prayer bonus', 'weight', 'high alch', 'release'; quests also have 'quest points reward', 'difficulty', 'length'), " +
       "one row per version on multi-version pages (version is null otherwise); num is the first number in value, for sorting and comparing. " +
       "Links point from source to target: 'Troll Stronghold' requires 'Death Plateau', and 'Death Plateau' required_for 'Troll Stronghold'. " +
       "links.kind is 'requires' (a quest's requirements; also lists prerequisites of prerequisites, and non-quest pages, so join pages to keep quests), " +
       "'required_for' (what the wiki lists as needing a quest: quests, diaries, other content), 'location' (where an NPC, monster or shop is) or 'mentions' (any other link in the page text). " +
       "requirements.type is 'skill' (name = skill), 'quest_points' or 'combat'; boostable is 1, 0 or null. drops.rate is the drop chance as a fraction (1 = always), version is the monster variant or drop table section. " +
-      "aliases maps redirects and abbreviations (e.g. 'DS2') to titles.\n" +
+      "aliases maps redirects and abbreviations (e.g. 'DS2') to titles.",
+    help:
       "sections holds every page's text split at its headings: idx is the wiki_read section number (0 is the introduction), path the headings above it and its own ('Rewards > Experience'), " +
       "text the section's own text without its subsections, chars its length. sections_fts is a full-text index of it (words are stemmed): " +
       "find which section of which page talks about something with sections_fts MATCH, rank by rank, and use snippet(sections_fts, 2, '', '', '…', 30) for a short excerpt " +
-      "instead of reading whole pages; then wiki_read that section, or select its text when it's short. " +
+      "instead of reading whole pages; then wiki_read that section, or select its text when it's short.\n" +
       "training_methods holds each training guide's methods (guide is the page, skill e.g. 'Agility', 'Melee', 'Cooking'; free-to-play guides are titled 'Free-to-play ... training'): " +
       "levels as written, min_level and max_level (null when open-ended), xp_per_hour as written and xp_rate (its highest number), details (other columns or the start of the section's text). " +
       "quest_order is the wiki's Optimal quest guide in order (position from 1, quest, quest_points, notes, location); it has about 240 rows and long notes, so select only the rows and columns you need; cite the url of the page 'Optimal quest guide'.\n" +
@@ -131,11 +156,13 @@ export const tools: PlannerTool[] = [
       "UNION SELECT l.target FROM links l JOIN leads_to ON l.source = leads_to.quest WHERE l.kind = 'required_for') " +
       "SELECT quest FROM leads_to JOIN pages p ON p.title = quest WHERE p.folder LIKE 'quests%'",
     schema: z.object({
-      sql: z.string().min(1),
+      sql: z.string().min(1).optional(),
       username: username.optional().describe("Adds the player_* tables for this player"),
+      help: z.boolean().optional(),
     }),
     local: true,
     run: async ({ sql, username }) => {
+      if (!sql) return { data: { error: "Give sql, or help: true for notes and examples." }, label: "Queried the wiki database", detail: "No query" };
       if (!databaseAvailable()) return { data: { error: "The wiki database hasn't been built yet: run a full wiki sync." }, label: "Queried the wiki database", detail: "No database" };
       const player = username ? await getPlayer(username) : undefined;
       if (username && !player) return notFound(username);
@@ -269,6 +296,9 @@ async function execute(name: string, rawInput: unknown): Promise<{ ok: boolean; 
 
   const parsed = t.schema.safeParse(rawInput);
   if (!parsed.success) return failed(name, `Invalid input: ${parsed.error.message}`);
+  if (t.help && (parsed.data as { help?: boolean }).help) {
+    return { ok: true, output: JSON.stringify({ help: t.help }), step: { name, label: `Read ${name}'s notes`, sources: [], ok: true } };
+  }
   try {
     const outcome = await t.run(parsed.data);
     return {
