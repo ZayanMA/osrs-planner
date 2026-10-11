@@ -3,7 +3,9 @@ import { getPlayer } from "./osrs/player.js";
 import { findMoneyMakers } from "./osrs/moneyMakers.js";
 import { readWikiPage, searchWiki, wikiUrl } from "./osrs/wiki.js";
 import { lookupPrice } from "./osrs/prices.js";
+import { SCHEMA } from "./wiki/db.js";
 import { findWiki, grepWiki, listWiki, mirrorAvailable, readWiki } from "./wiki/local.js";
+import { databaseAvailable, queryWikiDb } from "./wiki/query.js";
 
 export interface Source {
   title: string;
@@ -105,6 +107,43 @@ export const tools: PlannerTool[] = [
           { title: "OSRS Wiki: Money making guide", url: wikiUrl("Money making guide") },
           ...[...result.eligible, ...result.nearMisses].map((m) => ({ title: `Money making guide: ${m.activity}`, url: m.url })),
         ],
+      };
+    },
+  }),
+  defineTool({
+    name: "wiki_query",
+    description:
+      "Run one read-only SQLite SELECT against a database built from the local OSRS Wiki copy. Returns columns and rows (at most 200 rows / ~15k characters; 'more' says if there were more). " +
+      "Pages are nodes and links are typed edges, so requirement and unlock chains can be followed with WITH RECURSIVE. Text comparisons on titles, fields and categories ignore case.\n" +
+      `Schema:\n${SCHEMA}\n` +
+      "Notes: pages.folder is the wiki_list folder, e.g. 'quests', 'quests/miniquests', 'bosses', 'monsters', 'items/equipment/ring'. pages.members is 1, 0 or null. pages.variant is null for the normal, current in-game page, otherwise why it isn't one ('Last Man Standing', 'beta', 'Leagues', 'Deadman', 'interface', 'unobtainable', 'discontinued', 'Nightmare Zone', ...); add variant IS NULL to leave those out. " +
+      "fields holds each page's infobox fields (e.g. 'combat', 'hitpoints', 'slot', 'melee strength', 'ranged strength', 'prayer bonus', 'weight', 'high alch', 'release'; quests also have 'quest points reward', 'difficulty', 'length'), " +
+      "one row per version on multi-version pages (version is null otherwise); num is the first number in value, for sorting and comparing. " +
+      "links.kind is 'requires' (a quest's requirements; also lists prerequisites of prerequisites, and non-quest pages, so join pages to keep quests), " +
+      "'required_for' (what the wiki lists as needing a quest: quests, diaries, other content), 'location' (where an NPC, monster or shop is) or 'mentions' (any other link in the page text). " +
+      "requirements.type is 'skill' (name = skill), 'quest_points' or 'combat'; boostable is 1, 0 or null. drops.rate is the drop chance as a fraction (1 = always), version is the monster variant or drop table section. " +
+      "aliases maps redirects and abbreviations (e.g. 'DS2') to titles.\n" +
+      "With username, the query can also use temporary tables for that player: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), " +
+      "player_skills (skill, level), player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
+      "Examples:\n" +
+      "SELECT f.title, f.value FROM fields f JOIN pages p USING (title) WHERE p.folder = 'items/equipment/ring' AND p.variant IS NULL AND f.field = 'melee strength' ORDER BY f.num DESC LIMIT 10\n" +
+      "SELECT monster, version, quantity, rarity FROM drops WHERE item = 'Abyssal whip' ORDER BY rate DESC\n" +
+      "SELECT r.name, r.level, s.level AS have FROM requirements r LEFT JOIN player_skills s ON s.skill = r.name WHERE r.title = 'Dragon Slayer II' AND r.type = 'skill'",
+    schema: z.object({
+      sql: z.string().min(1),
+      username: username.optional().describe("Adds the player_* tables for this player"),
+    }),
+    local: true,
+    run: async ({ sql, username }) => {
+      if (!databaseAvailable()) return { data: { error: "The wiki database hasn't been built yet: run a full wiki sync." }, label: "Queried the wiki database", detail: "No database" };
+      const player = username ? await getPlayer(username) : undefined;
+      if (username && !player) return notFound(username);
+      const data = await queryWikiDb(sql, player ?? undefined);
+      return {
+        data,
+        label: `Queried the wiki database${player ? ` with ${player.username}'s account` : ""}`,
+        detail: "error" in data ? data.error : `${data.rowCount}${data.more ? "+" : ""} row${data.rowCount === 1 ? "" : "s"}`,
+        sources: player ? [hiscoresSource(player.username)] : [],
       };
     },
   }),

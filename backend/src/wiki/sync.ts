@@ -14,6 +14,8 @@ import { config } from "../config.js";
 import { wikiUrl } from "../osrs/wiki.js";
 import { queryPages, sleep, type ApiPage, type Params } from "./api.js";
 import { changesSince, isPending, needsFullSync } from "./changes.js";
+import { dbIsCurrent, WikiDbWriter } from "./db.js";
+import { extractFacts } from "./facts.js";
 import { classify, fileName, INDEX_FILE, readIndex, WIKI_DIR, type IndexEntry, type WikiIndex } from "./mirror.js";
 import { convertWikitext } from "./wikitext.js";
 
@@ -45,8 +47,8 @@ const PAGE_PROPS: Params = {
   rdlimit: "max",
 };
 
-/** Writes one page if it belongs in the mirror; returns its index entry, or null if skipped. */
-async function writePage(dir: string, page: ApiPage, taken: Set<string>): Promise<IndexEntry | null> {
+/** Writes one page (file and database rows) if it belongs in the mirror; returns its index entry, or null if skipped. */
+async function writePage(dir: string, page: ApiPage, taken: Set<string>, db: WikiDbWriter): Promise<IndexEntry | null> {
   const rev = page.revisions?.[0];
   if (page.missing || page.redirect || !rev || page.pageid === undefined) return null;
   const categories = new Set((page.categories ?? []).map((c) => c.title.replace(/^Category:/, "")));
@@ -71,11 +73,13 @@ async function writePage(dir: string, page: ApiPage, taken: Set<string>): Promis
   ].join("\n");
   await mkdir(path.join(dir, folder), { recursive: true });
   await writeFile(path.join(dir, file), `${header}\n\n# ${page.title}\n\n${converted.markdown}\n`);
-  return {
+  const entry: IndexEntry = {
     title: page.title, path: file, folder, url, summary: converted.summary,
     aliases: (page.redirects ?? []).map((r) => r.title), revid: rev.revid,
     categories: [...categories], infobox: converted.infoboxType,
   };
+  db.write({ entry, fields: converted.fields, facts: extractFacts(rev.slots.main.content) });
+  return entry;
 }
 
 async function saveIndex(dir: string, entries: Map<string, IndexEntry>, syncedAt: string): Promise<void> {
@@ -96,17 +100,25 @@ async function fullSync(progress: (p: SyncProgress) => void): Promise<SyncResult
   const entries = new Map<string, IndexEntry>();
   const taken = new Set<string>();
   let seen = 0;
+  const db = WikiDbWriter.create(dir);
   const params = { generator: "allpages", gapnamespace: "0", gapfilterredir: "nonredirects", gaplimit: "50", ...PAGE_PROPS };
   progress({ mode: "full", phase: "Downloading pages", done: 0 });
-  for await (const pages of queryPages(params)) {
-    for (const page of pages) {
-      seen++;
-      const entry = await writePage(dir, page, taken);
-      if (entry) entries.set(entry.title, entry);
+  try {
+    for await (const pages of queryPages(params)) {
+      for (const page of pages) {
+        seen++;
+        const entry = await writePage(dir, page, taken, db);
+        if (entry) entries.set(entry.title, entry);
+      }
+      progress({ mode: "full", phase: `Downloading pages (kept ${entries.size})`, done: seen });
     }
-    progress({ mode: "full", phase: `Downloading pages (kept ${entries.size})`, done: seen });
+  } catch (err) {
+    db.abort();
+    throw err;
   }
 
+  progress({ mode: "full", phase: "Building the database", done: seen });
+  db.close();
   await saveIndex(dir, entries, started);
   progress({ mode: "full", phase: "Swapping in the new copy", done: seen });
   await rm(WIKI_DIR, { recursive: true, force: true });
@@ -135,7 +147,9 @@ async function incrementalSync(index: WikiIndex, progress: (p: SyncProgress) => 
   // Pages the mirror already has at their newest revision are skipped.
   const titles = [...changes].filter(([title, change]) => isPending(change, entries.get(title))).map(([title]) => title);
 
+  const db = WikiDbWriter.open(WIKI_DIR);
   const drop = async (title: string) => {
+    db.remove(title);
     const old = entries.get(title);
     if (!old) return;
     await rm(path.join(WIKI_DIR, old.path), { force: true });
@@ -144,24 +158,30 @@ async function incrementalSync(index: WikiIndex, progress: (p: SyncProgress) => 
   };
 
   progress({ mode: "incremental", phase: "Updating pages", done: 0, total: titles.length });
-  for (let i = 0; i < titles.length; i += 50) {
-    const batch = titles.slice(i, i + 50);
-    // redirects=1 swaps each redirect for the page it points to, so a new alias refreshes that page.
-    const returned = new Set<string>();
-    for await (const pages of queryPages({ titles: batch.join("|"), redirects: "1", ...PAGE_PROPS })) {
-      for (const page of pages) {
-        returned.add(page.title);
-        // Rewrite from scratch: the page may have moved folder or been deleted.
-        await drop(page.title);
-        const entry = await writePage(WIKI_DIR, page, taken);
-        if (entry) entries.set(entry.title, entry);
+  try {
+    for (let i = 0; i < titles.length; i += 50) {
+      const batch = titles.slice(i, i + 50);
+      // redirects=1 swaps each redirect for the page it points to, so a new alias refreshes that page.
+      const returned = new Set<string>();
+      for await (const pages of queryPages({ titles: batch.join("|"), redirects: "1", ...PAGE_PROPS })) {
+        for (const page of pages) {
+          returned.add(page.title);
+          // Rewrite from scratch: the page may have moved folder or been deleted.
+          await drop(page.title);
+          const entry = await writePage(WIKI_DIR, page, taken, db);
+          if (entry) entries.set(entry.title, entry);
+        }
       }
+      // A mirrored page that came back as something else has become a redirect.
+      for (const title of batch) if (!returned.has(title)) await drop(title);
+      progress({ mode: "incremental", phase: "Updating pages", done: Math.min(i + 50, titles.length), total: titles.length });
     }
-    // A mirrored page that came back as something else has become a redirect.
-    for (const title of batch) if (!returned.has(title)) await drop(title);
-    progress({ mode: "incremental", phase: "Updating pages", done: Math.min(i + 50, titles.length), total: titles.length });
+  } catch (err) {
+    db.abort();
+    throw err;
   }
 
+  db.close();
   await saveIndex(WIKI_DIR, entries, started);
   return { mode: "incremental", pages: entries.size, fetched: titles.length };
 }
@@ -194,7 +214,8 @@ export async function syncWiki(opts: { full?: boolean; onProgress?: (p: SyncProg
   const unlock = await lock();
   try {
     const index = await readIndex();
-    if (index && !opts.full && !needsFullSync(index)) return await incrementalSync(index, progress);
+    // A mirror without a database, or with one from an older version of this app, needs a full sync to build it.
+    if (index && !opts.full && !needsFullSync(index) && dbIsCurrent()) return await incrementalSync(index, progress);
     return await fullSync(progress);
   } finally {
     await unlock();

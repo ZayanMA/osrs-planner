@@ -1,0 +1,84 @@
+import { fork } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Player } from "../osrs/player.js";
+import { dbPath } from "./db.js";
+
+/** Running read-only SQL against the wiki database for wiki_query. */
+
+const TIMEOUT_MS = 5_000;
+const MAX_ROWS = 200;
+/** Roughly what the model gets back at most; longer results are cut to whole rows. */
+const MAX_CHARS = 15_000;
+
+export interface QueryJob {
+  file: string;
+  sql: string;
+  player?: Player;
+  maxRows: number;
+}
+
+export type QueryResult =
+  | { columns: string[]; rows: unknown[][]; rowCount: number; more: boolean; truncated: boolean }
+  | { error: string };
+
+export function databaseAvailable(): boolean {
+  return existsSync(dbPath());
+}
+
+// The worker is a .ts file under tsx (dev) and .js once built.
+const here = fileURLToPath(import.meta.url);
+const workerFile = path.join(path.dirname(here), `queryWorker${path.extname(here)}`);
+
+export async function queryWikiDb(sql: string, player?: Player): Promise<QueryResult> {
+  const statement = sql.trim().replace(/;\s*$/, "");
+  if (!/^(select|with)\b/i.test(statement)) return { error: "Only a single SELECT (or WITH ... SELECT) query is allowed." };
+  if (/;/.test(statement.replace(/'(?:[^']|'')*'/g, ""))) return { error: "Only one statement per query." };
+  if (/\battach\b|\bpragma\b/i.test(statement.replace(/'(?:[^']|'')*'/g, ""))) return { error: "ATTACH and PRAGMA aren't allowed." };
+
+  const job: QueryJob = {
+    file: dbPath(),
+    sql: statement,
+    player,
+    maxRows: MAX_ROWS,
+  };
+  const result = await new Promise<{ columns: string[]; rows: unknown[][]; more: boolean } | { error: string }>((resolve) => {
+    const child = fork(workerFile, { stdio: ["ignore", "ignore", "inherit", "ipc"] });
+    child.send(job);
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      resolve({ error: `The query took longer than ${TIMEOUT_MS / 1000}s and was stopped. Narrow it, add LIMIT, or bound recursive queries.` });
+    }, TIMEOUT_MS);
+    child.once("message", (m: { columns: string[]; rows: unknown[][]; more: boolean } | { error: string }) => {
+      clearTimeout(timer);
+      resolve(m);
+    });
+    child.once("error", (err) => {
+      clearTimeout(timer);
+      resolve({ error: err.message });
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      // Only matters if it died before answering; a promise resolves once.
+      resolve({ error: `The query process exited unexpectedly (code ${code}).` });
+    });
+  });
+  if ("error" in result) return result;
+
+  // Keep whole rows, up to the size limit.
+  let chars = JSON.stringify(result.columns).length;
+  let keep = 0;
+  for (const row of result.rows) {
+    chars += JSON.stringify(row).length + 1;
+    if (chars > MAX_CHARS) break;
+    keep++;
+  }
+  return {
+    columns: result.columns,
+    rows: result.rows.slice(0, keep),
+    rowCount: keep,
+    more: result.more || keep < result.rows.length,
+    truncated: keep < result.rows.length,
+  };
+}

@@ -1,4 +1,5 @@
 import { changesSince, needsFullSync, summarise } from "./changes.js";
+import { dbIsCurrent } from "./db.js";
 import { mirrorIndex } from "./local.js";
 import { syncWiki, type SyncProgress } from "./sync.js";
 
@@ -29,7 +30,7 @@ export async function wikiStatus(): Promise<WikiStatus> {
   const index = await mirrorIndex();
   const base = { running, last, outdated: 0, created: 0 };
   if (!index) return { ...base, available: false, needsFull: true };
-  const status: WikiStatus = { ...base, available: true, syncedAt: index.syncedAt, pages: index.pages.length, needsFull: needsFullSync(index) };
+  const status: WikiStatus = { ...base, available: true, syncedAt: index.syncedAt, pages: index.pages.length, needsFull: needsFullSync(index) || !dbIsCurrent() };
   // While syncing, or when a full sync is due anyway, there's nothing worth asking the wiki.
   if (running || status.needsFull) return status;
   try {

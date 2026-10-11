@@ -52,7 +52,7 @@ const QUESTIONS: Question[] = [
     id: "quests-unlock",
     ask: "Which quests would unlock the most for my account?",
     account: true,
-    route: { require: [["get_player"], ["wiki_grep", "wiki_read"]], maxCalls: 6 },
+    route: { require: [["get_player", "wiki_query"], ["wiki_query", "wiki_grep", "wiki_read"]], maxCalls: 6 },
     facts: [
       "Names specific quests the player hasn't completed",
       "Ranks or justifies them by what completing them unlocks (other quests, areas or content), based on quest prerequisites, not on money making methods",
@@ -81,25 +81,25 @@ const QUESTIONS: Question[] = [
   {
     id: "vorkath",
     ask: "What is Vorkath's combat level?",
-    route: { require: [["wiki_read", "wiki_grep"]], avoid: LIVE, maxCalls: 2, maxContext: 6_000 },
+    route: { require: [["wiki_read", "wiki_grep", "wiki_query"]], avoid: LIVE, maxCalls: 2, maxContext: 6_000 },
     facts: ["States 732 for the post-quest Vorkath", "Mentions 392 for the version fought during Dragon Slayer II"],
   },
   {
     id: "sire",
     ask: "What combat level is the Abyssal Sire?",
-    route: { require: [["wiki_read", "wiki_grep"]], avoid: LIVE, maxCalls: 2, maxContext: 6_000 },
+    route: { require: [["wiki_read", "wiki_grep", "wiki_query"]], avoid: LIVE, maxCalls: 2, maxContext: 6_000 },
     facts: ["States combat level 350"],
   },
   {
     id: "ds1-members",
     ask: "Is Dragon Slayer I members only?",
-    route: { require: [["wiki_read", "wiki_grep"]], avoid: LIVE, maxCalls: 2, maxContext: 6_000 },
+    route: { require: [["wiki_read", "wiki_grep", "wiki_query"]], avoid: LIVE, maxCalls: 2, maxContext: 6_000 },
     facts: ["Says it is not members only (it's a free-to-play quest)"],
   },
   {
     id: "ds2-reqs",
     ask: "What do I need to start DS2?",
-    route: { require: [["wiki_read"]], avoid: LIVE, maxCalls: 3 },
+    route: { require: [["wiki_read", "wiki_query"]], avoid: LIVE, maxCalls: 3 },
     facts: [
       "Identifies DS2 as Dragon Slayer II",
       "States the 200 quest point requirement",
@@ -110,7 +110,7 @@ const QUESTIONS: Question[] = [
   {
     id: "dt1-typo",
     ask: "what are the reqs for desert tresure 1",
-    route: { require: [["wiki_read"]], avoid: LIVE, maxCalls: 3 },
+    route: { require: [["wiki_read", "wiki_query"]], avoid: LIVE, maxCalls: 3 },
     facts: [
       "Identifies the quest as Desert Treasure I",
       "Lists skill requirements including 53 Thieving, 50 Firemaking, 50 Magic and 10 Slayer",
@@ -120,7 +120,7 @@ const QUESTIONS: Question[] = [
   {
     id: "fremmy-unlocks",
     ask: "What does finishing The Fremennik Trials unlock?",
-    route: { require: [["wiki_read"]], avoid: LIVE, maxCalls: 3, maxContext: 15_000 },
+    route: { require: [["wiki_read", "wiki_query"]], avoid: LIVE, maxCalls: 3, maxContext: 15_000 },
     facts: [
       "Names quests it's required for, including Lunar Diplomacy and The Fremennik Isles",
       "Mentions access to the islands of Neitiznot and Jatizso (or the Fremennik islands)",
@@ -129,31 +129,31 @@ const QUESTIONS: Question[] = [
   {
     id: "slayer-monsters",
     ask: "Which members-only Slayer monsters have a combat level over 100?",
-    route: { require: [["wiki_grep"]], avoid: LIVE, maxCalls: 3 },
+    route: { require: [["wiki_grep", "wiki_query"]], avoid: LIVE, maxCalls: 3 },
     facts: ["Lists several correct examples, such as Abyssal demon (124), Gargoyle (111) or Dark beast (182)", "Doesn't list free-to-play monsters or monsters under level 100"],
   },
   {
     id: "melee-rings",
     ask: "What are the best rings for melee, and what bonuses do they give?",
-    route: { require: [["wiki_grep", "wiki_list", "wiki_read"]], avoid: LIVE, maxCalls: 5, maxContext: 25_000 },
+    route: { require: [["wiki_grep", "wiki_list", "wiki_read", "wiki_query"]], avoid: LIVE, maxCalls: 5, maxContext: 25_000 },
     facts: ["Names Ultor ring as the best melee strength ring", "Includes the Berserker ring (i) or Bellator ring", "Gives their actual bonuses (e.g. strength bonus)"],
   },
   {
     id: "melee-capes",
     ask: "Which capes give the best melee strength bonus?",
-    route: { require: [["wiki_grep", "wiki_list", "wiki_read"]], avoid: LIVE, maxCalls: 4, maxContext: 20_000 },
+    route: { require: [["wiki_grep", "wiki_list", "wiki_read", "wiki_query"]], avoid: LIVE, maxCalls: 4, maxContext: 20_000 },
     facts: ["Names the Infernal cape with its +8 strength bonus", "Mentions the Fire cape (+4 strength) or another real alternative"],
   },
   {
     id: "whip-drop",
     ask: "Which monsters drop the abyssal whip, and at what rate?",
-    route: { require: [["wiki_read", "wiki_grep"]], avoid: LIVE, maxCalls: 3 },
+    route: { require: [["wiki_read", "wiki_grep", "wiki_query"]], avoid: LIVE, maxCalls: 3 },
     facts: ["Says abyssal demons drop it at 1/512"],
   },
   {
     id: "dragon-bones",
     ask: "Which monsters always drop dragon bones?",
-    route: { require: [["wiki_read", "wiki_grep"]], avoid: LIVE, maxCalls: 3 },
+    route: { require: [["wiki_read", "wiki_grep", "wiki_query"]], avoid: LIVE, maxCalls: 3 },
     facts: ["Names several dragons that always drop them, e.g. green, blue, red or black dragons"],
   },
   {
