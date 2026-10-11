@@ -90,7 +90,7 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "wiki_query",
     description:
-      "Run one read-only SQLite SELECT against a database built from the local OSRS Wiki copy. Returns columns and rows (at most 200 rows / ~15k characters; 'more' says if there were more). " +
+      "Run one read-only SQLite SELECT against a database built from the local OSRS Wiki copy. Returns columns and rows (at most 200 rows / ~10k characters; 'more' says if there were more). " +
       "Use it for: money making methods with profit per hour (money_makers); skill training methods by level with XP/h (training_methods); the wiki's optimal quest order (quest_order); " +
       "quest requirements and what quests unlock (requirements, links); monster and item stats (fields); drops and drop rates (drops); " +
       "finding which section of which page covers a topic, without reading whole pages (sections_fts); and, with username, comparing any of these with the player's levels and quests.\n" +
@@ -110,7 +110,7 @@ export const tools: PlannerTool[] = [
       "instead of reading whole pages; then wiki_read that section, or select its text when it's short. " +
       "training_methods holds each training guide's methods (guide is the page, skill e.g. 'Agility', 'Melee', 'Cooking'; free-to-play guides are titled 'Free-to-play ... training'): " +
       "levels as written, min_level and max_level (null when open-ended), xp_per_hour as written and xp_rate (its highest number), details (other columns or the start of the section's text). " +
-      "quest_order is the wiki's Optimal quest guide in order (position from 1, quest, quest_points, notes, location); it has about 240 rows, so select the part you need.\n" +
+      "quest_order is the wiki's Optimal quest guide in order (position from 1, quest, quest_points, notes, location); it has about 240 rows and long notes, so select only the rows and columns you need; cite the url of the page 'Optimal quest guide'.\n" +
       "With username, the query can also use temporary tables for that player: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), " +
       "player_skills (skill, level), player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
       "Money making guides are tables too, with profit per hour calculated by the wiki from current prices, assuming efficient play: " +

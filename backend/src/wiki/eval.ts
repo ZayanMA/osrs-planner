@@ -184,7 +184,7 @@ const QUESTIONS: Question[] = [
   {
     id: "slayer-masters",
     ask: "How do Slayer tasks and Slayer masters work?",
-    route: { require: [["wiki_read"]], avoid: LIVE, maxCalls: 3 },
+    route: { require: [["wiki_read", "wiki_query"]], avoid: LIVE, maxCalls: 4 },
     facts: ["Explains tasks are assigned by Slayer masters", "Mentions masters differ by combat (or Slayer) level requirements", "Mentions Slayer points or rewards from completing tasks"],
   },
   {
@@ -517,9 +517,16 @@ function totals(results: Result[]): Totals {
 /** Prints a Markdown table comparing two saved runs question by question, for PR descriptions. */
 async function compare(fileA: string, fileB: string) {
   const [a, b] = await Promise.all([loadRun(fileA), loadRun(fileB)]);
+  // Routes are checked again with today's budgets, so a changed budget doesn't make one run look better.
+  const rescore = (r: Result): Result => {
+    const q = QUESTIONS.find((x) => x.id === r.id);
+    if (!q) return r;
+    const routeProblems = checkRoute(q.route, r.toolCalls);
+    return { ...r, routeProblems, routeOk: !routeProblems.length, pass: !r.error && !routeProblems.length && r.answerOk };
+  };
   const byId = (run: SavedRun) => {
     const m = new Map<string, Result[]>();
-    for (const r of run.results) m.set(r.id, [...(m.get(r.id) ?? []), r]);
+    for (const r of run.results.map(rescore)) m.set(r.id, [...(m.get(r.id) ?? []), r]);
     return m;
   };
   const [ra, rb] = [byId(a), byId(b)];
@@ -534,7 +541,7 @@ async function compare(fileA: string, fileB: string) {
   };
 
   const describe = (run: SavedRun, file: string) => `${path.basename(file)}: ${run.provider} (${run.model}), judged by ${run.judgeModel}, ×${run.repeat ?? 1}`;
-  console.log(`Before: ${describe(a, fileA)}\nAfter:  ${describe(b, fileB)}\n`);
+  console.log(`Before: ${describe(a, fileA)}\nAfter:  ${describe(b, fileB)}\nRoutes are checked against the current call and context budgets.\n`);
   console.log("| Question | Passed | Calls | Context |\n|---|---|---|---|");
   for (const id of ids) {
     const [ta, tb] = [ra.get(id), rb.get(id)].map((r) => (r ? totals(r) : undefined));

@@ -11,7 +11,7 @@ import { dbPath } from "./db.js";
 const TIMEOUT_MS = 5_000;
 const MAX_ROWS = 200;
 /** Roughly what the model gets back at most; longer results are cut to whole rows. */
-const MAX_CHARS = 15_000;
+const MAX_CHARS = 10_000;
 
 export interface QueryJob {
   file: string;

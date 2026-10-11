@@ -7,8 +7,10 @@ import { sectionsOf, type Section } from "./sections.js";
 /** Reading the local mirror made by `npm run wiki:sync`. */
 
 const MAX_READ_CHARS = 14_000;
+/** What reading sections returns at most, shared between them: enough for a few, not a whole page. */
+const MAX_SECTIONS_CHARS = 8_000;
 /** Pages up to this long are read whole; longer ones return their intro and outline unless asked for more. */
-const SHORT_PAGE_CHARS = 4_000;
+const SHORT_PAGE_CHARS = 6_000;
 const INTRO_CHARS = 1_500;
 const indexPath = path.join(WIKI_DIR, INDEX_FILE);
 
@@ -326,12 +328,13 @@ export async function readWiki(page: string, { section, full, headerOnly }: Read
       .map((s) => ({ section: s.path || s.heading, content: text.slice(s.start, s.end).trim() }));
     if (!parts.length) return { found: true as const, title, url, error: `No section ${missing.map((m) => `"${m}"`).join(", ")}.`, sections: outline };
     // Share the limit between the sections asked for.
-    const each = Math.floor(MAX_READ_CHARS / parts.length);
+    const each = Math.floor(MAX_SECTIONS_CHARS / parts.length);
     const truncated = parts.some((p) => p.content.length > each);
     return {
       found: true as const, title, url, redirectedFrom,
       ...(missing.length ? { notFound: missing } : {}),
       truncated,
+      ...(truncated ? { note: "Cut to fit. If you need the rest, read fewer sections at once, or their subsections (see the outline)." } : {}),
       parts: parts.map((p) => ({ section: p.section, content: p.content.slice(0, each) })),
     };
   }
