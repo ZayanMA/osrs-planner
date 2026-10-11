@@ -26,7 +26,7 @@ Without WikiSync, the planner still has your levels but asks you about quests in
 
 ## Setup
 
-You need Node.js 20 or newer.
+You need Node.js 22.12 or newer (the local wiki database uses Node's built-in SQLite).
 
 ```bash
 git clone https://github.com/ZayanMA/osrs-planner
@@ -55,11 +55,21 @@ Open **Settings → Local wiki copy → Download** in the app, or run:
 cd backend && npm run wiki:sync
 ```
 
-This downloads the gameplay parts of the OSRS Wiki (quests, items, monsters, bosses, NPCs, skills, locations, minigames, diaries and guides) into `backend/data/wiki` as markdown files in topic folders, plus an index of titles, aliases and summaries. The first run takes about 15 minutes; syncing again only fetches pages edited since the last sync (or everything, with **Full resync** or `npm run wiki:sync -- --full`).
+This downloads the gameplay parts of the OSRS Wiki (quests, items, monsters, bosses, NPCs, skills, locations, minigames, diaries, guides, and game mechanics pages like quest points, Slayer or Ironman Mode) into `backend/data/wiki` as markdown files in topic folders, plus an index of titles, aliases, categories and summaries. Big topics are split into subfolders, so none holds more than about 2,000 pages:
+
+- `items/` by type: `equipment/<slot>`, `consumables/{food,potions}`, `skilling/<skill>`, `quest`, `clue-scrolls`, `construction`, `runes`, `discontinued`, `interface` and `other`
+- `npcs/` by role: `quest`, `merchants`, `discontinued`, `non-interactive` and `other`
+- `concepts/` for mechanics and hub pages that have no infobox of their own
+
+Each page starts with its infobox as header fields (`combat: 732 (Post-quest), 392 (Dragon Slayer II)` when a field differs between versions), then the page text with drop tables as compact lists. The first run takes about 15 minutes; syncing again only fetches pages edited since the last sync (or everything, with **Full resync** or `npm run wiki:sync -- --full`).
 
 While the app is open it checks the wiki's recent changes every 15 minutes, asking only for changes since its last check. When pages in your copy have been edited on the wiki, a notice offers to sync them. A copy older than 25 days gets downloaded again, because updates rely on the wiki's recent changes list and that only goes back so far.
 
-Once it exists, the AI gets tools to browse, search, grep and read that copy, which is faster and more thorough than the live wiki. The live wiki tools stay available for pages the copy leaves out. Wiki content is [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/), so keep the copy for your own use.
+Once it exists, the AI gets tools to browse, search, grep and read that copy, which is faster and more thorough than the live wiki. The grep tool can also filter pages by header field and category (e.g. members-only Slayer monsters over combat level 100), and reading a page can return just its header and outline.
+
+Each sync also builds `backend/data/wiki/wiki.db`, a SQLite database of the same pages: pages and their typed links (quest requirements and unlocks, NPC locations, mentions) form a graph, alongside tables of infobox fields (one row per version, with numbers parsed out), categories, drops with rates, and quest skill requirements. The AI queries it with read-only SQL, optionally joined with your account's levels, quests and diaries, so it can answer questions like "which quests unlock the most that I can start now" or "best melee ring" in one query and decide for itself how to rank the results. The live wiki tools stay available for pages the copy leaves out. Wiki content is [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/), so keep the copy for your own use.
+
+To check how well the AI answers with these tools, `npm run wiki:eval` (from `backend/`) runs a fixed set of questions through the default provider. Each question passes only if the AI took a sensible route (the right tools, no live-wiki lookups for pages the copy has, within a budget of calls and context) and a judge model finds the answer covers the question's key facts and actually answers what was asked. Add `-- --username <your RSN>` to include the questions about an account, and `-- --repeat 3` to ask each question several times and report pass rates, since a single run is noisy. Results are saved in `backend/data/wiki-eval/`. It uses your Claude usage like any other chat.
 
 ### Choosing a model
 

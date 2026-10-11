@@ -4,12 +4,16 @@
   "private": true,
   "description": "Self-hosted OSRS account planner: player data + wiki tools, driven by your own Claude Code login, an Anthropic API key, or a local model.",
   "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "wiki:sync": "tsx src/wiki/cli.ts"
+    "wiki:sync": "tsx src/wiki/cli.ts",
+    "wiki:eval": "tsx src/wiki/eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.296",

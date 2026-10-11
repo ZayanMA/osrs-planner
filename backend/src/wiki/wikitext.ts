@@ -51,6 +51,20 @@ function splitTopLevel(text: string): string[] {
   return parts;
 }
 
+/** The named params of the first {{name ...}} template in raw wikitext, unconverted; undefined if there's none. */
+export function rawTemplateParams(text: string, name: string): Record<string, string> | undefined {
+  const m = new RegExp(`\\{\\{\\s*${name.replace(/ /g, "[ _]")}\\s*[|}]`, "i").exec(text);
+  if (!m) return undefined;
+  const end = findClose(text, m.index, "{{", "}}");
+  if (end === -1) return undefined;
+  const params: Record<string, string> = {};
+  for (const part of splitTopLevel(text.slice(m.index + 2, end - 2)).slice(1)) {
+    const eq = part.indexOf("=");
+    if (eq > 0 && !/[{[]/.test(part.slice(0, eq))) params[part.slice(0, eq).trim().toLowerCase()] = part.slice(eq + 1).trim();
+  }
+  return params;
+}
+
 function parseTemplate(inner: string): Template {
   const [rawName, ...rest] = splitTopLevel(inner);
   const t: Template = { name: rawName.trim().replace(/_/g, " ").toLowerCase(), args: [], params: {} };
@@ -69,7 +83,22 @@ const DROP = new Set([
   "questreqstart", "clear", "reflist", "notelist", "otheruses", "redirect", "about", "fact", "cn", "citation needed",
   "stub", "incomplete", "update", "relativelocation", "map", "listen", "sic", "anchor", "!", "=", "-", "toc", "dpl",
   "has calculator", "has strategy guide", "flipped", "hasdisambig", "combatstyles",
+  "instance", "average drop value", "droplogproject", "hasstrategy", "loctablehead", "loctablebottom",
+  "namedref", "subject changes header", "subject changes footer", "hastask",
+  "slayerdropvaluetable", "dangerous",
 ]);
+
+/** Shared drop tables a monster rolls on, by template name. */
+const DROP_TABLES: Record<string, string> = {
+  raredroptable: "Rare drop table",
+  gemdroptable: "Gem drop table",
+  herbdroplines: "Herb drop table",
+  usefulherbdroplines: "Useful herb drop table",
+  allotmentseeddroplines: "Allotment seed drop table",
+  rareseeddroplines: "Rare seed drop table",
+  treeherbseeddroplines: "Tree-herb seed drop table",
+  uncommonseeddroplines: "Uncommon seed drop table",
+};
 
 /** Renders one template as text. Infoboxes are handled separately and render as nothing here. */
 function renderTemplate(t: Template): string {
@@ -79,6 +108,8 @@ function renderTemplate(t: Template): string {
   // The first infobox becomes the page's fields; later ones (e.g. item combat bonuses) stay as text.
   if (name.startsWith("infobox")) return renderFields(params);
   if (name.startsWith("navbox") || name.endsWith(" navbox") || name.endsWith(" nav")) return "";
+  if (name.endsWith("droptableinfo")) return "";
+  if (DROP_TABLES[name] || /drop ?(table|lines)$/.test(name)) return `- ${DROP_TABLES[name] ?? name}${a0 ? ` (${a0})` : ""}`;
 
   switch (name) {
     case "scp":
@@ -112,12 +143,26 @@ function renderTemplate(t: Template): string {
     case "dropsline": {
       const qty = params.quantity ? ` × ${params.quantity}` : "";
       const rarity = params.rarity ? ` (${params.rarity}${params.raritynotes ? `, ${params.raritynotes}` : ""})` : "";
-      return `\n- ${params.name ?? a0}${qty}${rarity}`;
+      // Each DropsLine sits on its own source line already, so no newline of its own.
+      return `- ${params.name ?? a0}${qty}${rarity}`;
+    }
+    case "mmgsection":
+      return a0; // The guide's name; its other params only say which monster.
+    case "dropslineclue":
+      return `- Clue scroll (${params.type ?? a0})${params.rarity ? ` (${params.rarity})` : ""}`;
+    case "subject changes": {
+      const update = params.update ? ` (${params.update})` : "";
+      // Template params skip the block-level pass, so list markers inside them are still wikitext.
+      const change = (params.change ?? "").replace(/^\*+\s*/gm, "- ").replace(/\n/g, "\n  ");
+      return `- ${params.date ?? ""}${update}: ${change}`;
+    }
+    case "locline": {
+      const levels = params.levels ? ` (level ${params.levels})` : "";
+      return `- ${params.location || params.name || a0}${levels}`;
     }
     case "recommended equipment":
     case "quest details":
     case "mmgtable":
-    case "mmgsection":
     case "diary tasks":
       return renderFields(params, args);
   }
@@ -217,20 +262,108 @@ function convertTables(text: string): string {
   });
 }
 
+/**
+ * "{{Multi Infobox|item1={{Infobox Monster ...}}|item2={{Infobox NPC ...}}}}" (or Switch infobox) -> the first nested
+ * infobox, so it's picked up as the page's infobox instead of being flattened into the body.
+ */
+function unwrapMultiInfobox(text: string): string {
+  const m = /\{\{\s*(?:multi|switch)[ _]infobox\b/i.exec(text);
+  if (!m) return text;
+  const end = findClose(text, m.index, "{{", "}}");
+  if (end === -1) return text;
+  const inner = text.slice(m.index + 2, end - 2);
+  const box = /\{\{\s*infobox\b/i.exec(inner);
+  const boxEnd = box ? findClose(inner, box.index, "{{", "}}") : -1;
+  const first = box && boxEnd !== -1 ? inner.slice(box.index, boxEnd) : "";
+  return text.slice(0, m.index) + first + text.slice(end);
+}
+
+/**
+ * Multi-version infoboxes number their fields: version1 = Post-quest, combat1 = 732, combat2 = 392.
+ * Folds each numbered field into one line next to its version names,
+ * e.g. combat: "732 (Post-quest), 392 (Dragon Slayer II)", so a plain search for the field matches.
+ */
+function mergeVersions(fields: Record<string, string>): Record<string, string> {
+  const versions = new Map<string, string>();
+  for (const [k, v] of Object.entries(fields)) {
+    const m = /^version(\d+)$/.exec(k);
+    if (m) versions.set(m[1], v);
+  }
+  if (!versions.size) return fields;
+
+  const out: Record<string, string> = {};
+  const numbered = new Map<string, [string, string][]>();
+  for (const [k, v] of Object.entries(fields)) {
+    if (/^version\d+$/.test(k)) continue;
+    const m = /^(.*?\D)(\d+)$/.exec(k);
+    if (m && versions.has(m[2])) {
+      if (!numbered.has(m[1])) numbered.set(m[1], []);
+      numbered.get(m[1])!.push([m[2], v]);
+      out[m[1]] ??= ""; // Holds the field's place; filled in below.
+    } else {
+      out[k] = v;
+    }
+  }
+  for (const [base, values] of numbered) {
+    // The same value in every version needs no labels.
+    if (values.length === versions.size && new Set(values.map(([, v]) => v)).size === 1 && !out[base]) {
+      out[base] = values[0][1];
+      continue;
+    }
+    const merged = values.map(([n, v]) => `${v} (${versions.get(n)})`).join(", ");
+    out[base] = out[base] ? `${out[base]}; ${merged}` : merged;
+  }
+  out.versions = [...versions.values()].join(", ");
+  return out;
+}
+
+export interface FieldRow {
+  field: string;
+  /** Which version of a multi-version page this value is for, e.g. "Post-quest". */
+  version?: string;
+  value: string;
+}
+
+/** The same fields as mergeVersions, but one row per value instead of one merged line per field. */
+function fieldRows(fields: Record<string, string>): FieldRow[] {
+  const versions = new Map<string, string>();
+  for (const [k, v] of Object.entries(fields)) {
+    const m = /^version(\d+)$/.exec(k);
+    if (m) versions.set(m[1], v);
+  }
+  return Object.entries(fields)
+    .filter(([k]) => !/^version\d+$/.test(k))
+    .map(([k, value]) => {
+      const m = /^(.*?\D)(\d+)$/.exec(k);
+      return m && versions.has(m[2]) ? { field: m[1], version: versions.get(m[2]), value } : { field: k, value };
+    });
+}
+
+/** {{Infobox Bonuses}} params -> the names the game's equipment screen uses. */
+const BONUS_NAMES: Record<string, string> = {
+  astab: "stab attack", aslash: "slash attack", acrush: "crush attack", amagic: "magic attack", arange: "ranged attack",
+  dstab: "stab defence", dslash: "slash defence", dcrush: "crush defence", dmagic: "magic defence", drange: "ranged defence",
+  str: "melee strength", rstr: "ranged strength", mdmg: "magic damage", prayer: "prayer bonus", speed: "attack speed",
+  attackrange: "attack range", combatstyle: "combat style",
+};
+
 export interface ConvertedPage {
   /** Fields from the page's first infobox, e.g. { members: "Yes", difficulty: "Experienced" }. */
   infobox: Record<string, string>;
   infoboxType?: string;
+  /** The infobox fields as rows, one per version for multi-version pages. */
+  fields: FieldRow[];
   markdown: string;
   /** First sentence of the intro. */
   summary: string;
 }
 
-export function convertWikitext(wikitext: string): ConvertedPage {
+export function convertWikitext(wikitext: string, title?: string): ConvertedPage {
   let infobox: Record<string, string> = {};
   let infoboxType: string | undefined;
 
-  let text = wikitext
+  let text = unwrapMultiInfobox(wikitext)
+    .replace(/\{\{\s*PAGENAME\s*\}\}/g, title ?? "")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<ref[^>/]*\/>/gi, "")
     .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, "")
@@ -238,13 +371,26 @@ export function convertWikitext(wikitext: string): ConvertedPage {
     .replace(/<(noinclude|includeonly)>[\s\S]*?<\/\1>/gi, "")
     .replace(/__[A-Z]+__/g, "");
 
+  let rows: FieldRow[] = [];
+  const clean = (params: Record<string, string>) => Object.fromEntries(
+    Object.entries(params)
+      .filter(([k, v]) => v && !/(image|map|^id\d*$|^aka$|^update\d*$|^removal|^dropversion)/.test(k))
+      .map(([k, v]) => [k, v.replace(/\s*<br\s*\/?>\s*/gi, "; ")]),
+  );
+
   // Pull out the first infobox as fields before the rest is flattened.
   text = replaceTemplates(text, (t) => {
     if (!infoboxType && t.name.startsWith("infobox")) {
       infoboxType = t.name.replace(/^infobox\s*/, "");
-      infobox = Object.fromEntries(
-        Object.entries(t.params).filter(([k, v]) => v && !/(image|map|^id\d*$|^aka$|^update\d*$|^removal|^dropversion)/.test(k)),
-      );
+      infobox = mergeVersions(clean(t.params));
+      rows = fieldRows(clean(t.params));
+      return "";
+    }
+    // An item's combat bonuses sit in a second infobox; they belong with its other fields.
+    if (t.name === "infobox bonuses" && infoboxType === "item") {
+      const params = clean(t.params);
+      for (const [k, v] of Object.entries(mergeVersions(params))) infobox[BONUS_NAMES[k] ?? k] ??= v;
+      rows.push(...fieldRows(params).filter((r) => r.field !== "versions").map((r) => ({ ...r, field: BONUS_NAMES[r.field] ?? r.field })));
       return "";
     }
     return renderTemplate(t);
@@ -270,5 +416,5 @@ export function convertWikitext(wikitext: string): ConvertedPage {
 
   const intro = text.split(/\n#/)[0].replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
   const summary = (intro.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? intro).slice(0, 300);
-  return { infobox, infoboxType, markdown: text, summary };
+  return { infobox, infoboxType, fields: rows, markdown: text, summary };
 }

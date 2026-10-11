@@ -94,9 +94,3 @@ export async function getPlayer(username: string): Promise<Player | null> {
     activities: (hs?.activities ?? []).filter((a) => a.score > 0).map(({ name, score }) => ({ name, score })),
   };
 }
-
-export function hasQuest(player: Player, quest: string): boolean | null {
-  if (!player.quests) return null;
-  const q = quest.toLowerCase();
-  return player.quests.completed.some((c) => c.toLowerCase() === q);
-}

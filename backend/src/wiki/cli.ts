@@ -4,7 +4,7 @@
  *   npm run wiki:sync            first run downloads everything; later runs fetch only what changed
  *   npm run wiki:sync -- --full  re-download everything
  */
-import { FOLDERS, readIndex, WIKI_DIR } from "./mirror.js";
+import { folderCounts, FOLDERS, PARENT_FOLDERS, readIndex, WIKI_DIR } from "./mirror.js";
 import { syncWiki } from "./sync.js";
 
 async function main() {
@@ -25,9 +25,10 @@ async function main() {
     return;
   }
   console.log(`Mirrored ${result.pages} pages into ${WIKI_DIR}:`);
-  const counts = new Map<string, number>();
-  for (const p of (await readIndex())?.pages ?? []) counts.set(p.folder, (counts.get(p.folder) ?? 0) + 1);
-  for (const folder of Object.keys(FOLDERS)) console.log(`  ${folder.padEnd(22)} ${counts.get(folder) ?? 0}`);
+  const counts = folderCounts((await readIndex())?.pages ?? []);
+  for (const folder of [...Object.keys(PARENT_FOLDERS), ...Object.keys(FOLDERS)].sort()) {
+    console.log(`  ${folder.padEnd(28)} ${counts.get(folder) ?? 0}`);
+  }
 }
 
 main().catch((err) => {

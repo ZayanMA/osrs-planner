@@ -25,6 +25,9 @@ export interface IndexEntry {
   /** Other titles that redirect here, e.g. "DS1". */
   aliases: string[];
   revid: number;
+  /** Missing from mirrors synced before these were added. */
+  categories?: string[];
+  infobox?: string;
 }
 
 export interface WikiIndex {
@@ -32,25 +35,103 @@ export interface WikiIndex {
   pages: IndexEntry[];
 }
 
+/** Equipment slots, by the wiki's "<Slot> slot items" categories. */
+const SLOTS = ["Head", "Cape", "Neck", "Ammunition", "Weapon", "Two-handed", "Body", "Shield", "Legs", "Hands", "Feet", "Ring"];
+
+/** Skills whose category marks an item as one of its resources or products. */
+const ITEM_SKILLS = [
+  "Cooking", "Crafting", "Smithing", "Farming", "Herblore", "Fletching", "Construction", "Mining", "Fishing", "Woodcutting",
+  "Firemaking", "Hunter", "Runecraft", "Prayer", "Magic", "Thieving", "Agility", "Slayer", "Sailing",
+];
+
 /** What each folder holds, shown to the model by wiki_list. */
 export const FOLDERS: Record<string, string> = {
   quests: "Quests, with requirements, items needed, rewards and walkthroughs",
   "quests/miniquests": "Miniquests",
   "achievement-diaries": "Achievement diaries and their tasks",
   skills: "Skill overview pages",
+  concepts: "Game mechanics and hub pages: quest points, Slayer tasks and masters, Ironman Mode, Combat Achievements, prayers, the optimal quest guide, etc.",
   "guides/training": "Skill training guides",
   "guides/money-making": "Money making guides",
   "guides/strategies": "Boss and monster strategy guides",
   "guides/quick-guides": "Short step-by-step quest guides",
   bosses: "Bosses: stats, mechanics and drops",
   monsters: "Monsters: stats, locations and drops",
-  npcs: "Non-combat NPCs",
-  items: "Items: stats, uses, sources and value",
+  "npcs/quest": "Non-combat NPCs involved in quests",
+  "npcs/merchants": "Shopkeepers, bankers and other traders",
+  "npcs/discontinued": "NPCs no longer in the game",
+  "npcs/non-interactive": "Background characters that can't be talked to",
+  "npcs/other": "Other non-combat NPCs",
+  ...Object.fromEntries(SLOTS.map((s) => [`items/equipment/${s.toLowerCase()}`, `${s} slot equipment: stats, requirements and sources`])),
+  "items/consumables/food": "Food and other edible items",
+  "items/consumables/potions": "Potions and barbarian mixes",
+  "items/runes": "Runes and other ammunition-like items that aren't equipped",
+  "items/construction": "Construction furniture and flatpacks",
+  "items/clue-scrolls": "Clue scrolls and Treasure Trails items",
+  "items/quest": "Quest items",
+  ...Object.fromEntries(ITEM_SKILLS.map((s) => [`items/skilling/${s.toLowerCase()}`, `${s} resources and products`])),
+  "items/discontinued": "Items no longer obtainable: discontinued, unobtainable and Deadman seasonal items",
+  "items/interface": "Interface items (not real inventory items)",
+  "items/other": "Other items",
   shops: "Shops and their stock",
   spells: "Spells",
   locations: "Cities, dungeons, regions and other places",
   activities: "Minigames and other activities",
 };
+
+/** Folders that only hold other folders. */
+export const PARENT_FOLDERS: Record<string, string> = {
+  guides: "Guides: training, money making, boss strategies and quick quest guides",
+  npcs: "Non-combat NPCs, by role",
+  items: "Items, by type",
+  "items/equipment": "Equipment, by slot",
+  "items/consumables": "Food and potions",
+  "items/skilling": "Skilling resources and products, by skill",
+};
+
+/** Pages per folder, counting everything below it, e.g. "items" includes "items/equipment/head". */
+export function folderCounts(pages: { folder: string }[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const p of pages) {
+    const parts = p.folder.split("/");
+    for (let i = 1; i <= parts.length; i++) {
+      const f = parts.slice(0, i).join("/");
+      counts.set(f, (counts.get(f) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/** Hub and mechanics pages with no infobox of their own, by category. */
+const CONCEPT_CATEGORIES = [
+  "Mechanics", "Game modes", "Ironman Mode", "Slayer", "Slayer task", "Slayer Masters", "Quests", "Guides", "Interface",
+  "Status effects", "Combat", "Transportation", "Economy", "Community", "Prayer",
+];
+/** Hub pages worth keeping whose categories don't say so. */
+const CONCEPT_TITLES = new Set(["Combat Achievements", "Optimal quest guide", "Quest points"]);
+
+function itemFolder(categories: Set<string>, box: string): string {
+  const slot = SLOTS.find((s) => categories.has(`${s} slot items`));
+  if (slot) return `items/equipment/${slot.toLowerCase()}`;
+  if (box === "construction" || categories.has("Furniture")) return "items/construction";
+  if (categories.has("Clue scrolls") || categories.has("Treasure Trails")) return "items/clue-scrolls";
+  if (categories.has("Potions") || categories.has("Barbarian mixes")) return "items/consumables/potions";
+  if (categories.has("Edible items") || categories.has("Food")) return "items/consumables/food";
+  if (categories.has("Runes") || categories.has("Ammunition")) return "items/runes";
+  if (categories.has("Discontinued content") || categories.has("Unobtainable items") || categories.has("Deadman seasonal items")) return "items/discontinued";
+  if (categories.has("Interface items")) return "items/interface";
+  if (categories.has("Quest items")) return "items/quest";
+  const skill = ITEM_SKILLS.find((s) => categories.has(s));
+  return skill ? `items/skilling/${skill.toLowerCase()}` : "items/other";
+}
+
+function npcFolder(categories: Set<string>): string {
+  if (categories.has("Discontinued content")) return "npcs/discontinued";
+  if (categories.has("Merchants") || categories.has("Bankers")) return "npcs/merchants";
+  if (categories.has("Quest NPCs")) return "npcs/quest";
+  if (categories.has("Non-interactive characters")) return "npcs/non-interactive";
+  return "npcs/other";
+}
 
 /**
  * Which folder a page belongs in, or null to leave it out of the mirror.
@@ -69,13 +150,14 @@ export function classify(title: string, categories: Set<string>, infoboxType?: s
   if (box === "quest") return "quests";
   if (categories.has("Bosses")) return "bosses";
   if (box === "monster") return "monsters";
-  if (box === "item" || box === "bonuses" || box === "construction") return "items";
-  if (box === "npc") return "npcs";
+  if (box === "item" || box === "bonuses" || box === "construction") return itemFolder(categories, box);
+  if (box === "npc") return npcFolder(categories);
   if (box === "shop") return "shops";
   if (box === "spell") return "spells";
   if (box === "location" || categories.has("Dungeons")) return "locations";
   if (box === "activity" || box === "minigame" || categories.has("Minigames")) return "activities";
   if (box === "skill" || categories.has("Skills")) return "skills";
+  if (CONCEPT_TITLES.has(title) || (!box && CONCEPT_CATEGORIES.some((c) => categories.has(c)))) return "concepts";
   return null;
 }
 
