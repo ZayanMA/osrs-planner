@@ -13,6 +13,7 @@
  *   npm run wiki:eval -- --model claude-haiku-5-5     another model (not saved to settings)
  *   npm run wiki:eval -- --judge-model claude-sonnet-5-5
  *   npm run wiki:eval -- --only quests-unlock,vorkath just these questions
+ *   npm run wiki:eval -- --repeat 3                   ask each question 3 times and report pass rates, since single runs are noisy
  *
  * The judge runs through Claude Code, so it needs the same login as the Claude Code provider.
  * Results are printed as a table and saved to data/wiki-eval/<timestamp>.json.
@@ -22,6 +23,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { config, type ProviderId } from "../config.js";
 import { providers } from "../providers/index.js";
+import type { Provider } from "../providers/types.js";
 import { getSettings } from "../settings.js";
 import { onToolCall, type ToolCall, type ToolStep } from "../tools.js";
 
@@ -196,6 +198,8 @@ interface Verdict {
 
 interface Result {
   id: string;
+  /** Which repeat of the question this was, from 1. */
+  run?: number;
   pass: boolean;
   routeOk: boolean;
   routeProblems: string[];
@@ -273,6 +277,7 @@ async function main() {
   const modelName = providerId === "claude-code" ? settings.claudeCodeModel : providerId === "anthropic-api" ? settings.anthropicModel : config.ollama.model;
   const judgeModel = arg("judge-model") ?? "claude-haiku-5-5";
   const username = arg("username") ?? process.env.EVAL_USERNAME;
+  const repeat = Math.max(1, Number(arg("repeat") ?? 1));
 
   const only = arg("only")?.split(",");
   const questions = QUESTIONS.filter((q) => (!only || only.includes(q.id)) && (!q.account || username));
@@ -282,64 +287,28 @@ async function main() {
 
   const results: Result[] = [];
   for (const q of questions) {
-    process.stdout.write(`${q.id.padEnd(18)} `);
-    const started = Date.now();
-    const steps: ToolStep[] = [];
-    const calls: ToolCall[] = [];
-    const stop = onToolCall((c) => calls.push(c));
-    let reply: string | undefined;
-    let error: string | undefined;
-    try {
-      const res = await provider.chat([{ role: "user", content: q.ask }], q.account ? username : undefined, (e) => e.type === "step" && steps.push(e.step));
-      reply = res.reply;
-      if (res.session) await provider.forgetSession?.(res.session);
-    } catch (err) {
-      error = err instanceof Error ? err.message : String(err);
-    } finally {
-      stop();
+    for (let run = 1; run <= repeat; run++) {
+      process.stdout.write(`${(repeat > 1 ? `${q.id} #${run}` : q.id).padEnd(22)} `);
+      const result = await runOnce(q, provider, username, judgeModel);
+      results.push({ ...result, run });
+      const { verdict, routeProblems, answerOk, error } = result;
+      const facts = verdict ? `${verdict.facts.filter(Boolean).length}/${verdict.facts.length} facts${verdict.onTopic ? "" : ", OFF TOPIC"}` : "not judged";
+      console.log(
+        `${result.pass ? "PASS" : "FAIL"}  ${String(result.calls).padStart(2)} calls, ${String(Math.round(result.context / 1000)).padStart(3)}k context, ${facts}` +
+        `${routeProblems.length ? `; route: ${routeProblems.join(", ")}` : ""}${verdict?.notes && !answerOk ? `; judge: ${verdict.notes}` : ""}${error ? `; ERROR: ${error}` : ""}`,
+      );
     }
-
-    let verdict: Verdict | undefined;
-    if (reply !== undefined) {
-      try {
-        verdict = await judge(q, reply, steps, judgeModel);
-      } catch (err) {
-        error = err instanceof Error ? err.message : String(err);
-      }
-    }
-    const routeProblems = checkRoute(q.route, calls);
-    const answerOk = !!verdict && verdict.onTopic && verdict.facts.every(Boolean);
-    const result: Result = {
-      id: q.id,
-      pass: !error && routeProblems.length === 0 && answerOk,
-      routeOk: routeProblems.length === 0,
-      routeProblems,
-      answerOk,
-      verdict,
-      calls: calls.length,
-      live: calls.filter((c) => LIVE.includes(c.name)).length,
-      // A miss on wiki_read still succeeds as a tool call; its label says so.
-      failedReads: steps.filter((s) => s.name === "wiki_read" && (!s.ok || s.label.startsWith("Tried to read"))).length,
-      context: calls.reduce((n, c) => n + c.outputChars, 0),
-      seconds: (Date.now() - started) / 1000,
-      toolCalls: calls,
-      reply,
-      error,
-    };
-    results.push(result);
-
-    const facts = verdict ? `${verdict.facts.filter(Boolean).length}/${verdict.facts.length} facts${verdict.onTopic ? "" : ", OFF TOPIC"}` : "not judged";
-    console.log(
-      `${result.pass ? "PASS" : "FAIL"}  ${String(result.calls).padStart(2)} calls, ${String(Math.round(result.context / 1000)).padStart(3)}k context, ${facts}` +
-      `${routeProblems.length ? `; route: ${routeProblems.join(", ")}` : ""}${verdict?.notes && !answerOk ? `; judge: ${verdict.notes}` : ""}${error ? `; ERROR: ${error}` : ""}`,
-    );
   }
 
   const n = results.length || 1;
   const sum = (f: (r: Result) => number) => results.reduce((a, r) => a + f(r), 0);
+  const passes = new Map<string, number>();
+  for (const r of results) passes.set(r.id, (passes.get(r.id) ?? 0) + Number(r.pass));
   const summary = {
-    questions: results.length,
-    passed: results.filter((r) => r.pass).length,
+    questions: questions.length,
+    runs: results.length,
+    passRate: `${results.filter((r) => r.pass).length}/${results.length} (${Math.round((100 * results.filter((r) => r.pass).length) / n)}%)`,
+    alwaysPassed: `${[...passes.values()].filter((p) => p === repeat).length}/${questions.length}`,
     routeOk: results.filter((r) => r.routeOk).length,
     answerOk: results.filter((r) => r.answerOk).length,
     offTopic: results.filter((r) => r.verdict && !r.verdict.onTopic).length,
@@ -352,12 +321,64 @@ async function main() {
   };
   console.log("\nSummary:");
   for (const [k, v] of Object.entries(summary)) console.log(`  ${k.padEnd(16)} ${v}`);
+  if (repeat > 1) {
+    const flaky = [...passes].filter(([, p]) => p < repeat).map(([id, p]) => `${id} ${p}/${repeat}`);
+    if (flaky.length) console.log(`  not always passed: ${flaky.join(", ")}`);
+  }
 
   const dir = path.join(config.dataDir, "wiki-eval");
   await mkdir(dir, { recursive: true });
   const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
-  await writeFile(file, JSON.stringify({ ranAt: new Date().toISOString(), provider: providerId, model: modelName, judgeModel, summary, results }, null, 2));
+  await writeFile(file, JSON.stringify({ ranAt: new Date().toISOString(), provider: providerId, model: modelName, judgeModel, repeat, summary, results }, null, 2));
   console.log(`\nSaved to ${file}`);
+}
+
+/** Asks one question once and checks the route and the answer. */
+async function runOnce(q: Question, provider: Provider, username: string | undefined, judgeModel: string): Promise<Result> {
+  const started = Date.now();
+  const steps: ToolStep[] = [];
+  const calls: ToolCall[] = [];
+  const stop = onToolCall((c) => calls.push(c));
+  let reply: string | undefined;
+  let error: string | undefined;
+  try {
+    const res = await provider.chat([{ role: "user", content: q.ask }], q.account ? username : undefined, (e) => e.type === "step" && steps.push(e.step));
+    reply = res.reply;
+    if (res.session) await provider.forgetSession?.(res.session);
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
+  } finally {
+    stop();
+  }
+
+  let verdict: Verdict | undefined;
+  if (reply !== undefined) {
+    try {
+      verdict = await judge(q, reply, steps, judgeModel);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+  }
+  const routeProblems = checkRoute(q.route, calls);
+  const answerOk = !!verdict && verdict.onTopic && verdict.facts.every(Boolean);
+  const result: Result = {
+    id: q.id,
+    pass: !error && routeProblems.length === 0 && answerOk,
+    routeOk: routeProblems.length === 0,
+    routeProblems,
+    answerOk,
+    verdict,
+    calls: calls.length,
+    live: calls.filter((c) => LIVE.includes(c.name)).length,
+    // A miss on wiki_read still succeeds as a tool call; its label says so.
+    failedReads: steps.filter((s) => s.name === "wiki_read" && (!s.ok || s.label.startsWith("Tried to read"))).length,
+    context: calls.reduce((n, c) => n + c.outputChars, 0),
+    seconds: (Date.now() - started) / 1000,
+    toolCalls: calls,
+    reply,
+    error,
+  };
+  return result;
 }
 
 main().catch((err) => {
