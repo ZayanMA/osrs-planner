@@ -3,7 +3,7 @@ import { getPlayer } from "./osrs/player.js";
 import { readWikiPage, searchWiki, wikiUrl } from "./osrs/wiki.js";
 import { lookupPrice } from "./osrs/prices.js";
 import { SCHEMA } from "./wiki/db.js";
-import { findWiki, grepWiki, listWiki, mirrorAvailable, readWiki } from "./wiki/local.js";
+import { mirrorAvailable, readWiki } from "./wiki/local.js";
 import { databaseAvailable, queryWikiDb } from "./wiki/query.js";
 
 export interface Source {
@@ -96,7 +96,7 @@ export const tools: PlannerTool[] = [
       "finding which section of which page covers a topic, without reading whole pages (sections_fts); and, with username, comparing any of these with the player's levels and quests.\n" +
       "Pages are nodes and links are typed edges, so requirement and unlock chains can be followed with WITH RECURSIVE. Text comparisons on titles, fields and categories ignore case. Select pages.url for any page you cite.\n" +
       `Schema:\n${SCHEMA}\n` +
-      "Notes: pages.folder is the wiki_list folder, e.g. 'quests', 'quests/miniquests', 'bosses', 'monsters', 'items/equipment/ring'. pages.members is 1, 0 or null. pages.variant is null for the normal, current in-game page, otherwise why it isn't one ('Last Man Standing', 'beta', 'Leagues', 'Deadman', 'interface', 'unobtainable', 'discontinued', 'Nightmare Zone', ...); add variant IS NULL to leave those out. " +
+      "Notes: pages.folder is the page's folder in the copy, e.g. 'quests', 'quests/miniquests', 'bosses', 'monsters', 'items/equipment/ring'. pages.members is 1, 0 or null. pages.variant is null for the normal, current in-game page, otherwise why it isn't one ('Last Man Standing', 'beta', 'Leagues', 'Deadman', 'interface', 'unobtainable', 'discontinued', 'Nightmare Zone', ...); add variant IS NULL to leave those out. " +
       "fields holds each page's infobox fields (e.g. 'combat', 'hitpoints', 'slot', 'melee strength', 'ranged strength', 'prayer bonus', 'weight', 'high alch', 'release'; quests also have 'quest points reward', 'difficulty', 'length'), " +
       "one row per version on multi-version pages (version is null otherwise); num is the first number in value, for sorting and comparing. " +
       "Links point from source to target: 'Troll Stronghold' requires 'Death Plateau', and 'Death Plateau' required_for 'Troll Stronghold'. " +
@@ -149,88 +149,14 @@ export const tools: PlannerTool[] = [
     },
   }),
   defineTool({
-    name: "wiki_list",
-    description:
-      "Browse the local copy of the OSRS Wiki, which is organised into topic folders (some nested, e.g. items/equipment/ring) of markdown pages. " +
-      "With no folder, lists every folder, what it holds and how many pages are in it and below it. " +
-      "With a folder, lists its subfolders and the titles of pages directly in it (300 at a time; use offset for more).",
-    schema: z.object({
-      folder: z.string().optional().describe("e.g. 'quests', 'bosses', 'concepts', 'items/equipment/ring'"),
-      offset: z.number().int().min(0).optional(),
-    }),
-    local: true,
-    run: async ({ folder, offset }) => {
-      const data = await listWiki(folder, offset);
-      return {
-        data,
-        label: folder ? `Listed the wiki's ${folder} pages` : "Listed the wiki's folders",
-        detail: "total" in data ? `${data.total} pages` : undefined,
-      };
-    },
-  }),
-  defineTool({
-    name: "wiki_find",
-    description:
-      "Find pages in the local copy of the OSRS Wiki by title, alias (including common misspellings and abbreviations like 'DS2') or text. " +
-      "Returns the best matches with their path, one-line summary and url. Optionally limited to one folder.",
-    schema: z.object({
-      query: z.string().min(1),
-      folder: z.string().optional(),
-      limit: z.number().int().min(1).max(30).optional(),
-    }),
-    local: true,
-    run: async ({ query, folder, limit }) => {
-      const data = await findWiki(query, folder, limit);
-      return {
-        data,
-        label: `Looked up "${query}" in the wiki${folder ? ` (${folder})` : ""}`,
-        detail: data.results.length ? `Best match: ${data.results[0].title}` : "No matches",
-      };
-    },
-  }),
-  defineTool({
-    name: "wiki_grep",
-    description:
-      "Search the local OSRS Wiki copy, optionally within one folder (and its subfolders). " +
-      "Each page starts with header fields from its infobox, like 'members: Yes', 'difficulty: Experienced' or 'combat: 83'; " +
-      "equipment also has its combat bonuses, e.g. 'slot: ring', 'melee strength: +12', 'ranged strength', 'magic damage', 'stab attack', 'slash defence', 'prayer bonus'; " +
-      "fields that differ between versions of a monster or item list each value with its version, e.g. 'combat: 732 (Post-quest), 392 (Dragon Slayer II)'. " +
-      "pattern is a case-insensitive regular expression matched against every line; returns matching lines grouped by page with its url, up to 3 per page (1 when filtering), 40 lines by default. " +
-      "fields and category filter pages by their header: fields maps a header field to a value it must contain ('Yes'), " +
-      "a number comparison any number in it must pass ('>100', '<=50') or an exact value ('=Melee'); category is an exact wiki category name. " +
-      "With only filters (no pattern), each match is one line of the page title, its filtered fields and its url, 30 pages by default. Also returns how many pages matched in total.",
-    schema: z.object({
-      pattern: z.string().min(1).optional(),
-      fields: z.record(z.string(), z.string()).optional().describe("e.g. { \"members\": \"Yes\", \"combat\": \">100\" }"),
-      category: z.string().optional().describe("e.g. 'Slayer monsters'"),
-      folder: z.string().optional(),
-      limit: z.number().int().min(1).max(100).optional(),
-    }),
-    local: true,
-    run: async ({ pattern, fields, category, folder, limit }) => {
-      if (!pattern && !fields && !category) return { data: { error: "Give a pattern, fields or category." }, label: "Searched the wiki", detail: "Nothing to search for" };
-      const data = await grepWiki({ pattern, fields, category, folder, limit });
-      const what = [
-        pattern && `/${pattern}/`,
-        category && `category ${category}`,
-        ...Object.entries(fields ?? {}).map(([k, v]) => `${k} ${/^[<>=]/.test(v) ? v : `= ${v}`}`),
-      ].filter(Boolean).join(", ");
-      return {
-        data,
-        label: `Searched the wiki${folder ? `'s ${folder}` : ""} for ${what}`,
-        detail: `${data.pagesMatched} page${data.pagesMatched === 1 ? "" : "s"} matched`,
-      };
-    },
-  }),
-  defineTool({
     name: "wiki_read",
     description:
-      "Read a page from the local OSRS Wiki copy by title, alias or path (case and folder don't need to be exact). " +
-      "Short pages come back whole. Longer ones return their header (url, categories, infobox fields), introduction and section outline, with the size of each section; " +
-      "the introduction often answers an overview question by itself. Otherwise read only the sections that answer the question, by passing section as a number or heading, or a list of them (e.g. [3, 'Rewards']); " +
-      "a section includes its subsections, and its size is shown in the outline, so pick the smallest ones that answer it. " +
-      `full: true returns the whole page (up to ${(14_000).toLocaleString("en-GB")} characters); only use it when the question needs the whole page. ` +
-      "headerOnly returns just the header and outline. If no page matches, returns the closest titles instead.",
+      "Read a page from the local OSRS Wiki copy by title, alias (abbreviations and common misspellings too) or path; case and folder don't need to be exact, and a miss returns the closest titles. " +
+      "Short pages come back whole. Longer ones return their header (url, categories, infobox fields), introduction and an outline with each section's size; " +
+      "the introduction often answers an overview question by itself. Otherwise pass section (a number or heading, or a list, e.g. [3, 'Rewards']) to read just those; " +
+      "a section includes its subsections, so pick the smallest ones that answer the question. " +
+      `full: true returns the whole page (up to ${(14_000).toLocaleString("en-GB")} characters); only use it when the question needs all of it. ` +
+      "headerOnly returns just the header and outline.",
     schema: z.object({
       page: z.string().min(1).describe("Title, alias or path, e.g. 'Dragon Slayer I', 'DS1' or 'quests/Dragon Slayer I.md'"),
       section: z.union([z.string(), z.number(), z.array(z.union([z.string(), z.number()])).max(6)]).optional(),

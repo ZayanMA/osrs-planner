@@ -85,7 +85,7 @@ const DROP = new Set([
   "has calculator", "has strategy guide", "flipped", "hasdisambig", "combatstyles",
   "instance", "average drop value", "droplogproject", "hasstrategy", "loctablehead", "loctablebottom",
   "namedref", "subject changes header", "subject changes footer", "hastask",
-  "slayerdropvaluetable", "dangerous",
+  "slayerdropvaluetable", "dangerous", "emoteclueheader",
 ]);
 
 /** Shared drop tables a monster rolls on, by template name. */
@@ -159,6 +159,12 @@ function renderTemplate(t: Template): string {
     case "locline": {
       const levels = params.levels ? ` (level ${params.levels})` : "";
       return `- ${params.location || params.name || a0}${levels}`;
+    }
+    case "emoteclue": {
+      // An emote clue step an item is worn for; its cost params are GE prices, which aren't worth keeping.
+      const items = Object.entries(params).filter(([k, v]) => /^item\d+$/.test(k) && v).map(([, v]) => v);
+      const tier = params.tier ? `${params.tier.charAt(0).toUpperCase()}${params.tier.slice(1)} emote clue` : "Emote clue";
+      return `- ${tier}: ${params.emote ?? ""}${params.location ? ` at ${params.location}` : ""}${items.length ? `, wearing ${items.join(", ")}` : ""}`;
     }
     case "optimal quest":
       // The optimal quest guide's total experience in each skill after a quest.
