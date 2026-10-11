@@ -154,9 +154,11 @@ The tools the AI can call are defined once in `backend/src/tools.ts`. Each provi
 
 **Claude Code mode fails to start, or says it can't find the Claude Code executable.** The Agent SDK installs its copy of Claude Code as an optional dependency for your OS and CPU (for example `@anthropic-ai/claude-agent-sdk-win32-x64`, `-darwin-arm64` or `-linux-x64`, and `-musl` variants on Alpine). Check that one is in `backend/node_modules/@anthropic-ai/`. If not, it was probably installed with `--omit=optional` (or `--no-optional`, or `omit=optional` in an `.npmrc`), or `node_modules` was copied from another machine. Delete `backend/node_modules` and run `npm run setup` again, without those options.
 
+**`npm warn allow-scripts ... esbuild ... (postinstall: node install.js)` during setup.** Newer npm versions don't run dependencies' install scripts until you approve them. This one is harmless: the backend builds and `npm run dev:backend` works without it. You can leave it, or run `npm approve-scripts esbuild` in `backend/`.
+
 **`claude` is not recognized / `command not found: claude`.** Claude Code isn't installed, or the terminal was opened before it was. Install it ([instructions for each OS](https://code.claude.com/docs/en/setup)), open a new terminal, and run `claude` to log in.
 
-**`EADDRINUSE` on port 4100.** Something else is using the port, possibly another copy of the app. Stop it, or set another port in `backend/.env`, e.g. `PORT=4101`, and open that port instead. For `npm run dev:frontend`, also change the `/api` proxy target in `frontend/vite.config.ts`.
+**`Couldn't listen on 127.0.0.1:4100: listen EADDRINUSE`.** Something else is using the port, possibly another copy of the app. Stop it, or set another port in `backend/.env`, e.g. `PORT=4101`, and open that port instead. For `npm run dev:frontend`, also change the `/api` proxy target in `frontend/vite.config.ts`.
 
 **Settings in `backend/.env` are ignored.** The backend reads `.env` from the folder it's started in. Start it with `npm start` from the repo root, or from inside `backend/`, not with `node backend/dist/index.js` from elsewhere.
 

@@ -151,6 +151,12 @@ const dist = path.resolve(here, "../../frontend/dist");
 app.use(express.static(dist));
 app.get(/^(?!\/api).*/, (_req, res, next) => res.sendFile(path.join(dist, "index.html"), (err) => err && next()));
 
-app.listen(config.port, config.host, () => {
+// Express 5 passes listen errors (like the port being taken) to this callback rather than throwing.
+app.listen(config.port, config.host, (err) => {
+  if (err) {
+    console.error(`Couldn't listen on ${config.host}:${config.port}: ${err.message}`);
+    if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") console.error("Is the app already running? Stop it, or set another PORT in backend/.env.");
+    process.exit(1);
+  }
   console.log(`osrs-planner listening on http://${config.host}:${config.port}`);
 });
