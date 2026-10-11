@@ -2,7 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { folderCounts, FOLDERS, INDEX_FILE, PARENT_FOLDERS, WIKI_DIR, type IndexEntry, type WikiIndex } from "./mirror.js";
-import { sectionsOf } from "./sections.js";
+import { sectionsOf, type Section } from "./sections.js";
 
 /** Reading the local mirror made by `npm run wiki:sync`. */
 
@@ -311,15 +311,19 @@ export async function readWiki(page: string, { section, full, headerOnly }: Read
 
   const wanted = (Array.isArray(section) ? section : [section]).filter((s) => s !== undefined && s !== "");
   if (wanted.length) {
-    const parts: { section: string; content: string }[] = [];
+    const found: Section[] = [];
     const missing: string[] = [];
     for (const want of wanted) {
       const w = String(want).toLowerCase().trim();
       const s = sections.find((x) => String(x.index) === w) ?? sections.find((x) => x.heading.toLowerCase() === w)
         ?? sections.find((x) => x.heading.toLowerCase().includes(w)) ?? sections.find((x) => x.path.toLowerCase().includes(w));
-      if (!s) missing.push(String(want));
-      else if (!parts.some((p) => p.section === (s.path || s.heading))) parts.push({ section: s.path || s.heading, content: text.slice(s.start, s.end).trim() });
+      if (s) found.push(s);
+      else missing.push(String(want));
     }
+    // A section's text includes its subsections, so asking for both returns it once.
+    const parts = found
+      .filter((s, i) => !found.some((o, j) => (o.start < s.start || (o.start === s.start && j < i)) && o.end >= s.end))
+      .map((s) => ({ section: s.path || s.heading, content: text.slice(s.start, s.end).trim() }));
     if (!parts.length) return { found: true as const, title, url, error: `No section ${missing.map((m) => `"${m}"`).join(", ")}.`, sections: outline };
     // Share the limit between the sections asked for.
     const each = Math.floor(MAX_READ_CHARS / parts.length);

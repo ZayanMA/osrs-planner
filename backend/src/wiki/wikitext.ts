@@ -271,7 +271,14 @@ function convertTables(text: string): string {
       }
     }
     if (row.length) rows.push(row);
-    const body = rows.filter((r) => r.some(Boolean)).map((r) => `| ${r.join(" | ")} |`).join("\n");
+    // Drop columns with nothing in any row once converted, such as images. Only when every row lines up
+    // with the header, since a short row's cells can't be matched to their columns.
+    const kept = rows.filter((r) => r.some(Boolean));
+    const blank = (cell = "") => !inline(cell).replace(/<[^>]*>/g, "").trim();
+    const empty = kept.length > 1 && kept.every((r) => r.length === kept[0].length)
+      ? new Set(kept[0].map((_, i) => i).filter((i) => kept.slice(1).every((r) => blank(r[i]))))
+      : new Set<number>();
+    const body = kept.map((r) => `| ${r.filter((_, i) => !empty.has(i)).join(" | ")} |`).join("\n");
     return `${caption ? `${caption}\n` : ""}${body}`;
   });
 }

@@ -91,7 +91,11 @@ export const tools: PlannerTool[] = [
     name: "wiki_query",
     description:
       "Run one read-only SQLite SELECT against a database built from the local OSRS Wiki copy. Returns columns and rows (at most 200 rows / ~15k characters; 'more' says if there were more). " +
-      "Pages are nodes and links are typed edges, so requirement and unlock chains can be followed with WITH RECURSIVE. Text comparisons on titles, fields and categories ignore case.\n" +
+      "Use it for: money making methods with profit per hour (money_makers); skill training methods by level with XP/h (training_methods); the wiki's optimal quest order (quest_order); " +
+      "quest requirements and what quests unlock (requirements, links); monster and item stats (fields); drops and drop rates (drops); " +
+      "finding which section of which page covers a topic, without reading whole pages (sections_fts); and, with username, comparing any of these with the player's levels and quests.\n" +
+      "Pages are nodes and links are typed edges, so requirement and unlock chains can be followed with WITH RECURSIVE. Text comparisons on titles, fields and categories ignore case. " +
+      "A page's url is https://oldschool.runescape.wiki/w/ followed by its title with spaces as underscores.\n" +
       `Schema:\n${SCHEMA}\n` +
       "Notes: pages.folder is the wiki_list folder, e.g. 'quests', 'quests/miniquests', 'bosses', 'monsters', 'items/equipment/ring'. pages.members is 1, 0 or null. pages.variant is null for the normal, current in-game page, otherwise why it isn't one ('Last Man Standing', 'beta', 'Leagues', 'Deadman', 'interface', 'unobtainable', 'discontinued', 'Nightmare Zone', ...); add variant IS NULL to leave those out. " +
       "fields holds each page's infobox fields (e.g. 'combat', 'hitpoints', 'slot', 'melee strength', 'ranged strength', 'prayer bonus', 'weight', 'high alch', 'release'; quests also have 'quest points reward', 'difficulty', 'length'), " +
@@ -107,7 +111,7 @@ export const tools: PlannerTool[] = [
       "instead of reading whole pages; then wiki_read that section, or select its text when it's short. " +
       "training_methods holds each training guide's methods (guide is the page, skill e.g. 'Agility', 'Melee', 'Cooking'; free-to-play guides are titled 'Free-to-play ... training'): " +
       "levels as written, min_level and max_level (null when open-ended), xp_per_hour as written and xp_rate (its highest number), details (other columns or the start of the section's text). " +
-      "quest_order is the wiki's Optimal quest guide in order (position from 1, quest, quest_points, notes, location).\n" +
+      "quest_order is the wiki's Optimal quest guide in order (position from 1, quest, quest_points, notes, location); it has about 240 rows, so select the part you need.\n" +
       "With username, the query can also use temporary tables for that player: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), " +
       "player_skills (skill, level), player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
       "Money making guides are tables too, with profit per hour calculated by the wiki from current prices, assuming efficient play: " +
@@ -118,7 +122,7 @@ export const tools: PlannerTool[] = [
       "SELECT monster, version, quantity, rarity FROM drops WHERE item = 'Abyssal whip' ORDER BY rate DESC\n" +
       "SELECT s.title, s.idx, s.path, s.chars, snippet(sections_fts, 2, '', '', '…', 30) AS excerpt FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid " +
       "WHERE sections_fts MATCH 'slayer points' ORDER BY rank LIMIT 8\n" +
-      "SELECT method, levels, xp_per_hour, details FROM training_methods WHERE skill = 'Agility' AND guide = 'Agility training' AND min_level < 70 AND coalesce(max_level, 99) > 50 ORDER BY min_level\n" +
+      "SELECT method, levels, xp_per_hour FROM training_methods WHERE guide = 'Agility training' AND min_level < 70 AND coalesce(max_level, 99) > 50 ORDER BY xp_rate DESC\n" +
       "SELECT r.name, r.level, s.level AS have FROM requirements r LEFT JOIN player_skills s ON s.skill = r.name WHERE r.title = 'Dragon Slayer II' AND r.type = 'skill'\n" +
       "-- Quest prerequisites the player hasn't completed:\n" +
       "SELECT l.target FROM links l JOIN pages p ON p.title = l.target AND p.folder LIKE 'quests%' WHERE l.source = 'Lunar Diplomacy' AND l.kind = 'requires' " +
@@ -224,7 +228,8 @@ export const tools: PlannerTool[] = [
     description:
       "Read a page from the local OSRS Wiki copy by title, alias or path (case and folder don't need to be exact). " +
       "Short pages come back whole. Longer ones return their header (url, categories, infobox fields), introduction and section outline, with the size of each section; " +
-      "then read just the sections you need by passing section as a number or heading, or a list of them (e.g. [3, 'Rewards']). " +
+      "the introduction often answers an overview question by itself. Otherwise read only the sections that answer the question, by passing section as a number or heading, or a list of them (e.g. [3, 'Rewards']); " +
+      "a section includes its subsections, and its size is shown in the outline, so pick the smallest ones that answer it. " +
       `full: true returns the whole page (up to ${(14_000).toLocaleString("en-GB")} characters); only use it when the question needs the whole page. ` +
       "headerOnly returns just the header and outline. If no page matches, returns the closest titles instead.",
     schema: z.object({

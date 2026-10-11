@@ -132,7 +132,7 @@ export interface TrainingMethod {
   details: string;
 }
 
-const DETAILS_CHARS = 400;
+const DETAILS_CHARS = 200;
 const clip = (s: string, n = DETAILS_CHARS) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 /**
