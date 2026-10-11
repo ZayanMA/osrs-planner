@@ -205,6 +205,32 @@ const item = (name: string, extra = "") => `{{Infobox Item
 The '''${name}''' is an item.
 `;
 
+const agilityGuide = (falador: string) => `'''Agility training''' is about obstacle courses.
+==Fastest experience==
+===Levels 1–20: Questing===
+Do [[The Tourist Trap]] for early levels.
+===Levels 47–62: Wilderness Agility Course===
+Around 45,000-50,000 experience per hour.
+==Rooftop courses==
+{| class="wikitable"
+! Agility levels !! Course !! Agility XP/h
+|-
+| 40–50 || [[Canifis]] || 14,000–17,000
+|-
+| 50–60 || [[Falador]] || ${falador}
+|-
+| 60–70 || [[Seers' Village]] || Teleport:<br>50,000–56,000
+|}
+`;
+
+const questGuide = (quests: string[]) => `The '''optimal quest guide''' lists quests in order.
+==Guide==
+{| class="wikitable"
+! Quest !! Quest <br>points !! Total <br>QP !! Additional info !! Location
+${quests.map((q) => `|-\n|[[${q}]]\n|1\n|Do it early.\n|[[Lumbridge]]`).join("\n")}
+|}
+`;
+
 const FILLERS = 600;
 const filler = (n: number) => `Filler item ${String(n).padStart(3, "0")}`;
 
@@ -217,6 +243,8 @@ wiki.set("Abyssal whip", item("Abyssal whip", "\n|weight = 0.453"), ["Weapon slo
 wiki.set("Old sword", item("Old sword"), []);
 wiki.set("Fishing trawler", "{{Infobox Activity\n|name = Fishing trawler\n|members = Yes\n}}\nA fishing minigame.\n", ["Minigames"]);
 wiki.set("Quest points", "'''Quest points''' are earned by completing quests such as [[Dragon Slayer I]].\n", ["Quests"]);
+wiki.set("Agility training", agilityGuide("29,000–34,000"), ["Training guides"]);
+wiki.set("Optimal quest guide", questGuide(["Cook's Assistant", "Rune Mysteries", "Dragon Slayer I"]), ["Guides", "Quests"]);
 wiki.redirect("DS1", "Dragon Slayer I");
 wiki.redirect("Green dragons", "Green dragon");
 wiki.redirect("Whip", "Abyssal whip");
@@ -227,7 +255,9 @@ wiki.changes = [];
 
 // --- Comparing two copies --------------------------------------------------------------------
 
-const TABLES = ["pages", "aliases", "fields", "categories", "links", "drops", "requirements"];
+const TABLES = ["pages", "aliases", "fields", "categories", "links", "drops", "requirements", "sections", "training_methods", "quest_order"];
+/** Columns to compare, where not all of them: section ids depend on the order rows were written. */
+const COLUMNS: Record<string, string> = { sections: "title, idx, heading, path, level, chars, text" };
 
 interface Snapshot {
   files: Map<string, string>;
@@ -246,8 +276,17 @@ async function snapshot(): Promise<Snapshot> {
   // Alias order is whatever the wiki returned and means nothing.
   const index = new Map(raw.pages.map((e) => [e.title, JSON.stringify({ ...e, aliases: [...e.aliases].sort() })]));
   const db = new DatabaseSync(dbPath(), { readOnly: true });
-  const tables = new Map(TABLES.map((t) => [t, db.prepare(`SELECT * FROM ${t}`).all().map((r) => JSON.stringify(Object.values(r))).sort()]));
+  const tables = new Map(TABLES.map((t) => [t, db.prepare(`SELECT ${COLUMNS[t] ?? "*"} FROM ${t}`).all().map((r) => JSON.stringify(Object.values(r))).sort()]));
+  // The full-text index must match the sections it indexes, however the rows got there.
   db.close();
+  const rw = new DatabaseSync(dbPath());
+  try {
+    rw.exec("INSERT INTO sections_fts(sections_fts, rank) VALUES ('integrity-check', 1)");
+  } catch (err) {
+    fail(`the full-text index is out of step with sections: ${err instanceof Error ? err.message : err}`);
+  } finally {
+    rw.close();
+  }
   return { files, index, tables };
 }
 
@@ -335,7 +374,17 @@ try {
   console.log("Full sync of the fake wiki");
   await syncWiki({ full: true });
   await checkConsistent();
-  check(query("SELECT 1 FROM pages").length === 9 + FILLERS, "every content page is in the database");
+  check(query("SELECT 1 FROM pages").length === 11 + FILLERS, "every content page is in the database");
+  const methods = query<{ method: string; min_level: number; max_level: number | null; xp_rate: number | null }>(
+    "SELECT method, min_level, max_level, xp_rate FROM training_methods WHERE skill = 'Agility' ORDER BY min_level, method");
+  check(methods.length === 5, `Agility training has 5 methods (got ${methods.length})`);
+  check(methods.some((m) => m.method === "Wilderness Agility Course" && m.min_level === 47 && m.max_level === 62 && m.xp_rate === 50_000), "a method from a 'Levels 47–62' heading, with its XP/h from the text");
+  check(methods.some((m) => m.method === "Seers' Village" && m.xp_rate === 56_000), "a method from a table row, with a line break in its XP/h cell");
+  const order = query<{ position: number; quest: string; quest_points: number; location: string }>("SELECT position, quest, quest_points, location FROM quest_order ORDER BY position");
+  check(order.map((q) => q.quest).join(",") === "Cook's Assistant,Rune Mysteries,Dragon Slayer I", "the optimal quest guide's order is in quest_order");
+  check(order.every((q) => q.quest_points === 1 && q.location === "Lumbridge"), "quest_order lines up columns despite the missing Total QP cells");
+  const intro = query<{ path: string }>("SELECT s.path FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid WHERE sections_fts MATCH 'tourist trap'");
+  check(intro.length === 1 && intro[0].path === "Fastest experience > Levels 1–20: Questing", "full-text search finds the section and its heading path");
 
   console.log("Round 1, from recent changes: edits, a folder move, a page move, a deletion, new and replaced redirects");
   // An edit that changes fields, drops and links.
@@ -349,10 +398,16 @@ try {
   wiki.redirect("DS2", "Dragon Slayer II");
   // A redirect replaced by a real page, which Dragon Slayer II (not re-fetched) links to.
   wiki.set("Lost City", quest("Lost City", "* {{SCP|Crafting|31}}"), ["Quests"]);
+  // A guide edit that changes a table row: its sections and training methods are replaced.
+  wiki.set("Agility training", agilityGuide("31,000–36,000"), ["Training guides"]);
   const r1 = await incrementalThenFull("incremental sync");
   check(r1.files.has("items/discontinued/Old sword.md") && !r1.files.has("items/other/Old sword.md"), "Old sword moved to items/discontinued");
   check(query<{ variant: string }>("SELECT variant FROM pages WHERE title = 'Old sword'")[0]?.variant === "discontinued", "Old sword's variant is discontinued");
   check(query("SELECT 1 FROM drops WHERE monster = 'Green dragon'").length === 2, "Green dragon's drops were replaced, not added to");
+  check(query("SELECT 1 FROM training_methods WHERE method = 'Falador' AND xp_rate = 36000").length === 1 && query("SELECT 1 FROM training_methods").length === 5,
+    "Agility training's methods were replaced, not added to");
+  check(query("SELECT 1 FROM sections WHERE title = 'Quest points'").length === 0 && query("SELECT 1 FROM sections_fts WHERE sections_fts MATCH 'earned'").length === 0,
+    "a deleted page's sections are gone from the table and the full-text index");
 
   console.log("Round 2, comparing every page (copy too old for recent changes): deleted and retargeted redirects");
   wiki.delete("Green dragons");
@@ -361,7 +416,9 @@ try {
   wiki.set("Myths' Guild", "{{Infobox Location\n|name = Myths' Guild\n|members = Yes\n}}\nA guild.\n", ["Guilds", "Dungeons"]);
   wiki.delete("Rune Mysteries");
   await setSyncedAt(new Date(Date.now() - 30 * 86_400_000).toISOString());
+  wiki.set("Optimal quest guide", questGuide(["Rune Mysteries", "Cook's Assistant"]), ["Guides", "Quests"]);
   await incrementalThenFull("incremental sync (compare)");
+  check(query<{ quest: string }>("SELECT quest FROM quest_order ORDER BY position").map((q) => q.quest).join(",") === "Rune Mysteries,Cook's Assistant", "quest_order follows an edited guide");
 
   console.log("Round 3, an incremental sync that fails part way");
   for (let n = 1; n <= FILLERS; n++) wiki.set(filler(n), item(filler(n), `\n|weight = ${n + 0.5}`), ["Fishing"]);

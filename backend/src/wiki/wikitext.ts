@@ -160,6 +160,9 @@ function renderTemplate(t: Template): string {
       const levels = params.levels ? ` (level ${params.levels})` : "";
       return `- ${params.location || params.name || a0}${levels}`;
     }
+    case "optimal quest":
+      // The optimal quest guide's total experience in each skill after a quest.
+      return Object.entries(params).map(([skill, xp]) => `${skill.charAt(0).toUpperCase()}${skill.slice(1)} ${xp} xp`).join(", ");
     case "recommended equipment":
     case "quest details":
     case "mmgtable":
@@ -232,6 +235,17 @@ function inline(text: string): string {
     .replace(/''(.+?)''/g, "*$1*");
 }
 
+/**
+ * A table cell's line breaks as text, so each row stays on one markdown line: "Quick<br>Guide" ->
+ * "Quick Guide" in headers, "Hard diary:<br>53,000" -> "Hard diary: 53,000" and other breaks -> "; ".
+ */
+function oneLine(cell: string, header: boolean): string {
+  return cell
+    .replace(/\s*<br\s*\/?>\s*/gi, (_m, at: number, s: string) => (header ? " " : /[:;,]$/.test(s.slice(0, at).trimEnd()) ? " " : "; "))
+    .replace(/\s*\n\s*/g, " ")
+    .trim();
+}
+
 function convertTables(text: string): string {
   return text.replace(/^\{\|[\s\S]*?^\|\}/gm, (table) => {
     const rows: string[][] = [];
@@ -250,10 +264,10 @@ function convertTables(text: string): string {
           // "style=... | content": the part after the first top-level pipe is the content.
           const parts = splitTopLevel(cell);
           const content = parts.length > 1 && /=/.test(parts[0]) && !/[[{]/.test(parts[0]) ? parts.slice(1).join("|") : cell;
-          row.push(content.trim());
+          row.push(oneLine(content, line.startsWith("!")));
         }
       } else if (row.length) {
-        row[row.length - 1] += ` ${line}`;
+        row[row.length - 1] = oneLine(`${row[row.length - 1]} ${line}`, false);
       }
     }
     if (row.length) rows.push(row);

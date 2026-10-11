@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import type { PageFacts } from "./facts.js";
 import { WIKI_DIR, type IndexEntry } from "./mirror.js";
+import { guideSkill, ownText, questOrder, sectionsOf, trainingMethods } from "./sections.js";
 import type { FieldRow } from "./wikitext.js";
 
 /**
@@ -15,7 +16,7 @@ export const DB_FILE = "wiki.db";
 export const dbPath = (dir = WIKI_DIR) => path.join(dir, DB_FILE);
 
 /** Bump when SCHEMA or what's extracted changes, so the next sync rebuilds the database from scratch. */
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 /** Whether the mirror has a database an incremental sync can update. */
 export function dbIsCurrent(dir = WIKI_DIR): boolean {
@@ -38,6 +39,10 @@ CREATE TABLE categories (title TEXT COLLATE NOCASE, category TEXT COLLATE NOCASE
 CREATE TABLE links (source TEXT COLLATE NOCASE, target TEXT COLLATE NOCASE, kind TEXT);
 CREATE TABLE drops (monster TEXT COLLATE NOCASE, version TEXT, item TEXT COLLATE NOCASE, quantity TEXT, rarity TEXT, rate REAL);
 CREATE TABLE requirements (title TEXT COLLATE NOCASE, type TEXT, name TEXT COLLATE NOCASE, level INTEGER, boostable INTEGER);
+CREATE TABLE sections (id INTEGER PRIMARY KEY, title TEXT COLLATE NOCASE, idx INTEGER, heading TEXT, path TEXT, level INTEGER, chars INTEGER, text TEXT);
+CREATE VIRTUAL TABLE sections_fts USING fts5(title, path, text, content='sections', content_rowid='id', tokenize='porter unicode61');
+CREATE TABLE training_methods (guide TEXT COLLATE NOCASE, skill TEXT COLLATE NOCASE, section TEXT, method TEXT, levels TEXT, min_level INTEGER, max_level INTEGER, xp_per_hour TEXT, xp_rate INTEGER, details TEXT);
+CREATE TABLE quest_order (guide TEXT COLLATE NOCASE, position INTEGER, quest TEXT COLLATE NOCASE, quest_points INTEGER, notes TEXT, location TEXT);
 `.trim();
 
 const INDEXES = `
@@ -54,6 +59,17 @@ CREATE INDEX links_target ON links(target, kind);
 CREATE INDEX drops_monster ON drops(monster);
 CREATE INDEX drops_item ON drops(item);
 CREATE INDEX requirements_title ON requirements(title);
+CREATE INDEX sections_title ON sections(title, idx);
+CREATE INDEX training_methods_skill ON training_methods(skill, min_level);
+CREATE INDEX training_methods_guide ON training_methods(guide);
+CREATE INDEX quest_order_guide ON quest_order(guide, position);
+-- Keeps the full-text index in step with sections, including when a sync deletes a page's rows.
+CREATE TRIGGER sections_insert AFTER INSERT ON sections BEGIN
+  INSERT INTO sections_fts(rowid, title, path, text) VALUES (new.id, new.title, new.path, new.text);
+END;
+CREATE TRIGGER sections_delete AFTER DELETE ON sections BEGIN
+  INSERT INTO sections_fts(sections_fts, rowid, title, path, text) VALUES ('delete', old.id, old.title, old.path, old.text);
+END;
 `;
 
 /**
@@ -92,6 +108,8 @@ export interface PageRecord {
   entry: IndexEntry;
   fields: FieldRow[];
   facts: PageFacts;
+  /** The page's markdown file, header included. */
+  text: string;
 }
 
 export class WikiDbWriter {
@@ -123,7 +141,8 @@ export class WikiDbWriter {
     for (const [table, , owner] of RESOLVABLE) {
       this.db.prepare(`DELETE FROM resolved WHERE tbl = '${table}' AND row IN (SELECT rowid FROM ${table} WHERE ${exact(owner)})`).run(title, title);
     }
-    for (const [table, col] of [["pages", "title"], ["aliases", "title"], ["fields", "title"], ["categories", "title"], ["links", "source"], ["drops", "monster"], ["requirements", "title"]]) {
+    for (const [table, col] of [["pages", "title"], ["aliases", "title"], ["fields", "title"], ["categories", "title"], ["links", "source"], ["drops", "monster"], ["requirements", "title"],
+      ["sections", "title"], ["training_methods", "guide"], ["quest_order", "guide"]]) {
       this.db.prepare(`DELETE FROM ${table} WHERE ${exact(col)}`).run(title, title);
     }
   }
@@ -134,7 +153,7 @@ export class WikiDbWriter {
       .run(alias, alias, owner, owner);
   }
 
-  write({ entry, fields, facts }: PageRecord) {
+  write({ entry, fields, facts, text }: PageRecord) {
     const t = entry.title;
     const members = fields.find((f) => f.field === "members")?.value;
     this.db.prepare("INSERT OR REPLACE INTO pages VALUES (?, ?, ?, ?, ?, ?, ?)").run(
@@ -158,6 +177,21 @@ export class WikiDbWriter {
     for (const d of facts.drops) drop.run(t, d.version ?? null, d.item, d.quantity ?? null, d.rarity ?? null, d.rate ?? null);
     const req = this.db.prepare("INSERT INTO requirements VALUES (?, ?, ?, ?, ?)");
     for (const r of facts.requirements) req.run(t, r.type, r.name, r.level, r.boostable === undefined ? null : Number(r.boostable));
+    const section = this.db.prepare("INSERT INTO sections (title, idx, heading, path, level, chars, text) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    for (const s of sectionsOf(text)) {
+      const own = ownText(text, s);
+      // Headings with nothing under them but subsections would only add noise to full-text results.
+      if (own) section.run(t, s.index, s.heading, s.path, s.level, own.length, own);
+    }
+    const skill = entry.folder === "guides/training" ? guideSkill(t) : null;
+    if (skill) {
+      const method = this.db.prepare("INSERT INTO training_methods VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      for (const m of trainingMethods(text)) method.run(t, skill, m.section, m.method, m.levels, m.minLevel, m.maxLevel, m.xpPerHour, m.xpRate, m.details);
+    }
+    if (/^Optimal quest guide\b/.test(t)) {
+      const step = this.db.prepare("INSERT INTO quest_order VALUES (?, ?, ?, ?, ?, ?)");
+      for (const q of questOrder(text)) step.run(t, q.position, q.quest, q.questPoints, q.notes, q.location);
+    }
   }
 
   /** Saves what's been written so far, so an interrupted sync can carry on from here. */

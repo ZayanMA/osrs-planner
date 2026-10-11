@@ -2,10 +2,14 @@ import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { folderCounts, FOLDERS, INDEX_FILE, PARENT_FOLDERS, WIKI_DIR, type IndexEntry, type WikiIndex } from "./mirror.js";
+import { sectionsOf } from "./sections.js";
 
 /** Reading the local mirror made by `npm run wiki:sync`. */
 
 const MAX_READ_CHARS = 14_000;
+/** Pages up to this long are read whole; longer ones return their intro and outline unless asked for more. */
+const SHORT_PAGE_CHARS = 4_000;
+const INTRO_CHARS = 1_500;
 const indexPath = path.join(WIKI_DIR, INDEX_FILE);
 
 interface Loaded {
@@ -213,7 +217,11 @@ export interface GrepOptions {
   limit?: number;
 }
 
-export async function grepWiki({ pattern, folder, fields, category, limit = 40 }: GrepOptions) {
+/** Default limits: lines for a pattern search, pages for a filter-only one (each a short line). */
+const GREP_LINES = 40;
+const GREP_PAGES = 50;
+
+export async function grepWiki({ pattern, folder, fields, category, limit }: GrepOptions) {
   const { index } = await load();
   const all = await texts();
   const heads = fields || category ? await headers() : undefined;
@@ -227,42 +235,38 @@ export async function grepWiki({ pattern, folder, fields, category, limit = 40 }
   }
   const wantCategory = category?.toLowerCase();
   const filters = Object.entries(fields ?? {}).map(([k, v]) => [k.toLowerCase(), v] as const);
+  // The filters already pick the pages, so one matching line each says enough.
+  const perPage = filters.length || category ? 1 : 3;
+  const max = limit ?? (re ? GREP_LINES : GREP_PAGES);
 
-  const matches: { title: string; path: string; line: string }[] = [];
+  // Grouped by page, so titles aren't repeated for every line.
+  const matches: ({ title: string; lines: string[] } | string)[] = [];
+  let shown = 0;
   let pagesMatched = 0;
   for (const p of index.pages) {
     if (!inFolder(p, folder)) continue;
     const head = heads?.get(p.path);
     if (wantCategory && !head?.get("categories")?.toLowerCase().split(", ").includes(wantCategory)) continue;
     if (filters.some(([k, v]) => !fieldMatches(head?.get(k), v))) continue;
-    // With only filters, the matching fields stand in for the matched line.
-    const lines = re
-      ? all.get(p.path)!.split("\n").filter((l) => re.test(l) && !l.startsWith("categories:"))
-      : [filters.map(([k]) => `${k}: ${head!.get(k)}`).join("; ") || p.summary];
+    if (!re) {
+      // With only filters, each page is one line of its title and the filtered fields.
+      pagesMatched++;
+      if (shown < max) {
+        matches.push(`${p.title}${filters.length ? ` (${filters.map(([k]) => `${k}: ${head!.get(k)}`).join("; ")})` : ""}`);
+        shown++;
+      }
+      continue;
+    }
+    const lines = all.get(p.path)!.split("\n").filter((l) => re.test(l) && !l.startsWith("categories:"));
     if (!lines.length) continue;
     pagesMatched++;
-    for (const line of lines.slice(0, 3)) {
-      if (matches.length < limit) matches.push({ title: p.title, path: p.path, line: line.trim().slice(0, 240) });
-    }
+    const take = lines.slice(0, Math.min(perPage, max - shown)).map((l) => l.trim().slice(0, 240));
+    if (take.length) matches.push({ title: p.title, lines: take });
+    shown += take.length;
   }
-  return { pattern, fields, category, pagesMatched, shown: matches.length, matches };
+  return { pattern, fields, category, pagesMatched, shown, matches };
 }
 
-interface Section { index: number; heading: string; level: number; start: number; end: number }
-
-function sectionsOf(text: string): Section[] {
-  const sections: Section[] = [];
-  const re = /^(#{2,4}) (.+)$/gm;
-  for (let m = re.exec(text); m; m = re.exec(text)) {
-    sections.push({ index: sections.length + 1, heading: m[2], level: m[1].length, start: m.index, end: text.length });
-  }
-  // A section runs until the next heading at the same level or above.
-  for (const s of sections) {
-    const next = sections.find((o) => o.start > s.start && o.level <= s.level);
-    if (next) s.end = next.start;
-  }
-  return sections;
-}
 
 /** A title, alias or path; tolerates a missing ".md" and wrong or made-up folders like "Quests/Dragon Slayer I". */
 function resolve(byKey: Map<string, IndexEntry>, page: string): IndexEntry | undefined {
@@ -276,7 +280,18 @@ function resolve(byKey: Map<string, IndexEntry>, page: string): IndexEntry | und
   return undefined;
 }
 
-export async function readWiki(page: string, section?: string | number, headerOnly = false) {
+/** "2,140" -> "2.1k", for the outline. */
+const size = (n: number) => (n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`);
+
+export interface ReadOptions {
+  /** A section number or heading, or several; 0 is the introduction. */
+  section?: string | number | (string | number)[];
+  /** The whole page, however long. */
+  full?: boolean;
+  headerOnly?: boolean;
+}
+
+export async function readWiki(page: string, { section, full, headerOnly }: ReadOptions = {}) {
   const { byKey } = await load();
   const entry = resolve(byKey, page);
   if (!entry) {
@@ -286,26 +301,52 @@ export async function readWiki(page: string, section?: string | number, headerOn
   }
   const text = await readFile(path.join(WIKI_DIR, entry.path), "utf8");
   const sections = sectionsOf(text);
-  const outline = sections.map((s) => `${s.index}: ${"  ".repeat(s.level - 2)}${s.heading}`);
+  // Each heading with the size of what reading it returns, subsections included.
+  const outline = sections.slice(1).map((s) => `${s.index}: ${"  ".repeat(s.level - 2)}${s.heading} (${size(s.end - s.start)})`);
   const redirectedFrom = key(page) === key(entry.title) || key(page) === key(entry.path) ? undefined : page;
+  const { title, url } = entry;
+  const header = headerOf(text);
 
-  if (headerOnly) {
-    return { found: true as const, ...brief(entry), redirectedFrom, header: headerOf(text), sections: outline, length: text.length };
+  if (headerOnly) return { found: true as const, title, url, redirectedFrom, header, sections: outline, length: text.length };
+
+  const wanted = (Array.isArray(section) ? section : [section]).filter((s) => s !== undefined && s !== "");
+  if (wanted.length) {
+    const parts: { section: string; content: string }[] = [];
+    const missing: string[] = [];
+    for (const want of wanted) {
+      const w = String(want).toLowerCase().trim();
+      const s = sections.find((x) => String(x.index) === w) ?? sections.find((x) => x.heading.toLowerCase() === w)
+        ?? sections.find((x) => x.heading.toLowerCase().includes(w)) ?? sections.find((x) => x.path.toLowerCase().includes(w));
+      if (!s) missing.push(String(want));
+      else if (!parts.some((p) => p.section === (s.path || s.heading))) parts.push({ section: s.path || s.heading, content: text.slice(s.start, s.end).trim() });
+    }
+    if (!parts.length) return { found: true as const, title, url, error: `No section ${missing.map((m) => `"${m}"`).join(", ")}.`, sections: outline };
+    // Share the limit between the sections asked for.
+    const each = Math.floor(MAX_READ_CHARS / parts.length);
+    const truncated = parts.some((p) => p.content.length > each);
+    return {
+      found: true as const, title, url, redirectedFrom,
+      ...(missing.length ? { notFound: missing } : {}),
+      truncated,
+      parts: parts.map((p) => ({ section: p.section, content: p.content.slice(0, each) })),
+    };
   }
-  if (section !== undefined && section !== "") {
-    const want = String(section).toLowerCase();
-    const s = sections.find((x) => String(x.index) === want) ?? sections.find((x) => x.heading.toLowerCase() === want)
-      ?? sections.find((x) => x.heading.toLowerCase().includes(want));
-    if (!s) return { found: true as const, ...brief(entry), error: `No section "${section}".`, sections: outline };
-    const body = text.slice(s.start, s.end);
-    return { found: true as const, ...brief(entry), section: s.heading, truncated: body.length > MAX_READ_CHARS, content: body.slice(0, MAX_READ_CHARS) };
+
+  // Short pages come whole; there's nothing to save by reading them a section at a time.
+  if (full || text.length <= SHORT_PAGE_CHARS) {
+    return {
+      found: true as const, title, url, redirectedFrom,
+      ...(text.length > SHORT_PAGE_CHARS ? { sections: outline } : {}),
+      truncated: text.length > MAX_READ_CHARS,
+      content: text.slice(0, MAX_READ_CHARS),
+    };
   }
+  const intro = text.slice(sections[0].start, sections[0].end).trim();
   return {
-    found: true as const,
-    ...brief(entry),
-    redirectedFrom,
+    found: true as const, title, url, redirectedFrom, header,
+    intro: intro.length > INTRO_CHARS ? `${intro.slice(0, INTRO_CHARS)}…` : intro,
     sections: outline,
-    truncated: text.length > MAX_READ_CHARS,
-    content: text.slice(0, MAX_READ_CHARS),
+    length: text.length,
+    note: "This is the page's introduction and outline. Read the sections you need with section (a number, heading, or list of them), or the whole page with full: true.",
   };
 }
