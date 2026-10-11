@@ -71,7 +71,11 @@ async function writePage(dir: string, page: ApiPage, taken: Set<string>): Promis
   ].join("\n");
   await mkdir(path.join(dir, folder), { recursive: true });
   await writeFile(path.join(dir, file), `${header}\n\n# ${page.title}\n\n${converted.markdown}\n`);
-  return { title: page.title, path: file, folder, url, summary: converted.summary, aliases: (page.redirects ?? []).map((r) => r.title), revid: rev.revid };
+  return {
+    title: page.title, path: file, folder, url, summary: converted.summary,
+    aliases: (page.redirects ?? []).map((r) => r.title), revid: rev.revid,
+    categories: [...categories], infobox: converted.infoboxType,
+  };
 }
 
 async function saveIndex(dir: string, entries: Map<string, IndexEntry>, syncedAt: string): Promise<void> {
