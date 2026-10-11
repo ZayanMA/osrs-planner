@@ -16,7 +16,7 @@ export const DB_FILE = "wiki.db";
 export const dbPath = (dir = WIKI_DIR) => path.join(dir, DB_FILE);
 
 /** Bump when SCHEMA or what's extracted changes, so the next sync rebuilds the database from scratch. */
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 /** Whether the mirror has a database an incremental sync can update. */
 export function dbIsCurrent(dir = WIKI_DIR): boolean {
@@ -36,7 +36,7 @@ CREATE TABLE pages (title TEXT COLLATE NOCASE, folder TEXT, url TEXT, summary TE
 CREATE TABLE aliases (alias TEXT COLLATE NOCASE, title TEXT COLLATE NOCASE);
 CREATE TABLE fields (title TEXT COLLATE NOCASE, field TEXT COLLATE NOCASE, version TEXT, value TEXT, num REAL);
 CREATE TABLE categories (title TEXT COLLATE NOCASE, category TEXT COLLATE NOCASE);
-CREATE TABLE links (source TEXT COLLATE NOCASE, target TEXT COLLATE NOCASE, kind TEXT);
+CREATE TABLE links (source TEXT COLLATE NOCASE, target TEXT COLLATE NOCASE, kind TEXT, depth INTEGER);
 CREATE TABLE drops (monster TEXT COLLATE NOCASE, version TEXT, item TEXT COLLATE NOCASE, quantity TEXT, rarity TEXT, rate REAL);
 CREATE TABLE requirements (title TEXT COLLATE NOCASE, type TEXT, name TEXT COLLATE NOCASE, level INTEGER, boostable INTEGER);
 CREATE TABLE sections (id INTEGER PRIMARY KEY, title TEXT COLLATE NOCASE, idx INTEGER, heading TEXT, path TEXT, level INTEGER, chars INTEGER, text TEXT);
@@ -175,8 +175,8 @@ export class WikiDbWriter {
     }
     const category = this.db.prepare("INSERT INTO categories VALUES (?, ?)");
     for (const c of entry.categories ?? []) category.run(t, c);
-    const link = this.db.prepare("INSERT INTO links VALUES (?, ?, ?)");
-    for (const l of facts.links) link.run(t, l.target, l.kind);
+    const link = this.db.prepare("INSERT INTO links VALUES (?, ?, ?, ?)");
+    for (const l of facts.links) link.run(t, l.target, l.kind, l.depth ?? null);
     const drop = this.db.prepare("INSERT INTO drops VALUES (?, ?, ?, ?, ?, ?)");
     for (const d of facts.drops) drop.run(t, d.version ?? null, d.item, d.quantity ?? null, d.rarity ?? null, d.rate ?? null);
     const req = this.db.prepare("INSERT INTO requirements VALUES (?, ?, ?, ?, ?)");

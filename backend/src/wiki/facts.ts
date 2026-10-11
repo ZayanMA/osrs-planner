@@ -6,10 +6,11 @@ import { rawTemplateParams } from "./wikitext.js";
  * which pages it links to and why, what it drops, and what it requires.
  */
 
-export type LinkKind = "requires" | "required_for" | "location" | "mentions";
+export type LinkKind = "requires" | "required_for" | "alternative" | "location" | "mentions";
 
 export interface PageFacts {
-  links: { target: string; kind: LinkKind }[];
+  /** depth: for links from a quest's requirements, 1 for its own and 2 or more for inherited ones. */
+  links: { target: string; kind: LinkKind; depth?: number }[];
   drops: { version?: string; item: string; quantity?: string; rarity?: string; rate?: number }[];
   requirements: { type: "skill" | "quest_points" | "combat"; name: string; level: number; boostable?: boolean }[];
   /** Fields that aren't in the infobox, e.g. a quest's quest point reward, difficulty and length. */
@@ -39,11 +40,12 @@ export function extractFacts(wikitext: string): PageFacts {
   const text = wikitext.replace(/<!--[\s\S]*?-->/g, "");
   const links: PageFacts["links"] = [];
   const typed = new Set<string>();
-  const add = (targets: string[], kind: LinkKind) => {
-    for (const target of targets) {
+  const add = (targets: (string | { target: string; depth?: number })[], kind: LinkKind) => {
+    for (const t of targets) {
+      const { target, depth } = typeof t === "string" ? { target: t, depth: undefined } : t;
       if (typed.has(target)) continue;
       typed.add(target);
-      links.push({ target, kind });
+      links.push({ target, kind, ...(depth !== undefined ? { depth } : {}) });
     }
   };
 
@@ -53,6 +55,7 @@ export function extractFacts(wikitext: string): PageFacts {
   if (quest) {
     add(quest.requires, "requires");
     add(quest.requiredFor, "required_for");
+    add(quest.alternatives, "alternative");
     for (const s of quest.skills) requirements.push({ type: "skill", name: s.skill, level: s.level, ...(s.boostable !== undefined ? { boostable: s.boostable } : {}) });
     if (quest.questPoints) requirements.push({ type: "quest_points", name: "Quest points", level: quest.questPoints });
     if (quest.combat) requirements.push({ type: "combat", name: "Combat", level: quest.combat });
