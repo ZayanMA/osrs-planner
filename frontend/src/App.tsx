@@ -5,7 +5,7 @@ import { api, type ChatSummary, type Message, type Player, type ProviderId, type
 import PlayerPanel from "./PlayerPanel";
 import SettingsDialog from "./SettingsDialog";
 import Sidebar from "./Sidebar";
-import { describeOutOfDate, useWikiStatus, wikiNeedsSync } from "./WikiSync";
+import { describeOutOfDate, SyncIndicator, useWikiStatus, wikiNeedsSync } from "./WikiSync";
 
 const STORAGE_KEY = "osrs-planner:prefs";
 
@@ -124,6 +124,7 @@ export default function App() {
   const wiki = useWikiStatus();
   // The sync a dismissed out-of-date notice was about; a later sync brings it back when needed.
   const [wikiDismissed, setWikiDismissed] = useState<string | null>(null);
+  const wikiSyncKey = wiki.status?.partial?.startedAt ?? wiki.status?.syncedAt ?? null;
   const endRef = useRef<HTMLDivElement>(null);
   const busy = pendingId !== null;
 
@@ -277,6 +278,7 @@ export default function App() {
         <header className="topbar">
           <button className="menu" aria-label="Show chats" onClick={() => setSidebarOpen(true)}>☰</button>
           <h1>OSRS Planner</h1>
+          <SyncIndicator status={wiki.status} onOpen={() => setSettingsOpen(true)} />
           <label className="provider">
             <span>AI</span>
             <select
@@ -299,11 +301,11 @@ export default function App() {
           </button>
         </header>
         {active && !active.ready && <p className="notice">{active.detail}</p>}
-        {wikiNeedsSync(wiki.status) && wikiDismissed !== wiki.status!.syncedAt && (
+        {wikiNeedsSync(wiki.status) && wikiDismissed !== wikiSyncKey && (
           <p className="notice wiki-notice">
             <span>{describeOutOfDate(wiki.status!)}</span>
-            <button onClick={() => wiki.sync()}>Sync now</button>
-            <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => setWikiDismissed(wiki.status!.syncedAt!)}>✕</button>
+            <button onClick={() => wiki.sync()}>{wiki.status!.partial ? "Resume" : "Sync now"}</button>
+            <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => setWikiDismissed(wikiSyncKey)}>✕</button>
           </p>
         )}
 

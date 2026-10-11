@@ -32,6 +32,8 @@ export interface ApiPage {
   title: string;
   missing?: boolean;
   redirect?: boolean;
+  /** With prop=info. */
+  lastrevid?: number;
   revisions?: { revid: number; slots: { main: { content: string } } }[];
   categories?: { title: string }[];
   /** Titles that redirect to this page. */
@@ -39,11 +41,12 @@ export interface ApiPage {
 }
 
 /**
- * Runs a query and all its continuations, yielding each complete batch of pages.
+ * Runs a query and all its continuations, yielding each complete batch of pages along with
+ * the continuation that picks up after it (null after the last), so a long run can resume.
  * A batch can span several responses when one page's categories spill over.
  */
-export async function* queryPages(params: Params): AsyncGenerator<ApiPage[]> {
-  let cont: Params = {};
+export async function* queryPages(params: Params, from: Params = {}): AsyncGenerator<{ pages: ApiPage[]; next: Params | null }> {
+  let cont: Params = from;
   let batch = new Map<number | string, ApiPage>();
   for (;;) {
     const res = await api<{ query?: { pages?: ApiPage[] }; continue?: Params; batchcomplete?: boolean }>({ ...params, ...cont });
@@ -58,12 +61,28 @@ export async function* queryPages(params: Params): AsyncGenerator<ApiPage[]> {
       }
     }
     if (res.batchcomplete) {
-      yield [...batch.values()];
+      yield { pages: [...batch.values()], next: res.continue ?? null };
       batch = new Map();
     }
     if (!res.continue) break;
     cont = res.continue;
     await sleep(150);
   }
-  if (batch.size) yield [...batch.values()];
+  if (batch.size) yield { pages: [...batch.values()], next: null };
+}
+
+/** The newest revision id on the whole wiki. Revision ids only go up, so pages edited later have higher ones. */
+export async function latestRevid(): Promise<number> {
+  const res = await api<{ query: { recentchanges: { revid: number }[] } }>({ list: "recentchanges", rctype: "edit|new", rclimit: "1", rcprop: "ids" });
+  return res.query.recentchanges[0]?.revid ?? 0;
+}
+
+/** Roughly how many content pages the wiki has, for estimating a full download's progress. */
+export async function articleCount(): Promise<number | undefined> {
+  try {
+    const res = await api<{ query: { statistics: { articles: number } } }>({ meta: "siteinfo", siprop: "statistics" });
+    return res.query.statistics.articles;
+  } catch {
+    return undefined;
+  }
 }

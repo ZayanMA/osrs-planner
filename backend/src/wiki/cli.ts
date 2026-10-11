@@ -1,8 +1,9 @@
 /**
  * Syncs the local wiki mirror from the command line:
  *
- *   npm run wiki:sync            first run downloads everything; later runs fetch only what changed
- *   npm run wiki:sync -- --full  re-download everything
+ *   npm run wiki:sync            fetches only what the copy is missing (the first run, or the rest
+ *                                of an interrupted one, downloads everything)
+ *   npm run wiki:sync -- --full  throw the copy away and re-download everything
  */
 import { folderCounts, FOLDERS, PARENT_FOLDERS, readIndex, WIKI_DIR } from "./mirror.js";
 import { syncWiki } from "./sync.js";
@@ -11,17 +12,18 @@ async function main() {
   let lastPhase = "";
   const result = await syncWiki({
     full: process.argv.includes("--full"),
-    onProgress: ({ phase, done, total }) => {
-      const base = phase.replace(/ \(.*\)$/, "");
-      if (lastPhase && base !== lastPhase) console.log();
-      lastPhase = base;
-      process.stdout.write(`\r${phase}: ${done}${total !== undefined ? `/${total}` : ""}…`);
+    onProgress: ({ phase, done, total, estimated, kept }) => {
+      if (lastPhase && phase !== lastPhase) console.log();
+      lastPhase = phase;
+      const of = total !== undefined ? `/${estimated ? "~" : ""}${total}` : "";
+      process.stdout.write(`\r${phase}: ${done}${of}${kept !== undefined ? ` (kept ${kept})` : ""}…`);
     },
   });
   console.log();
 
   if (result.mode === "incremental") {
-    console.log(`Updated ${result.fetched} changed page${result.fetched === 1 ? "" : "s"}. Mirror now has ${result.pages} pages.`);
+    const how = result.compared ? " (compared every page: the copy was too old for recent changes)" : "";
+    console.log(`Updated ${result.fetched} changed page${result.fetched === 1 ? "" : "s"}${how}. Mirror now has ${result.pages} pages.`);
     return;
   }
   console.log(`Mirrored ${result.pages} pages into ${WIKI_DIR}:`);

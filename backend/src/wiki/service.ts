@@ -1,11 +1,11 @@
-import { changesSince, needsFullSync, summarise } from "./changes.js";
+import { changesSince, summarise, tooOldForChanges } from "./changes.js";
 import { dbIsCurrent } from "./db.js";
 import { mirrorIndex } from "./local.js";
-import { syncWiki, type SyncProgress } from "./sync.js";
+import { readCheckpoint, syncWiki, type SyncProgress } from "./sync.js";
 
 /** Runs wiki syncs in the background for the app, and reports how up to date the mirror is. */
 
-let running: (SyncProgress & { startedAt: string }) | null = null;
+let running: (SyncProgress & { startedAt: string; full: boolean }) | null = null;
 interface LastSync { ok: boolean; message: string; finishedAt: string }
 let last: LastSync | null = null;
 
@@ -13,8 +13,12 @@ export interface WikiStatus {
   available: boolean;
   syncedAt?: string;
   pages?: number;
-  /** Too old for an incremental sync (or missing): the next sync downloads everything. */
-  needsFull: boolean;
+  /** Too old for the wiki's recent changes to say what changed: a sync compares every page's revision instead. */
+  stale: boolean;
+  /** The copy has no database, or one from an older version of the app: the next sync downloads everything to build it. */
+  needsDatabase: boolean;
+  /** An interrupted download that the next sync carries on from. */
+  partial?: { startedAt: string; seen: number; kept: number };
   /** Mirrored pages edited, moved or deleted on the wiki since the last sync. */
   outdated: number;
   /** New pages on the wiki since the last sync, which may belong in the mirror. */
@@ -22,17 +26,19 @@ export interface WikiStatus {
   /** When the wiki was last asked what changed. */
   checkedAt?: string;
   checkError?: string;
-  running: (SyncProgress & { startedAt: string }) | null;
+  /** full: a full resync was asked for, rather than an update or a resumed download. */
+  running: (SyncProgress & { startedAt: string; full: boolean }) | null;
   last: LastSync | null;
 }
 
 export async function wikiStatus(): Promise<WikiStatus> {
-  const index = await mirrorIndex();
-  const base = { running, last, outdated: 0, created: 0 };
-  if (!index) return { ...base, available: false, needsFull: true };
-  const status: WikiStatus = { ...base, available: true, syncedAt: index.syncedAt, pages: index.pages.length, needsFull: needsFullSync(index) || !dbIsCurrent() };
-  // While syncing, or when a full sync is due anyway, there's nothing worth asking the wiki.
-  if (running || status.needsFull) return status;
+  const [index, checkpoint] = await Promise.all([mirrorIndex(), readCheckpoint()]);
+  const partial = checkpoint ? { startedAt: checkpoint.startedAt, seen: checkpoint.seen, kept: checkpoint.kept } : undefined;
+  const base = { running, last, partial, outdated: 0, created: 0 };
+  if (!index) return { ...base, available: false, stale: false, needsDatabase: false };
+  const status: WikiStatus = { ...base, available: true, syncedAt: index.syncedAt, pages: index.pages.length, stale: tooOldForChanges(index), needsDatabase: !running && !dbIsCurrent() };
+  // While syncing, or when a sync is due whatever changed, there's nothing worth asking the wiki.
+  if (running || status.stale || status.needsDatabase) return status;
   try {
     const { changes, checkedAt } = await changesSince(index);
     Object.assign(status, summarise(index, changes), { checkedAt: new Date(checkedAt).toISOString() });
@@ -42,14 +48,21 @@ export async function wikiStatus(): Promise<WikiStatus> {
   return status;
 }
 
+const count = (n: number, what: string) => `${n.toLocaleString("en-US")} ${what}${n === 1 ? "" : "s"}`;
+
 /** Starts a sync in the background; false if one is already running here. */
 export function startSync(full: boolean): boolean {
   if (running) return false;
   const startedAt = new Date().toISOString();
-  running = { mode: full ? "full" : "incremental", phase: "Starting", done: 0, startedAt };
-  syncWiki({ full, onProgress: (p) => (running = { ...p, startedAt }) })
+  running = { mode: full ? "full" : "incremental", phase: "Starting", done: 0, startedAt, full };
+  syncWiki({ full, onProgress: (p) => (running = { ...p, startedAt, full }) })
     .then((r) => {
-      const message = r.mode === "full" ? `Downloaded ${r.pages.toLocaleString("en-US")} pages.` : `Updated ${r.fetched} changed page${r.fetched === 1 ? "" : "s"}; ${r.pages.toLocaleString("en-US")} pages in the copy.`;
+      const message =
+        r.mode === "full"
+          ? `${r.resumed ? "Finished the download" : "Downloaded the wiki"}: ${count(r.pages, "page")}.`
+          : r.fetched
+            ? `Updated ${count(r.fetched!, "changed page")}${r.compared ? " after comparing every page" : ""}; ${count(r.pages, "page")} in the copy.`
+            : `Already up to date; ${count(r.pages, "page")} in the copy.`;
       last = { ok: true, message, finishedAt: new Date().toISOString() };
     })
     .catch((err) => {
@@ -59,4 +72,3 @@ export function startSync(full: boolean): boolean {
     .finally(() => (running = null));
   return true;
 }
-

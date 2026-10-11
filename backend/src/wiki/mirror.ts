@@ -6,10 +6,10 @@ import { config } from "../config.js";
 export const WIKI_DIR = path.join(config.dataDir, "wiki");
 export const INDEX_FILE = "index.json";
 
-/** The mirror's index straight from disk, or null if there's no mirror yet. */
-export async function readIndex(): Promise<WikiIndex | null> {
+/** The mirror's index straight from disk (or a half-built one's, given its folder), or null if there's none. */
+export async function readIndex(dir = WIKI_DIR): Promise<WikiIndex | null> {
   try {
-    return JSON.parse(await readFile(path.join(WIKI_DIR, INDEX_FILE), "utf8")) as WikiIndex;
+    return JSON.parse(await readFile(path.join(dir, INDEX_FILE), "utf8")) as WikiIndex;
   } catch {
     return null;
   }
@@ -32,6 +32,8 @@ export interface IndexEntry {
 
 export interface WikiIndex {
   syncedAt: string;
+  /** The newest revision on the wiki when the sync started; pages edited since have higher ones. */
+  latestRevid?: number;
   pages: IndexEntry[];
 }
 

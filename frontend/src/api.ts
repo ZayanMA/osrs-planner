@@ -35,13 +35,32 @@ export interface WikiStatus {
   available: boolean;
   syncedAt?: string;
   pages?: number;
-  needsFull: boolean;
+  /** Too old for the wiki's recent changes: a sync compares every page's revision instead. */
+  stale: boolean;
+  /** No database, or one from an older app version: the next sync downloads everything. */
+  needsDatabase: boolean;
+  /** An interrupted download that the next sync carries on from. */
+  partial?: { startedAt: string; seen: number; kept: number };
   outdated: number;
   created: number;
   checkedAt?: string;
   checkError?: string;
-  running: { mode: "full" | "incremental"; phase: string; done: number; total?: number; startedAt: string } | null;
+  running: WikiSyncRun | null;
   last: { ok: boolean; message: string; finishedAt: string } | null;
+}
+
+export interface WikiSyncRun {
+  mode: "full" | "incremental";
+  phase: string;
+  done: number;
+  total?: number;
+  /** The total is the wiki's rough page count. */
+  estimated?: boolean;
+  resumedFrom?: number;
+  kept?: number;
+  startedAt: string;
+  /** A full resync was asked for. */
+  full: boolean;
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {

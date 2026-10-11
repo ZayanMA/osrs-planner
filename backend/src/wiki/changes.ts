@@ -7,7 +7,7 @@ import type { IndexEntry, WikiIndex } from "./mirror.js";
  * so keeping up costs about one request no matter how old the mirror is.
  */
 
-/** Recent changes only go back so far; older mirrors need a full re-download. */
+/** Recent changes only go back so far; older mirrors are compared with the wiki page by page instead. */
 export const INCREMENTAL_MAX_AGE_DAYS = 25;
 /** Checks within this long of the last one reuse its answer. */
 const CHECK_TTL_MS = 10 * 60_000;
@@ -50,8 +50,9 @@ export function mirrorAgeDays(index: WikiIndex): number {
   return (Date.now() - Date.parse(index.syncedAt)) / 86_400_000;
 }
 
-export function needsFullSync(index: WikiIndex | null): boolean {
-  return !index || mirrorAgeDays(index) >= INCREMENTAL_MAX_AGE_DAYS;
+/** Too old for the recent changes feed to say everything that changed since. */
+export function tooOldForChanges(index: WikiIndex): boolean {
+  return mirrorAgeDays(index) >= INCREMENTAL_MAX_AGE_DAYS;
 }
 
 function note(changes: Map<string, Change>, title: string, rc: RecentChange, viaLog: boolean) {

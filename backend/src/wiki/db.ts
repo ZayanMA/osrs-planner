@@ -20,7 +20,8 @@ const SCHEMA_VERSION = 2;
 /** Whether the mirror has a database an incremental sync can update. */
 export function dbIsCurrent(dir = WIKI_DIR): boolean {
   if (!existsSync(dbPath(dir))) return false;
-  const db = new DatabaseSync(dbPath(dir), { readOnly: true });
+  // Not read-only: if a sync was killed mid-write, opening it has to roll back the unfinished transaction.
+  const db = new DatabaseSync(dbPath(dir));
   try {
     return (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version === SCHEMA_VERSION;
   } finally {
@@ -130,6 +131,12 @@ export class WikiDbWriter {
     for (const d of facts.drops) drop.run(t, d.version ?? null, d.item, d.quantity ?? null, d.rarity ?? null, d.rate ?? null);
     const req = this.db.prepare("INSERT INTO requirements VALUES (?, ?, ?, ?, ?)");
     for (const r of facts.requirements) req.run(t, r.type, r.name, r.level, r.boostable === undefined ? null : Number(r.boostable));
+  }
+
+  /** Saves what's been written so far, so an interrupted sync can carry on from here. */
+  commit() {
+    this.db.exec("COMMIT");
+    this.db.exec("BEGIN");
   }
 
   /** Points links and drops written as redirects (e.g. "DS2") at the page they redirect to, then saves. */
