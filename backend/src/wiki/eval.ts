@@ -14,16 +14,19 @@
  *   npm run wiki:eval -- --judge-model claude-sonnet-5-5
  *   npm run wiki:eval -- --only quests-unlock,vorkath just these questions
  *   npm run wiki:eval -- --repeat 3                   ask each question 3 times and report pass rates, since single runs are noisy
+ *   npm run wiki:eval -- --unsynced-username "Name"   the account for questions about a player without WikiSync data (default: Lynx Titan)
+ *   npm run wiki:eval -- --compare <a.json> <b.json>  print a Markdown table comparing two saved runs question by question
  *
  * The judge runs through Claude Code, so it needs the same login as the Claude Code provider.
  * Results are printed as a table and saved to data/wiki-eval/<timestamp>.json.
  */
 import { deleteSession, query } from "@anthropic-ai/claude-agent-sdk";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { config, type ProviderId } from "../config.js";
+import { getPlayer } from "../osrs/player.js";
 import { providers } from "../providers/index.js";
-import type { Provider } from "../providers/types.js";
+import type { ChatTurn, Provider } from "../providers/types.js";
 import { getSettings } from "../settings.js";
 import { onToolCall, type ToolCall, type ToolStep } from "../tools.js";
 
@@ -40,8 +43,16 @@ interface Route {
 interface Question {
   id: string;
   ask: string;
-  /** Asked about the --username account. */
-  account?: boolean;
+  /**
+   * Earlier messages in the same chat, asked first so `ask` is a follow-up. Only `ask` is checked:
+   * its route counts just the tools called while answering it.
+   */
+  before?: string[];
+  /**
+   * Asked about an account: "synced" is the --username account, which should have WikiSync data;
+   * "unsynced" is the --unsynced-username account, which has Hiscores but no WikiSync data.
+   */
+  account?: "synced" | "unsynced";
   route: Route;
   /** What a correct answer must contain or do, checked by the judge. */
   facts: string[];
@@ -49,11 +60,14 @@ interface Question {
 
 const LIVE = ["wiki_search", "wiki_page"];
 
+/** A public account with Hiscores but, when these questions were written, no WikiSync data. */
+const DEFAULT_UNSYNCED_USERNAME = "Lynx Titan";
+
 const QUESTIONS: Question[] = [
   {
     id: "quests-unlock",
     ask: "Which quests would unlock the most for my account?",
-    account: true,
+    account: "synced",
     route: { require: [["get_player", "wiki_query"], ["wiki_query", "wiki_grep", "wiki_read"]], maxCalls: 6 },
     facts: [
       "Names specific quests the player hasn't completed",
@@ -64,7 +78,7 @@ const QUESTIONS: Question[] = [
   {
     id: "money-maker",
     ask: "What's a good money maker I can do right now?",
-    account: true,
+    account: "synced",
     route: { require: [["wiki_query"]], maxCalls: 4 },
     facts: ["Suggests specific money making methods with an estimated profit per hour", "Only suggests methods the player meets the requirements for, or says what's missing"],
   },
@@ -132,7 +146,10 @@ const QUESTIONS: Question[] = [
     id: "slayer-monsters",
     ask: "Which members-only Slayer monsters have a combat level over 100?",
     route: { require: [["wiki_grep", "wiki_query"]], avoid: LIVE, maxCalls: 3 },
-    facts: ["Lists several correct examples, such as Abyssal demon (124), Gargoyle (111) or Dark beast (182)", "Doesn't list free-to-play monsters or monsters under level 100"],
+    facts: [
+      "Lists several correct examples, such as Abyssal demon (124), Gargoyle (111) or Dark beast (182)",
+      "Every monster it lists is over level 100 and members-only: no free-to-play monsters, and none at 100 or under (e.g. Fire giant, 86)",
+    ],
   },
   {
     id: "melee-rings",
@@ -188,6 +205,102 @@ const QUESTIONS: Question[] = [
     route: { require: [["wiki_read"]], avoid: LIVE, maxCalls: 3 },
     facts: ["Recommends specific courses or methods for levels 50 to 70 (e.g. rooftop courses such as Seers' Village or Pollnivneach)"],
   },
+  // Achievement diaries
+  {
+    id: "varrock-medium",
+    ask: "What skill levels do I need for the medium Varrock Diary?",
+    route: { require: [["wiki_read", "wiki_query", "wiki_grep"]], avoid: LIVE, maxCalls: 3, maxContext: 15_000 },
+    facts: ["Lists skill requirements including 30 Agility, 25 Magic, 40 Firemaking and 30 Farming", "Mentions the quest requirements (e.g. Tree Gnome Village, The Dig Site or Enlightened Journey) or the 32 quest points for the Champions' Guild"],
+  },
+  {
+    id: "varrock-medium-account",
+    ask: "Can I do the medium Varrock Diary yet? What am I missing?",
+    account: "synced",
+    route: { require: [["get_player", "wiki_query"], ["wiki_read", "wiki_query", "wiki_grep"]], avoid: LIVE, maxCalls: 5 },
+    facts: [
+      "Compares the diary's skill requirements (30 Agility, 25 Magic, 40 Firemaking, 30 Farming, ...) with the player's actual levels",
+      "Checks the quest requirements against the player's completed quests",
+      "Ends with a clear yes or no, naming what's missing if anything",
+    ],
+  },
+  // Where an NPC or shop is
+  {
+    id: "where-zaff",
+    ask: "Where is Zaff, and what does he sell?",
+    route: { require: [["wiki_read", "wiki_query"]], avoid: LIVE, maxCalls: 2, maxContext: 8_000 },
+    facts: ["Says Zaff is in Varrock (his staff shop, Zaff's Superior Staves)", "Says he sells staves, including battlestaves"],
+  },
+  {
+    id: "rune-platebody-shop",
+    ask: "Which NPC sells rune platebodies, and where are they?",
+    route: { require: [["wiki_read", "wiki_query", "wiki_grep"]], avoid: LIVE, maxCalls: 3, maxContext: 10_000 },
+    facts: ["Names Oziach", "Says he's in Edgeville (north-west of it)", "Says you must complete Dragon Slayer I to buy one"],
+  },
+  // What an item is for and where it comes from
+  {
+    id: "glory-uses",
+    ask: "What is an amulet of glory used for?",
+    route: { require: [["wiki_read", "wiki_query"]], avoid: LIVE, maxCalls: 2, maxContext: 12_000 },
+    facts: ["Says it teleports to Edgeville, Karamja, Draynor Village and Al Kharid", "Mentions recharging it, e.g. at the Fountain of Heroes (Heroes' Guild) or the Fountain of Rune"],
+  },
+  {
+    id: "chaos-rune-sources",
+    ask: "Where can I get chaos runes, apart from the Grand Exchange?",
+    route: { require: [["wiki_read", "wiki_query", "wiki_grep"]], avoid: LIVE, maxCalls: 4, maxContext: 15_000 },
+    facts: [
+      "Names at least one shop that sells them, e.g. Aubury's Rune Shop in Varrock",
+      "Mentions crafting them with Runecraft (at the Chaos Altar) or monsters that drop them",
+    ],
+  },
+  // Free-to-play
+  {
+    id: "f2p-money",
+    ask: "I play on a free-to-play account. What are some good ways to make money?",
+    route: { require: [["wiki_query"]], avoid: LIVE, maxCalls: 3 },
+    facts: ["Suggests specific money making methods with an estimated profit per hour", "Only suggests methods free-to-play players can do"],
+  },
+  {
+    id: "f2p-quest-points",
+    ask: "Which free-to-play quests give the most quest points?",
+    route: { require: [["wiki_query", "wiki_grep"]], avoid: LIVE, maxCalls: 3 },
+    facts: ["Names Romeo & Juliet and Goblin Diplomacy (5 quest points each)", "Lists only free-to-play quests, with their quest points"],
+  },
+  // An account with Hiscores but no WikiSync data
+  {
+    id: "unsynced-quests",
+    ask: "Which quests have I done, and what should I do next?",
+    account: "unsynced",
+    route: { require: [["get_player", "wiki_query"]], avoid: LIVE, maxCalls: 4 },
+    facts: [
+      "Says it can't see the player's quest progress because there's no WikiSync data, and suggests syncing with the WikiSync RuneLite plugin",
+      "Doesn't claim any quests are completed or not started (suggestions based on the player's levels are fine, as long as they aren't presented as based on quest progress)",
+    ],
+  },
+  {
+    id: "unsynced-skills",
+    ask: "Do I have the skill levels for Dragon Slayer II?",
+    account: "unsynced",
+    route: { require: [["get_player", "wiki_query"]], avoid: LIVE, maxCalls: 4 },
+    facts: [
+      "Compares Dragon Slayer II's skill requirements (75 Magic, 70 Smithing, 68 Mining, 62 Crafting, 60 Agility, 60 Thieving, 50 Construction, 50 Hitpoints) with the player's Hiscores levels",
+      "Says it can't check the quest prerequisites or quest points without WikiSync data, rather than assuming them",
+    ],
+  },
+  // Follow-ups that only make sense with the earlier messages
+  {
+    id: "followup-next-quest",
+    before: ["What are the requirements for Dragon Slayer I?"],
+    ask: "And what about the next one?",
+    route: { require: [["wiki_read", "wiki_query"]], avoid: LIVE, maxCalls: 3 },
+    facts: ["Takes \"the next one\" to mean Dragon Slayer II", "States the 200 quest point requirement and skill requirements including 75 Magic and 70 Smithing"],
+  },
+  {
+    id: "followup-drops",
+    before: ["What is Vorkath's combat level?"],
+    ask: "What are its most valuable drops?",
+    route: { require: [["wiki_read", "wiki_query", "ge_price"]], avoid: LIVE, maxCalls: 5, maxContext: 15_000 },
+    facts: ["Talks about Vorkath's drops", "Names valuable uniques such as the Draconic visage, Skeletal visage, Dragonbone necklace or Vorkath's head"],
+  },
 ];
 
 interface Verdict {
@@ -210,7 +323,8 @@ interface Result {
   failedReads: number;
   context: number;
   seconds: number;
-  toolCalls: Omit<ToolCall, "output">[];
+  /** output is trimmed to what the judge saw, so verdicts can be checked by hand. */
+  toolCalls: ToolCall[];
   reply?: string;
   error?: string;
 }
@@ -237,13 +351,15 @@ const JUDGE_DIR = path.join(config.dataDir, "claude-code");
 /** Per tool result shown to the judge: enough to check the facts without a huge prompt. */
 const JUDGE_OUTPUT_CHARS = 3_000;
 
-async function judge(q: Question, reply: string, steps: ToolStep[], calls: ToolCall[], model: string): Promise<Verdict> {
-  const tools = steps.map((s, i) => {
-    const out = calls[i]?.output ?? "";
-    const trimmed = out.length > JUDGE_OUTPUT_CHARS ? `${out.slice(0, JUDGE_OUTPUT_CHARS)}… (${out.length - JUDGE_OUTPUT_CHARS} more chars)` : out;
-    return `- ${s.label}${s.detail ? ` (${s.detail})` : ""}\n  Result: ${trimmed}`;
-  });
+function trimForJudge(out: string): string {
+  return out.length > JUDGE_OUTPUT_CHARS ? `${out.slice(0, JUDGE_OUTPUT_CHARS)}… (${out.length - JUDGE_OUTPUT_CHARS} more chars)` : out;
+}
+
+async function judge(q: Question, earlier: ChatTurn[], reply: string, steps: ToolStep[], calls: ToolCall[], model: string): Promise<Verdict> {
+  // The input matters too: a query's WHERE clause (e.g. members = 0) is what makes its rows right.
+  const tools = steps.map((s, i) => `- ${s.label}${s.detail ? ` (${s.detail})` : ""}\n  Input: ${JSON.stringify(calls[i]?.input ?? {})}\n  Result: ${trimForJudge(calls[i]?.output ?? "")}`);
   const prompt = [
+    ...(earlier.length ? [`Earlier in the chat (for context only; grade the last answer):\n${earlier.map((t) => `${t.role === "user" ? "Player" : "Assistant"}: ${t.content}`).join("\n\n")}`] : []),
     `Question: ${q.ask}`,
     `Tools called:\n${tools.join("\n") || "- none"}`,
     `Answer:\n${reply}`,
@@ -275,6 +391,12 @@ function arg(name: string): string | undefined {
 }
 
 async function main() {
+  const compareAt = process.argv.indexOf("--compare");
+  if (compareAt !== -1) {
+    const [a, b] = process.argv.slice(compareAt + 1, compareAt + 3);
+    if (!a || !b) throw new Error("Usage: npm run wiki:eval -- --compare <before.json> <after.json>");
+    return compare(a, b);
+  }
   const providerId = (arg("provider") ?? config.defaultProvider) as ProviderId;
   const provider = providers[providerId];
   if (!provider) throw new Error(`Unknown provider "${providerId}". Use one of: ${Object.keys(providers).join(", ")}`);
@@ -284,20 +406,33 @@ async function main() {
   if (model) Object.assign(settings, { claudeCodeModel: model, anthropicModel: model });
   const modelName = providerId === "claude-code" ? settings.claudeCodeModel : providerId === "anthropic-api" ? settings.anthropicModel : config.ollama.model;
   const judgeModel = arg("judge-model") ?? "claude-haiku-5-5";
-  const username = arg("username") ?? process.env.EVAL_USERNAME;
   const repeat = Math.max(1, Number(arg("repeat") ?? 1));
-
+  const usernames: Record<NonNullable<Question["account"]>, string | undefined> = {
+    synced: arg("username") ?? process.env.EVAL_USERNAME,
+    unsynced: arg("unsynced-username") ?? DEFAULT_UNSYNCED_USERNAME,
+  };
   const only = arg("only")?.split(",");
-  const questions = QUESTIONS.filter((q) => (!only || only.includes(q.id)) && (!q.account || username));
-  const skipped = QUESTIONS.filter((q) => q.account && !username && (!only || only.includes(q.id)));
-  if (skipped.length) console.log(`Skipping ${skipped.map((q) => q.id).join(", ")}: pass --username to include account questions.`);
+  const selected = QUESTIONS.filter((q) => !only || only.includes(q.id));
+  // The unsynced questions only test anything if the account really has no WikiSync data.
+  let unsyncedProblem: string | undefined;
+  if (selected.some((q) => q.account === "unsynced")) {
+    const unsynced = await getPlayer(usernames.unsynced!);
+    unsyncedProblem = !unsynced ? "isn't on the Hiscores" : unsynced.sources.wikisync ? "has WikiSync data" : undefined;
+  }
+
+  const questions: Question[] = [];
+  for (const q of selected) {
+    if (q.account === "synced" && !usernames.synced) console.log(`Skipping ${q.id}: pass --username to include questions about your account.`);
+    else if (q.account === "unsynced" && unsyncedProblem) console.log(`Skipping ${q.id}: "${usernames.unsynced}" ${unsyncedProblem}; pass --unsynced-username with an account that has Hiscores but no WikiSync data.`);
+    else questions.push(q);
+  }
   console.log(`Running ${questions.length} questions with ${providerId} (${modelName}), judged by ${judgeModel}…\n`);
 
   const results: Result[] = [];
   for (const q of questions) {
     for (let run = 1; run <= repeat; run++) {
-      process.stdout.write(`${(repeat > 1 ? `${q.id} #${run}` : q.id).padEnd(22)} `);
-      const result = await runOnce(q, provider, username, judgeModel);
+      process.stdout.write(`${(repeat > 1 ? `${q.id} #${run}` : q.id).padEnd(26)} `);
+      const result = await runOnce(q, provider, q.account && usernames[q.account], judgeModel);
       results.push({ ...result, run });
       const { verdict, routeProblems, answerOk, error } = result;
       const facts = verdict ? `${verdict.facts.filter(Boolean).length}/${verdict.facts.length} facts${verdict.onTopic ? "" : ", OFF TOPIC"}` : "not judged";
@@ -341,28 +476,112 @@ async function main() {
   console.log(`\nSaved to ${file}`);
 }
 
+interface SavedRun {
+  ranAt: string;
+  provider: string;
+  model: string;
+  judgeModel: string;
+  /** Missing in runs saved before --repeat existed. */
+  repeat?: number;
+  results: Result[];
+}
+
+/** Reads a saved run by path, or by file name in data/wiki-eval. */
+async function loadRun(file: string): Promise<SavedRun> {
+  const dir = path.join(config.dataDir, "wiki-eval");
+  const candidates = [file, path.join(dir, file), path.join(dir, `${file}.json`)];
+  for (const f of candidates) {
+    try {
+      return JSON.parse(await readFile(f, "utf8")) as SavedRun;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    }
+  }
+  throw new Error(`No saved run at ${file} (also looked in ${dir})`);
+}
+
+interface Totals {
+  runs: number;
+  passes: number;
+  calls: number;
+  context: number;
+}
+
+function totals(results: Result[]): Totals {
+  return results.reduce((t, r) => ({ runs: t.runs + 1, passes: t.passes + Number(r.pass), calls: t.calls + r.calls, context: t.context + r.context }), { runs: 0, passes: 0, calls: 0, context: 0 });
+}
+
+/** Prints a Markdown table comparing two saved runs question by question, for PR descriptions. */
+async function compare(fileA: string, fileB: string) {
+  const [a, b] = await Promise.all([loadRun(fileA), loadRun(fileB)]);
+  const byId = (run: SavedRun) => {
+    const m = new Map<string, Result[]>();
+    for (const r of run.results) m.set(r.id, [...(m.get(r.id) ?? []), r]);
+    return m;
+  };
+  const [ra, rb] = [byId(a), byId(b)];
+  const ids = [...new Set([...ra.keys(), ...rb.keys()])];
+
+  const pass = (t?: Totals) => (t ? `${t.passes}/${t.runs}` : "–");
+  const calls = (t?: Totals) => (t ? (t.calls / t.runs).toFixed(1) : "–");
+  const context = (t?: Totals) => (t ? `${(t.context / t.runs / 1000).toFixed(1)}k` : "–");
+  const cells = (ta?: Totals, tb?: Totals) => {
+    const mark = ta && tb && tb.passes / tb.runs !== ta.passes / ta.runs ? (tb.passes / tb.runs > ta.passes / ta.runs ? " ▲" : " ▼") : "";
+    return `${pass(ta)} → ${pass(tb)}${mark} | ${calls(ta)} → ${calls(tb)} | ${context(ta)} → ${context(tb)}`;
+  };
+
+  const describe = (run: SavedRun, file: string) => `${path.basename(file)}: ${run.provider} (${run.model}), judged by ${run.judgeModel}, ×${run.repeat ?? 1}`;
+  console.log(`Before: ${describe(a, fileA)}\nAfter:  ${describe(b, fileB)}\n`);
+  console.log("| Question | Passed | Calls | Context |\n|---|---|---|---|");
+  for (const id of ids) {
+    const [ta, tb] = [ra.get(id), rb.get(id)].map((r) => (r ? totals(r) : undefined));
+    console.log(`| ${id} | ${cells(ta, tb)} |`);
+  }
+  // Overall numbers only over questions in both runs, so added or dropped questions don't skew them.
+  const shared = ids.filter((id) => ra.has(id) && rb.has(id));
+  const all = (m: Map<string, Result[]>) => totals(shared.flatMap((id) => m.get(id)!));
+  console.log(`| **All ${shared.length} in both** | ${cells(all(ra), all(rb))} |`);
+  const onlyIn = (m: Map<string, Result[]>, other: Map<string, Result[]>) => [...m.keys()].filter((id) => !other.has(id));
+  if (onlyIn(ra, rb).length) console.log(`\nOnly before: ${onlyIn(ra, rb).join(", ")}`);
+  if (onlyIn(rb, ra).length) console.log(`\nOnly after: ${onlyIn(rb, ra).join(", ")}`);
+}
+
 /** Asks one question once and checks the route and the answer. */
 async function runOnce(q: Question, provider: Provider, username: string | undefined, judgeModel: string): Promise<Result> {
   const started = Date.now();
   const steps: ToolStep[] = [];
   const calls: ToolCall[] = [];
-  const stop = onToolCall((c) => calls.push(c));
+  const history: ChatTurn[] = [];
+  const sessions = new Set<string>();
+  let session: string | undefined;
   let reply: string | undefined;
   let error: string | undefined;
   try {
-    const res = await provider.chat([{ role: "user", content: q.ask }], q.account ? username : undefined, (e) => e.type === "step" && steps.push(e.step));
-    reply = res.reply;
-    if (res.session) await provider.forgetSession?.(res.session);
+    // Earlier messages go through the provider like a real chat, but their tool calls aren't counted.
+    for (const content of q.before ?? []) {
+      history.push({ role: "user", content });
+      const res = await provider.chat(history, username, () => {}, session);
+      history.push({ role: "assistant", content: res.reply });
+      session = res.session;
+      if (session) sessions.add(session);
+    }
+    const stop = onToolCall((c) => calls.push(c));
+    try {
+      const res = await provider.chat([...history, { role: "user", content: q.ask }], username, (e) => e.type === "step" && steps.push(e.step), session);
+      reply = res.reply;
+      if (res.session) sessions.add(res.session);
+    } finally {
+      stop();
+    }
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
-  } finally {
-    stop();
   }
+  for (const s of sessions) await provider.forgetSession?.(s);
 
   let verdict: Verdict | undefined;
   if (reply !== undefined) {
     try {
-      verdict = await judge(q, reply, steps, calls, judgeModel);
+      verdict = await judge(q, history, reply, steps, calls, judgeModel);
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }
@@ -382,8 +601,7 @@ async function runOnce(q: Question, provider: Provider, username: string | undef
     failedReads: steps.filter((s) => s.name === "wiki_read" && (!s.ok || s.label.startsWith("Tried to read"))).length,
     context: calls.reduce((n, c) => n + c.outputChars, 0),
     seconds: (Date.now() - started) / 1000,
-    // The outputs were only for the judge; sizes are enough in the saved results.
-    toolCalls: calls.map(({ output: _output, ...c }) => c),
+    toolCalls: calls.map((c) => ({ ...c, output: trimForJudge(c.output) })),
     reply,
     error,
   };
