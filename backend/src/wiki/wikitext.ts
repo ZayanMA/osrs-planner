@@ -160,6 +160,9 @@ function renderTemplate(t: Template): string {
       const levels = params.levels ? ` (level ${params.levels})` : "";
       return `- ${params.location || params.name || a0}${levels}`;
     }
+    case "optimal quest":
+      // The optimal quest guide's total experience in each skill after a quest.
+      return Object.entries(params).map(([skill, xp]) => `${skill.charAt(0).toUpperCase()}${skill.slice(1)} ${xp} xp`).join(", ");
     case "recommended equipment":
     case "quest details":
     case "mmgtable":
@@ -232,6 +235,17 @@ function inline(text: string): string {
     .replace(/''(.+?)''/g, "*$1*");
 }
 
+/**
+ * A table cell's line breaks as text, so each row stays on one markdown line: "Quick<br>Guide" ->
+ * "Quick Guide" in headers, "Hard diary:<br>53,000" -> "Hard diary: 53,000" and other breaks -> "; ".
+ */
+function oneLine(cell: string, header: boolean): string {
+  return cell
+    .replace(/\s*<br\s*\/?>\s*/gi, (_m, at: number, s: string) => (header ? " " : /[:;,]$/.test(s.slice(0, at).trimEnd()) ? " " : "; "))
+    .replace(/\s*\n\s*/g, " ")
+    .trim();
+}
+
 function convertTables(text: string): string {
   return text.replace(/^\{\|[\s\S]*?^\|\}/gm, (table) => {
     const rows: string[][] = [];
@@ -250,14 +264,21 @@ function convertTables(text: string): string {
           // "style=... | content": the part after the first top-level pipe is the content.
           const parts = splitTopLevel(cell);
           const content = parts.length > 1 && /=/.test(parts[0]) && !/[[{]/.test(parts[0]) ? parts.slice(1).join("|") : cell;
-          row.push(content.trim());
+          row.push(oneLine(content, line.startsWith("!")));
         }
       } else if (row.length) {
-        row[row.length - 1] += ` ${line}`;
+        row[row.length - 1] = oneLine(`${row[row.length - 1]} ${line}`, false);
       }
     }
     if (row.length) rows.push(row);
-    const body = rows.filter((r) => r.some(Boolean)).map((r) => `| ${r.join(" | ")} |`).join("\n");
+    // Drop columns with nothing in any row once converted, such as images. Only when every row lines up
+    // with the header, since a short row's cells can't be matched to their columns.
+    const kept = rows.filter((r) => r.some(Boolean));
+    const blank = (cell = "") => !inline(cell).replace(/<[^>]*>/g, "").trim();
+    const empty = kept.length > 1 && kept.every((r) => r.length === kept[0].length)
+      ? new Set(kept[0].map((_, i) => i).filter((i) => kept.slice(1).every((r) => blank(r[i]))))
+      : new Set<number>();
+    const body = kept.map((r) => `| ${r.filter((_, i) => !empty.has(i)).join(" | ")} |`).join("\n");
     return `${caption ? `${caption}\n` : ""}${body}`;
   });
 }

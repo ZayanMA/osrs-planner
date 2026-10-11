@@ -111,13 +111,14 @@ async function writePage(dir: string, page: ApiPage, taken: Set<string>, db: Wik
     "---",
   ].join("\n");
   await mkdir(path.join(dir, folder), { recursive: true });
-  await writeFile(path.join(dir, file), `${header}\n\n# ${page.title}\n\n${converted.markdown}\n`);
+  const text = `${header}\n\n# ${page.title}\n\n${converted.markdown}\n`;
+  await writeFile(path.join(dir, file), text);
   const entry: IndexEntry = {
     title: page.title, path: file, folder, url, summary: converted.summary,
     aliases: (page.redirects ?? []).map((r) => r.title), revid: rev.revid,
     categories: [...categories], infobox: converted.infoboxType,
   };
-  db.write({ entry, fields: converted.fields, facts: extractFacts(rev.slots.main.content) });
+  db.write({ entry, fields: converted.fields, facts: extractFacts(rev.slots.main.content), text });
   return entry;
 }
 

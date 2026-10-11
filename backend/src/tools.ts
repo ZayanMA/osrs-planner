@@ -58,6 +58,13 @@ const notFound = (name: string): ToolOutcome => ({
   detail: "Player not found",
 });
 
+/** Which part of a page wiki_read returned, for its label: " (Rewards)", " (outline)", "" for the whole page. */
+function readPart(data: Extract<Awaited<ReturnType<typeof readWiki>>, { found: true }>, headerOnly?: boolean): string {
+  if (headerOnly) return " (header)";
+  if ("parts" in data) return ` (${data.parts.map((p) => p.section).join(", ")})`;
+  return "intro" in data ? " (outline)" : "";
+}
+
 export const tools: PlannerTool[] = [
   defineTool({
     name: "get_player",
@@ -83,8 +90,11 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "wiki_query",
     description:
-      "Run one read-only SQLite SELECT against a database built from the local OSRS Wiki copy. Returns columns and rows (at most 200 rows / ~15k characters; 'more' says if there were more). " +
-      "Pages are nodes and links are typed edges, so requirement and unlock chains can be followed with WITH RECURSIVE. Text comparisons on titles, fields and categories ignore case.\n" +
+      "Run one read-only SQLite SELECT against a database built from the local OSRS Wiki copy. Returns columns and rows (at most 200 rows / ~10k characters; 'more' says if there were more). " +
+      "Use it for: money making methods with profit per hour (money_makers); skill training methods by level with XP/h (training_methods); the wiki's optimal quest order (quest_order); " +
+      "quest requirements and what quests unlock (requirements, links); monster and item stats (fields); drops and drop rates (drops); " +
+      "finding which section of which page covers a topic, without reading whole pages (sections_fts); and, with username, comparing any of these with the player's levels and quests.\n" +
+      "Pages are nodes and links are typed edges, so requirement and unlock chains can be followed with WITH RECURSIVE. Text comparisons on titles, fields and categories ignore case. Select pages.url for any page you cite.\n" +
       `Schema:\n${SCHEMA}\n` +
       "Notes: pages.folder is the wiki_list folder, e.g. 'quests', 'quests/miniquests', 'bosses', 'monsters', 'items/equipment/ring'. pages.members is 1, 0 or null. pages.variant is null for the normal, current in-game page, otherwise why it isn't one ('Last Man Standing', 'beta', 'Leagues', 'Deadman', 'interface', 'unobtainable', 'discontinued', 'Nightmare Zone', ...); add variant IS NULL to leave those out. " +
       "fields holds each page's infobox fields (e.g. 'combat', 'hitpoints', 'slot', 'melee strength', 'ranged strength', 'prayer bonus', 'weight', 'high alch', 'release'; quests also have 'quest points reward', 'difficulty', 'length'), " +
@@ -94,6 +104,13 @@ export const tools: PlannerTool[] = [
       "'required_for' (what the wiki lists as needing a quest: quests, diaries, other content), 'location' (where an NPC, monster or shop is) or 'mentions' (any other link in the page text). " +
       "requirements.type is 'skill' (name = skill), 'quest_points' or 'combat'; boostable is 1, 0 or null. drops.rate is the drop chance as a fraction (1 = always), version is the monster variant or drop table section. " +
       "aliases maps redirects and abbreviations (e.g. 'DS2') to titles.\n" +
+      "sections holds every page's text split at its headings: idx is the wiki_read section number (0 is the introduction), path the headings above it and its own ('Rewards > Experience'), " +
+      "text the section's own text without its subsections, chars its length. sections_fts is a full-text index of it (words are stemmed): " +
+      "find which section of which page talks about something with sections_fts MATCH, rank by rank, and use snippet(sections_fts, 2, '', '', '…', 30) for a short excerpt " +
+      "instead of reading whole pages; then wiki_read that section, or select its text when it's short. " +
+      "training_methods holds each training guide's methods (guide is the page, skill e.g. 'Agility', 'Melee', 'Cooking'; free-to-play guides are titled 'Free-to-play ... training'): " +
+      "levels as written, min_level and max_level (null when open-ended), xp_per_hour as written and xp_rate (its highest number), details (other columns or the start of the section's text). " +
+      "quest_order is the wiki's Optimal quest guide in order (position from 1, quest, quest_points, notes, location); it has about 240 rows and long notes, so select only the rows and columns you need; cite the url of the page 'Optimal quest guide'.\n" +
       "With username, the query can also use temporary tables for that player: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), " +
       "player_skills (skill, level), player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
       "Money making guides are tables too, with profit per hour calculated by the wiki from current prices, assuming efficient play: " +
@@ -102,6 +119,9 @@ export const tools: PlannerTool[] = [
       "Examples:\n" +
       "SELECT f.title, f.value FROM fields f JOIN pages p USING (title) WHERE p.folder = 'items/equipment/ring' AND p.variant IS NULL AND f.field = 'melee strength' ORDER BY f.num DESC LIMIT 10\n" +
       "SELECT monster, version, quantity, rarity FROM drops WHERE item = 'Abyssal whip' ORDER BY rate DESC\n" +
+      "SELECT s.title, s.idx, s.path, s.chars, snippet(sections_fts, 2, '', '', '…', 30) AS excerpt FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid " +
+      "WHERE sections_fts MATCH 'slayer points' ORDER BY rank LIMIT 8\n" +
+      "SELECT method, levels, xp_per_hour FROM training_methods WHERE guide = 'Agility training' AND min_level < 70 AND coalesce(max_level, 99) > 50 ORDER BY xp_rate DESC\n" +
       "SELECT r.name, r.level, s.level AS have FROM requirements r LEFT JOIN player_skills s ON s.skill = r.name WHERE r.title = 'Dragon Slayer II' AND r.type = 'skill'\n" +
       "-- Quest prerequisites the player hasn't completed:\n" +
       "SELECT l.target FROM links l JOIN pages p ON p.title = l.target AND p.folder LIKE 'quests%' WHERE l.source = 'Lunar Diplomacy' AND l.kind = 'requires' " +
@@ -175,10 +195,10 @@ export const tools: PlannerTool[] = [
       "Each page starts with header fields from its infobox, like 'members: Yes', 'difficulty: Experienced' or 'combat: 83'; " +
       "equipment also has its combat bonuses, e.g. 'slot: ring', 'melee strength: +12', 'ranged strength', 'magic damage', 'stab attack', 'slash defence', 'prayer bonus'; " +
       "fields that differ between versions of a monster or item list each value with its version, e.g. 'combat: 732 (Post-quest), 392 (Dragon Slayer II)'. " +
-      "pattern is a case-insensitive regular expression matched against every line; returns matching lines with their page, up to 3 per page. " +
+      "pattern is a case-insensitive regular expression matched against every line; returns matching lines grouped by page with its url, up to 3 per page (1 when filtering), 40 lines by default. " +
       "fields and category filter pages by their header: fields maps a header field to a value it must contain ('Yes'), " +
       "a number comparison any number in it must pass ('>100', '<=50') or an exact value ('=Melee'); category is an exact wiki category name. " +
-      "With only filters, each match shows the filtered fields. Also returns how many pages matched in total.",
+      "With only filters (no pattern), each match is one line of the page title, its filtered fields and its url, 30 pages by default. Also returns how many pages matched in total.",
     schema: z.object({
       pattern: z.string().min(1).optional(),
       fields: z.record(z.string(), z.string()).optional().describe("e.g. { \"members\": \"Yes\", \"combat\": \">100\" }"),
@@ -205,17 +225,21 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "wiki_read",
     description:
-      "Read a page from the local OSRS Wiki copy by title, alias or path (case and folder don't need to be exact). Returns its header (url, categories, infobox fields), " +
-      `the page text (up to ${(14_000).toLocaleString("en-GB")} characters) and its section outline. Pass a section number or heading to read just that part, ` +
-      "or headerOnly to get just the header, outline and page length. If no page matches, returns the closest titles instead.",
+      "Read a page from the local OSRS Wiki copy by title, alias or path (case and folder don't need to be exact). " +
+      "Short pages come back whole. Longer ones return their header (url, categories, infobox fields), introduction and section outline, with the size of each section; " +
+      "the introduction often answers an overview question by itself. Otherwise read only the sections that answer the question, by passing section as a number or heading, or a list of them (e.g. [3, 'Rewards']); " +
+      "a section includes its subsections, and its size is shown in the outline, so pick the smallest ones that answer it. " +
+      `full: true returns the whole page (up to ${(14_000).toLocaleString("en-GB")} characters); only use it when the question needs the whole page. ` +
+      "headerOnly returns just the header and outline. If no page matches, returns the closest titles instead.",
     schema: z.object({
       page: z.string().min(1).describe("Title, alias or path, e.g. 'Dragon Slayer I', 'DS1' or 'quests/Dragon Slayer I.md'"),
-      section: z.union([z.string(), z.number()]).optional(),
+      section: z.union([z.string(), z.number(), z.array(z.union([z.string(), z.number()])).max(6)]).optional(),
+      full: z.boolean().optional(),
       headerOnly: z.boolean().optional(),
     }),
     local: true,
-    run: async ({ page, section, headerOnly }) => {
-      const data = await readWiki(page, section, headerOnly);
+    run: async ({ page, section, full, headerOnly }) => {
+      const data = await readWiki(page, { section, full, headerOnly });
       if (!data.found) {
         return {
           data: { error: `No page "${page}" in the local wiki copy.`, closestTitles: data.suggestions },
@@ -225,7 +249,7 @@ export const tools: PlannerTool[] = [
       }
       return {
         data,
-        label: `Read "${data.title}"${"section" in data && data.section ? ` (${data.section})` : headerOnly ? " (header)" : ""}`,
+        label: `Read "${data.title}"${readPart(data, headerOnly)}`,
         sources: [{ title: `OSRS Wiki: ${data.title}`, url: data.url }],
       };
     },
