@@ -1,0 +1,14 @@
+{
+  "name": "osrs-planner",
+  "private": true,
+  "description": "Shortcuts for running the backend and frontend from the repo root. Each script calls npm in backend/ or frontend/.",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "setup": "npm --prefix frontend install && npm --prefix frontend run build && npm --prefix backend install && npm --prefix backend run build && node -e \"const fs=require('fs');if(!fs.existsSync('backend/.env')){fs.copyFileSync('backend/.env.example','backend/.env');console.log('Created backend/.env from backend/.env.example')}\"",
+    "start": "npm --prefix backend start",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev"
+  }
+}

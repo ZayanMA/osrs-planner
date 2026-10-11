@@ -24,22 +24,67 @@ This app never asks for, sees or stores your Claude login. In Claude Code mode i
 
 Without WikiSync, the planner still has your levels but asks you about quests instead of guessing.
 
+## Prerequisites
+
+- **Node.js 22.12 or newer.** The current LTS is recommended. The local wiki database uses Node's built-in SQLite, and the frontend's build tools need 22.12+ too. Check with `node --version`.
+- **Git**, to clone the repo.
+
+| OS | Node.js | Git |
+|---|---|---|
+| Windows | `winget install OpenJS.NodeJS.LTS`, or the installer from [nodejs.org](https://nodejs.org) | `winget install Git.Git`, or [git-scm.com](https://git-scm.com/download/win) |
+| macOS | `brew install node`, or the installer from [nodejs.org](https://nodejs.org) | `xcode-select --install` (or `brew install git`) |
+| Linux | Your distro's package is often too old, so use [nvm](https://github.com/nvm-sh/nvm) or [fnm](https://github.com/Schniz/fnm) (`nvm install --lts`), or [NodeSource](https://github.com/nodesource/distributions) | `sudo apt install git` (Debian/Ubuntu), `sudo dnf install git` (Fedora) |
+
+On Windows, open a new terminal after installing so it picks up `node`, `npm` and `git`. [nvm-windows](https://github.com/coreybutler/nvm-windows) and fnm also work if you need several Node versions.
+
 ## Setup
 
-You need Node.js 22.12 or newer (the local wiki database uses Node's built-in SQLite).
+Run these one at a time in a terminal: PowerShell or Command Prompt on Windows, Terminal on macOS or Linux. They're the same on every OS and shell.
 
-```bash
+```
 git clone https://github.com/ZayanMA/osrs-planner
-cd osrs-planner/frontend && npm install && npm run build
-cd ../backend && npm install && cp .env.example .env
-npm run build && npm start
+cd osrs-planner
+npm run setup
+npm start
 ```
 
-Open http://127.0.0.1:4100.
+Open http://127.0.0.1:4100. Stop the app with Ctrl+C.
+
+`npm run setup` installs and builds the frontend and the backend, and creates `backend/.env` from `backend/.env.example` if you don't have one yet. Run it again after pulling updates. `npm start` starts the backend, which also serves the built frontend. Both run from the repo root (the `osrs-planner` folder).
+
+Settings such as `PORT` or `ANTHROPIC_API_KEY` go in `backend/.env`. Every setting has a default, so you only need to edit it to change something.
+
+<details>
+<summary>Doing the same steps by hand</summary>
+
+From the `osrs-planner` folder:
+
+```
+npm --prefix frontend install
+npm --prefix frontend run build
+npm --prefix backend install
+npm --prefix backend run build
+```
+
+Then copy `backend/.env.example` to `backend/.env` (optional):
+
+| Shell | Command |
+|---|---|
+| macOS/Linux, PowerShell | `cp backend/.env.example backend/.env` |
+| Command Prompt (cmd) | `copy backend\.env.example backend\.env` |
+
+Start the backend from inside `backend/`, because it reads `.env` from the folder it's started in. Running `node backend/dist/index.js` from the repo root silently ignores `backend/.env`.
+
+```
+cd backend
+npm start
+```
+
+</details>
 
 ### Claude Code mode
 
-Log in to Claude Code once on the same machine: run `claude` in a terminal and use `/login`. If you don't have the `claude` command, [install Claude Code](https://code.claude.com/docs) first.
+Log in to Claude Code once on the same machine, as the same user that runs the app: run `claude` in a terminal and use `/login`. If you don't have the `claude` command, install Claude Code first ([instructions for each OS](https://code.claude.com/docs/en/setup)). The app itself doesn't use your `claude` install: `npm run setup` installs the Agent SDK, which brings its own copy of Claude Code for your OS and shares the login.
 
 Claude Code mode ignores any `ANTHROPIC_API_KEY` in `.env`, so it always uses your login rather than the key.
 
@@ -85,12 +130,39 @@ Install Ollama and pull a model that supports tool calling, for example `ollama 
 
 ## Development
 
-```bash
-cd backend && npm run dev     # API on :4100, restarts on change
-cd frontend && npm run dev    # UI on :5173, proxies /api to the backend
+Run `npm run setup` once, then use two terminals, both in the `osrs-planner` folder:
+
+```
+npm run dev:backend
 ```
 
+```
+npm run dev:frontend
+```
+
+The first runs the API on http://127.0.0.1:4100 and restarts it when you change backend code. The second serves the UI on http://localhost:5173 with hot reload and passes `/api` requests on to the backend at 127.0.0.1:4100, so open :5173 while developing. If you've set a different `PORT`, change the proxy target in `frontend/vite.config.ts` to match. Stop each with Ctrl+C.
+
+The same scripts exist inside each folder (`npm run dev` in `backend/` or `frontend/`). Other backend commands, such as `npm run wiki:sync` or `npm run typecheck`, run from `backend/`.
+
 The tools the AI can call are defined once in `backend/src/tools.ts`. Each provider in `backend/src/providers/` adapts them to its own tool format.
+
+## Troubleshooting
+
+**`npm warn EBADENGINE`, or errors about `node:sqlite` or an unsupported Node version.** Your Node is older than 22.12. Check with `node --version`, install the current LTS (see [Prerequisites](#prerequisites)), open a new terminal, and run `npm run setup` again.
+
+**`'&&' is not a valid statement separator` in PowerShell.** Windows PowerShell 5.1 can't chain commands with `&&`. Run the commands one per line, as in [Setup](#setup).
+
+**Claude Code mode fails to start, or says it can't find the Claude Code executable.** The Agent SDK installs its copy of Claude Code as an optional dependency for your OS and CPU (for example `@anthropic-ai/claude-agent-sdk-win32-x64`, `-darwin-arm64` or `-linux-x64`, and `-musl` variants on Alpine). Check that one is in `backend/node_modules/@anthropic-ai/`. If not, it was probably installed with `--omit=optional` (or `--no-optional`, or `omit=optional` in an `.npmrc`), or `node_modules` was copied from another machine. Delete `backend/node_modules` and run `npm run setup` again, without those options.
+
+**`claude` is not recognized / `command not found: claude`.** Claude Code isn't installed, or the terminal was opened before it was. Install it ([instructions for each OS](https://code.claude.com/docs/en/setup)), open a new terminal, and run `claude` to log in.
+
+**`EADDRINUSE` on port 4100.** Something else is using the port, possibly another copy of the app. Stop it, or set another port in `backend/.env`, e.g. `PORT=4101`, and open that port instead. For `npm run dev:frontend`, also change the `/api` proxy target in `frontend/vite.config.ts`.
+
+**Settings in `backend/.env` are ignored.** The backend reads `.env` from the folder it's started in. Start it with `npm start` from the repo root, or from inside `backend/`, not with `node backend/dist/index.js` from elsewhere.
+
+**The page says `Cannot GET /`.** The frontend hasn't been built. Run `npm run setup` (or `npm --prefix frontend run build`) and restart.
+
+**On Windows, a full wiki sync ends with "Couldn't rename ... wiki.new to ... wiki".** Windows can't rename a folder that another program has open. Close any terminal, editor or file explorer window that's in `backend/data/wiki` or `backend/data/wiki.new` (antivirus scans can hold it briefly too). The sync retries for about 30 seconds before giving up; after that, close whatever has it open and rename `backend/data/wiki.new` to `wiki` yourself.
 
 ## Security
 
