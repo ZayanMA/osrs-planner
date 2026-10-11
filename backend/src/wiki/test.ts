@@ -375,12 +375,10 @@ try {
   // Fail the twelfth, after the first ten batches were saved: the index and database still agree.
   wiki.failIn = 12;
   await syncWiki().then(() => fail("expected the sync to fail"), () => {});
-  const saved = query<{ n: number }>("SELECT COUNT(*) AS n FROM fields WHERE field = 'weight' AND value LIKE '%.5' AND title LIKE 'Filler item%'")[0].n;
-  check(saved === 500, `the first 500 changed pages were saved (got ${saved})`);
-  const db = new DatabaseSync(dbPath(), { readOnly: true });
-  const titles = new Set((db.prepare("SELECT title FROM pages").all() as { title: string }[]).map((r) => r.title));
-  db.close();
   const index = JSON.parse(await readFile(path.join(WIKI_DIR, INDEX_FILE), "utf8")) as WikiIndex;
+  const saved = index.pages.filter((e) => e.revid === wiki.pages.get(e.title)?.revid && (e.title.startsWith("Filler item") || e.title === "Dragon Slayer II")).length;
+  check(saved === 500, `the first 500 changed pages were saved (got ${saved})`);
+  const titles = new Set(query<{ title: string }>("SELECT title FROM pages").map((r) => r.title));
   check(index.pages.length === titles.size && index.pages.every((e) => titles.has(e.title)), "the index and database agree after the failure");
   await incrementalThenFull("incremental sync after the failures");
 
