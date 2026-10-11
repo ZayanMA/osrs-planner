@@ -61,6 +61,8 @@ While the app is open it checks the wiki's recent changes every 15 minutes, aski
 
 Once it exists, the AI gets tools to browse, search, grep and read that copy, which is faster and more thorough than the live wiki. The live wiki tools stay available for pages the copy leaves out. Wiki content is [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/), so keep the copy for your own use.
 
+To check how well the AI answers with these tools, `npm run wiki:eval` (from `backend/`) runs a fixed set of questions through the default provider. Each question passes only if the AI took a sensible route (the right tools, no live-wiki lookups for pages the copy has, within a budget of calls and context) and a judge model finds the answer covers the question's key facts and actually answers what was asked. Add `-- --username <your RSN>` to include the questions about an account. Results are saved in `backend/data/wiki-eval/`. It uses your Claude usage like any other chat.
+
 ### Choosing a model
 
 Both Claude modes start on `claude-sonnet-5-5`. Pick Haiku, Sonnet or Opus for each mode from the settings cog at the bottom of the chat sidebar; the choice is saved in `backend/data/settings.json`. `CLAUDE_CODE_MODEL` and `ANTHROPIC_MODEL` in `.env` only set the starting model.

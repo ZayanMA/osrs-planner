@@ -246,7 +246,29 @@ export function activeTools(): PlannerTool[] {
   return tools.filter((t) => local || !t.local);
 }
 
+export interface ToolCall {
+  name: string;
+  input: unknown;
+  /** Length of what the model was sent back. */
+  outputChars: number;
+  ok: boolean;
+}
+
+const listeners = new Set<(call: ToolCall) => void>();
+
+/** Hears every tool call with its input and output size (for the wiki eval). Returns an unsubscribe function. */
+export function onToolCall(listener: (call: ToolCall) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export async function runTool(name: string, rawInput: unknown): Promise<{ ok: boolean; output: string; step: ToolStep }> {
+  const result = await execute(name, rawInput);
+  for (const l of listeners) l({ name, input: rawInput, outputChars: result.output.length, ok: result.ok });
+  return result;
+}
+
+async function execute(name: string, rawInput: unknown): Promise<{ ok: boolean; output: string; step: ToolStep }> {
   const t = activeTools().find((x) => x.name === name);
   const failed = (label: string, output: string) => ({ ok: false, output, step: { name, label, detail: output, sources: [], ok: false } });
   if (!t) return failed(name, `Unknown tool: ${name}`);
