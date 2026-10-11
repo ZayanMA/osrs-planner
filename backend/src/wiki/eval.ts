@@ -210,7 +210,7 @@ interface Result {
   failedReads: number;
   context: number;
   seconds: number;
-  toolCalls: ToolCall[];
+  toolCalls: Omit<ToolCall, "output">[];
   reply?: string;
   error?: string;
 }
@@ -228,16 +228,24 @@ function checkRoute(route: Route, calls: ToolCall[]): string[] {
   return problems;
 }
 
-const JUDGE_PROMPT = `You grade answers from an Old School RuneScape assistant. You get the player's question, the assistant's answer, the tools it called and a list of required points.
-For each required point, decide whether the answer covers it correctly. Then decide whether the answer as a whole answers the question that was asked, rather than a different or adjacent question.
+const JUDGE_PROMPT = `You grade answers from an Old School RuneScape assistant. You get the player's question, the assistant's answer, the tools it called with their (trimmed) results, and a list of required points.
+For each required point, decide whether the answer covers it correctly. The tool results come from the OSRS Wiki: treat what they say as correct, even where it differs from what you remember. Then decide whether the answer as a whole answers the question that was asked, rather than a different or adjacent question.
 Reply with only JSON: {"facts": [true/false for each required point, in order], "onTopic": true/false, "notes": "one sentence on what's missing or wrong, or empty"}`;
 
 const JUDGE_DIR = path.join(config.dataDir, "claude-code");
 
-async function judge(q: Question, reply: string, steps: ToolStep[], model: string): Promise<Verdict> {
+/** Per tool result shown to the judge: enough to check the facts without a huge prompt. */
+const JUDGE_OUTPUT_CHARS = 3_000;
+
+async function judge(q: Question, reply: string, steps: ToolStep[], calls: ToolCall[], model: string): Promise<Verdict> {
+  const tools = steps.map((s, i) => {
+    const out = calls[i]?.output ?? "";
+    const trimmed = out.length > JUDGE_OUTPUT_CHARS ? `${out.slice(0, JUDGE_OUTPUT_CHARS)}… (${out.length - JUDGE_OUTPUT_CHARS} more chars)` : out;
+    return `- ${s.label}${s.detail ? ` (${s.detail})` : ""}\n  Result: ${trimmed}`;
+  });
   const prompt = [
     `Question: ${q.ask}`,
-    `Tools called:\n${steps.map((s) => `- ${s.label}${s.detail ? ` (${s.detail})` : ""}`).join("\n") || "- none"}`,
+    `Tools called:\n${tools.join("\n") || "- none"}`,
     `Answer:\n${reply}`,
     `Required points:\n${q.facts.map((f, i) => `${i + 1}. ${f}`).join("\n")}`,
   ].join("\n\n");
@@ -354,7 +362,7 @@ async function runOnce(q: Question, provider: Provider, username: string | undef
   let verdict: Verdict | undefined;
   if (reply !== undefined) {
     try {
-      verdict = await judge(q, reply, steps, judgeModel);
+      verdict = await judge(q, reply, steps, calls, judgeModel);
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     }
@@ -374,7 +382,8 @@ async function runOnce(q: Question, provider: Provider, username: string | undef
     failedReads: steps.filter((s) => s.name === "wiki_read" && (!s.ok || s.label.startsWith("Tried to read"))).length,
     context: calls.reduce((n, c) => n + c.outputChars, 0),
     seconds: (Date.now() - started) / 1000,
-    toolCalls: calls,
+    // The outputs were only for the judge; sizes are enough in the saved results.
+    toolCalls: calls.map(({ output: _output, ...c }) => c),
     reply,
     error,
   };

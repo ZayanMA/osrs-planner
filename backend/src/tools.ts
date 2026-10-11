@@ -293,6 +293,8 @@ export interface ToolCall {
   input: unknown;
   /** Length of what the model was sent back. */
   outputChars: number;
+  /** What the model was sent back. */
+  output: string;
   ok: boolean;
 }
 
@@ -306,7 +308,7 @@ export function onToolCall(listener: (call: ToolCall) => void): () => void {
 
 export async function runTool(name: string, rawInput: unknown): Promise<{ ok: boolean; output: string; step: ToolStep }> {
   const result = await execute(name, rawInput);
-  for (const l of listeners) l({ name, input: rawInput, outputChars: result.output.length, ok: result.ok });
+  for (const l of listeners) l({ name, input: rawInput, outputChars: result.output.length, output: result.output, ok: result.ok });
   return result;
 }
 
