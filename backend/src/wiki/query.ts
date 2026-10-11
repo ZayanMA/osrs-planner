@@ -2,6 +2,7 @@ import { fork } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadMoneyMakers, type MoneyMaker } from "../osrs/moneyMakers.js";
 import type { Player } from "../osrs/player.js";
 import { dbPath } from "./db.js";
 
@@ -16,6 +17,8 @@ export interface QueryJob {
   file: string;
   sql: string;
   player?: Player;
+  /** Only loaded when the query uses the money_maker tables. */
+  moneyMakers?: MoneyMaker[];
   maxRows: number;
 }
 
@@ -41,6 +44,7 @@ export async function queryWikiDb(sql: string, player?: Player): Promise<QueryRe
     file: dbPath(),
     sql: statement,
     player,
+    moneyMakers: /\bmoney_maker/i.test(statement) ? await loadMoneyMakers() : undefined,
     maxRows: MAX_ROWS,
   };
   const result = await new Promise<{ columns: string[]; rows: unknown[][]; more: boolean } | { error: string }>((resolve) => {

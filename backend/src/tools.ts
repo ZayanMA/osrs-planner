@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { getPlayer } from "./osrs/player.js";
-import { findMoneyMakers } from "./osrs/moneyMakers.js";
 import { readWikiPage, searchWiki, wikiUrl } from "./osrs/wiki.js";
 import { lookupPrice } from "./osrs/prices.js";
 import { SCHEMA } from "./wiki/db.js";
@@ -82,35 +81,6 @@ export const tools: PlannerTool[] = [
     },
   }),
   defineTool({
-    name: "find_money_makers",
-    description:
-      "List OSRS Wiki money making guides this player meets the requirements for, sorted by the wiki's estimated profit per hour. " +
-      "Each result has a wiki url. Profit figures use cached wiki prices and assume efficient play. " +
-      "'otherRequirements' is free text (items, diaries) that isn't checked against the account. " +
-      "includeNearMisses also returns methods the player is 1-2 requirements away from.",
-    schema: z.object({
-      username,
-      category: z.string().optional().describe("Filter by category substring, e.g. 'Skilling', 'Combat', 'Hunter', 'Processing', 'Collecting'"),
-      includeNearMisses: z.boolean().optional(),
-      membersOnly: z.boolean().optional().describe("Set false for free-to-play accounts"),
-      limit: z.number().int().min(1).max(40).optional(),
-    }),
-    run: async ({ username, ...opts }) => {
-      const player = await getPlayer(username);
-      if (!player) return notFound(username);
-      const result = await findMoneyMakers(player, opts);
-      return {
-        data: { questDataAvailable: player.quests !== null, ...result },
-        label: `Matched ${player.username} against ${result.totalGuides} wiki money making guides${opts.category ? ` (${opts.category})` : ""}`,
-        detail: `${result.eligible.length} eligible${opts.includeNearMisses ? `, ${result.nearMisses.length} close` : ""}`,
-        sources: [
-          { title: "OSRS Wiki: Money making guide", url: wikiUrl("Money making guide") },
-          ...[...result.eligible, ...result.nearMisses].map((m) => ({ title: `Money making guide: ${m.activity}`, url: m.url })),
-        ],
-      };
-    },
-  }),
-  defineTool({
     name: "wiki_query",
     description:
       "Run one read-only SQLite SELECT against a database built from the local OSRS Wiki copy. Returns columns and rows (at most 200 rows / ~15k characters; 'more' says if there were more). " +
@@ -125,6 +95,9 @@ export const tools: PlannerTool[] = [
       "aliases maps redirects and abbreviations (e.g. 'DS2') to titles.\n" +
       "With username, the query can also use temporary tables for that player: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), " +
       "player_skills (skill, level), player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
+      "Money making guides are tables too, with profit per hour calculated by the wiki from current prices, assuming efficient play: " +
+      "money_makers (page, url, activity, category, members, intensity, profit_per_hour, other_requirements: free text such as items or diaries) and " +
+      "money_maker_requirements (page, type: 'skill' | 'quest', name: a skill, 'Combat level' or a quest, level, optional: 1 if only recommended).\n" +
       "Examples:\n" +
       "SELECT f.title, f.value FROM fields f JOIN pages p USING (title) WHERE p.folder = 'items/equipment/ring' AND p.variant IS NULL AND f.field = 'melee strength' ORDER BY f.num DESC LIMIT 10\n" +
       "SELECT monster, version, quantity, rarity FROM drops WHERE item = 'Abyssal whip' ORDER BY rate DESC\n" +

@@ -4,11 +4,24 @@
  * the player's data, if any, goes into temporary tables that only this connection sees.
  */
 import { DatabaseSync } from "node:sqlite";
+import { wikiUrl } from "../osrs/wiki.js";
 import type { QueryJob } from "./query.js";
 
-function run({ file, sql, player, maxRows }: QueryJob) {
+function run({ file, sql, player, moneyMakers, maxRows }: QueryJob) {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
+    if (moneyMakers) {
+      db.exec(`
+        CREATE TEMP TABLE money_makers (page TEXT COLLATE NOCASE, url TEXT, activity TEXT, category TEXT, members INTEGER, intensity TEXT, profit_per_hour INTEGER, other_requirements TEXT);
+        CREATE TEMP TABLE money_maker_requirements (page TEXT COLLATE NOCASE, type TEXT, name TEXT COLLATE NOCASE, level INTEGER, optional INTEGER);`);
+      const guide = db.prepare("INSERT INTO money_makers VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+      const req = db.prepare("INSERT INTO money_maker_requirements VALUES (?, ?, ?, ?, ?)");
+      for (const m of moneyMakers) {
+        guide.run(m.page, wikiUrl(m.page), m.activity, m.category, Number(m.members), m.intensity, m.profitPerHour, m.otherRequirements);
+        for (const s of m.skills) req.run(m.page, "skill", s.name, s.level ?? null, Number(s.optional));
+        for (const q of m.quests) req.run(m.page, "quest", q.name, null, Number(q.optional));
+      }
+    }
     if (player) {
       db.exec(`
         CREATE TEMP TABLE player (username TEXT, combat_level INTEGER, total_level INTEGER, quest_data INTEGER);

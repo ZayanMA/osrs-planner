@@ -63,7 +63,7 @@ const QUESTIONS: Question[] = [
     id: "money-maker",
     ask: "What's a good money maker I can do right now?",
     account: true,
-    route: { require: [["get_player", "find_money_makers"], ["find_money_makers"]], maxCalls: 4 },
+    route: { require: [["wiki_query"]], maxCalls: 4 },
     facts: ["Suggests specific money making methods with an estimated profit per hour", "Only suggests methods the player meets the requirements for, or says what's missing"],
   },
   {
