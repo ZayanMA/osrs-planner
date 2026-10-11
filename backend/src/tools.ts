@@ -209,7 +209,9 @@ export const tools: PlannerTool[] = [
   }),
   defineTool({
     name: "wiki_search",
-    description: "Search the live Old School RuneScape Wiki (every page, always current). Returns page titles, urls and snippets. Pages in the local copy hold the same text, converted to markdown.",
+    description:
+      "Search the live Old School RuneScape Wiki (every page, always current). Returns page titles, urls and snippets. " +
+      "The local copy holds the same gameplay pages, converted to markdown: wiki_read finds them by title, alias or misspelling, and wiki_query's pages, aliases and sections_fts search them.",
     schema: z.object({ query: z.string().min(1) }),
     run: async ({ query }) => {
       const results = await searchWiki(query);
