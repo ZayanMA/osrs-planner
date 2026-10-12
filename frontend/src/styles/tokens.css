@@ -11,7 +11,7 @@
   --font-sans: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
   /* Pixel digits for in-game numbers (skill levels), used sparingly. */
-  --font-pixel: "Pixelify Sans", var(--font-mono);
+  --font-pixel: "VT323", var(--font-mono);
 
   --text-2xs: 11px;
   --text-xs: 12px;

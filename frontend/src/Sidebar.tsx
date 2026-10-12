@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ChatSummary, PlanSummary } from "./api";
-import { useConfirm } from "./ui";
+import "./sidebar.css";
+import { Badge, Button, Icon, IconButton, Menu, ProgressBar, useConfirm, useTheme, type ThemeChoice } from "./ui";
 
 interface Props {
   chats: ChatSummary[];
@@ -28,10 +29,40 @@ function when(iso: string): string {
   return "Older";
 }
 
+const NEXT_THEME: Record<ThemeChoice, ThemeChoice> = { system: "light", light: "dark", dark: "system" };
+const THEME_ICON = { system: "monitor", light: "sun", dark: "moon" } as const;
+
+function PlanItem({ plan, active, onSelect }: { plan: PlanSummary; active: boolean; onSelect: () => void }) {
+  const { done, total } = plan.progress;
+  const complete = total > 0 && done >= total;
+  const news = plan.newAutoDone.length;
+  return (
+    <li>
+      <button type="button" className={`side-item plan-item${active ? " is-active" : ""}${complete ? " is-complete" : ""}`} aria-current={active ? "page" : undefined} onClick={onSelect} title={plan.title}>
+        <span className="plan-item-top">
+          {complete && <Icon name="check" size={14} strokeWidth={2.5} className="icon plan-item-check" />}
+          <span className="side-item-title">{plan.title}</span>
+          {news > 0 && <Badge tone="ok" aria-label={`${news} step${news === 1 ? "" : "s"} done since you last looked`}>{news}</Badge>}
+          <span className="plan-item-count">{complete ? "Done" : `${done}/${total}`}</span>
+        </span>
+        <ProgressBar
+          label={`${plan.title} progress`}
+          value={done}
+          max={total || 1}
+          valueText={`${done} of ${total} steps done`}
+          size="xs"
+          tone={complete ? "ok" : "accent"}
+        />
+      </button>
+    </li>
+  );
+}
+
 export default function Sidebar({ chats, activeId, plans, activePlanId, onSelectPlan, mapOpen, open, onOpenMap, onSelect, onNew, onRename, onDelete, onClose, onOpenSettings }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const confirm = useConfirm();
+  const [theme, setTheme] = useTheme();
 
   function startRename(chat: ChatSummary) {
     setEditing(chat.id);
@@ -43,6 +74,11 @@ export default function Sidebar({ chats, activeId, plans, activePlanId, onSelect
     const current = chats.find((c) => c.id === id)?.title;
     if (title && title !== current) onRename(id, title);
     setEditing(null);
+  }
+
+  async function askDelete(chat: ChatSummary) {
+    const ok = await confirm({ title: "Delete this chat?", body: `"${chat.title}" will be deleted. This can't be undone.`, confirmLabel: "Delete chat", danger: true });
+    if (ok) onDelete(chat.id);
   }
 
   // Chats arrive newest first, so group headings come out in order.
@@ -57,93 +93,101 @@ export default function Sidebar({ chats, activeId, plans, activePlanId, onSelect
   return (
     <>
       <div className={`scrim${open ? " show" : ""}`} onClick={onClose} aria-hidden />
-      <aside className={`sidebar${open ? " open" : ""}`} aria-label="Chats">
-        <button className="new-chat" onClick={onNew}>+ New chat</button>
-        <button className={`map-link${mapOpen ? " active" : ""}`} aria-current={mapOpen ? "page" : undefined} onClick={onOpenMap}>
-          🗺️ Wiki map
-        </button>
-        <nav>
-          <section className="plans-section">
-            <h2>My Plans</h2>
+      <aside className={`sidebar${open ? " open" : ""}`} aria-label="Chats and plans">
+        <div className="side-brand">
+          <span className="side-logo" aria-hidden><Icon name="map" size={16} /></span>
+          <span className="side-name">OSRS Planner</span>
+          <IconButton className="side-close" icon="x" size="sm" label="Close menu" onClick={onClose} />
+        </div>
+
+        <Button icon="plus" block onClick={onNew}>New chat</Button>
+
+        <nav className="side-scroll" aria-label="Navigation">
+          <ul className="side-list">
+            <li>
+              <button type="button" className={`side-item side-link${mapOpen ? " is-active" : ""}`} aria-current={mapOpen ? "page" : undefined} onClick={onOpenMap}>
+                <Icon name="graph" size={16} />
+                <span className="side-item-title">Wiki map</span>
+              </button>
+            </li>
+          </ul>
+
+          <section className="side-section" aria-labelledby="side-plans">
+            <h2 id="side-plans" className="side-heading">My plans{plans.length > 0 && <span className="side-heading-count">{plans.length}</span>}</h2>
             {plans.length === 0 ? (
-              <p className="sidebar-empty">Ask for a plan in chat, e.g. "Plan me towards Vorkath", and it'll show up here.</p>
+              <p className="side-empty">Ask for a plan in chat, e.g. "Plan me towards Vorkath", and it shows up here.</p>
             ) : (
-              <ul>
-                {plans.map((p) => {
-                  const news = p.newAutoDone.length;
-                  return (
-                    <li key={p.id} className={p.id === activePlanId ? "active" : ""}>
-                      <button className="chat-link plan-link" onClick={() => onSelectPlan(p.id)} title={p.title}>
-                        <span className="plan-link-title">
-                          {p.title}
-                          {news > 0 && (
-                            <span className="badge" aria-label={`${news} step${news === 1 ? "" : "s"} done since you last looked`}>{news}</span>
-                          )}
-                        </span>
-                        <small>
-                          {p.progress.done} / {p.progress.total}
-                          {p.username && ` · ${p.username}`}
-                        </small>
-                        <span className="mini-bar" aria-hidden>
-                          <span style={{ width: `${p.progress.total ? (p.progress.done / p.progress.total) * 100 : 0}%` }} />
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
+              <ul className="side-list">
+                {plans.map((p) => <PlanItem key={p.id} plan={p} active={p.id === activePlanId} onSelect={() => onSelectPlan(p.id)} />)}
               </ul>
             )}
           </section>
-          <h2 className="chats-heading">Chats</h2>
-          {chats.length === 0 &&<p className="sidebar-empty">Your chats will show up here.</p>}
-          {groups.map(([label, items]) => (
-            <section key={label}>
-              <h2>{label}</h2>
-              <ul>
-                {items.map((c) => (
-                  <li key={c.id} className={c.id === activeId ? "active" : ""}>
-                    {editing === c.id ? (
-                      <input
-                        autoFocus
-                        value={draft}
-                        maxLength={80}
-                        aria-label="Chat title"
-                        onChange={(e) => setDraft(e.target.value)}
-                        onBlur={() => finishRename(c.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") finishRename(c.id);
-                          if (e.key === "Escape") setEditing(null);
-                        }}
-                      />
-                    ) : (
-                      <>
-                        <button className="chat-link" onClick={() => onSelect(c.id)} onDoubleClick={() => startRename(c)} title={c.title}>
-                          {c.title}
-                          {c.username && <small>{c.username}</small>}
-                        </button>
-                        <div className="chat-actions">
-                          <button aria-label={`Rename "${c.title}"`} title="Rename" onClick={() => startRename(c)}>✎</button>
+
+          <section className="side-section" aria-labelledby="side-chats">
+            <h2 id="side-chats" className="sr-only">Chats</h2>
+            {chats.length === 0 && <p className="side-empty">Your chats show up here.</p>}
+            {groups.map(([label, items]) => (
+              <div key={label} className="side-group">
+                <h3 className="side-heading">{label}</h3>
+                <ul className="side-list">
+                  {items.map((c) => (
+                    <li key={c.id} className={`chat-row${c.id === activeId ? " is-active" : ""}`}>
+                      {editing === c.id ? (
+                        <input
+                          className="control control-sm"
+                          autoFocus
+                          value={draft}
+                          maxLength={80}
+                          aria-label="Chat title"
+                          onChange={(e) => setDraft(e.target.value)}
+                          onBlur={() => finishRename(c.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") finishRename(c.id);
+                            if (e.key === "Escape") setEditing(null);
+                          }}
+                        />
+                      ) : (
+                        <>
                           <button
-                            aria-label={`Delete "${c.title}"`}
-                            title="Delete"
-                            onClick={async () => {
-                              const ok = await confirm({ title: "Delete this chat?", body: `"${c.title}" will be deleted. This can't be undone.`, confirmLabel: "Delete chat", danger: true });
-                              if (ok) onDelete(c.id);
-                            }}
+                            type="button"
+                            className="side-item chat-item"
+                            aria-current={c.id === activeId ? "page" : undefined}
+                            data-chat-id={c.id}
+                            onClick={() => onSelect(c.id)}
+                            onDoubleClick={() => startRename(c)}
+                            title={c.title}
                           >
-                            🗑
+                            <span className="side-item-title">{c.title}</span>
+                            {c.username && <span className="side-item-meta">{c.username}</span>}
                           </button>
-                        </div>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
+                          <Menu
+                            className="chat-menu"
+                            label={`Actions for "${c.title}"`}
+                            size="sm"
+                            triggerVariant="ghost"
+                            items={[
+                              { label: "Rename", icon: "pencil", onSelect: () => startRename(c) },
+                              { label: "Delete", icon: "trash", danger: true, onSelect: () => askDelete(c) },
+                            ]}
+                          />
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </section>
         </nav>
-        <footer className="sidebar-footer">
-          <button className="icon-button" aria-label="Settings" title="Settings" onClick={onOpenSettings}>⚙</button>
+
+        <footer className="side-footer">
+          <Button variant="ghost" icon="settings" size="sm" onClick={onOpenSettings}>Settings</Button>
+          <IconButton
+            icon={THEME_ICON[theme]}
+            size="sm"
+            label={`Theme: ${theme === "system" ? "match the system" : theme}. Switch to ${NEXT_THEME[theme] === "system" ? "the system's" : NEXT_THEME[theme]}`}
+            onClick={() => setTheme(NEXT_THEME[theme])}
+          />
         </footer>
       </aside>
     </>
