@@ -71,72 +71,6 @@ input, select, textarea {
   .provider .control { max-width: none; }
 }
 
-/* Chat list */
-.sidebar {
-  width: 260px;
-  flex-shrink: 0;
-  height: 100vh;
-  position: sticky;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px 10px;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-}
-.sidebar nav { flex: 1; min-height: 0; overflow-y: auto; }
-.sidebar-footer { display: flex; justify-content: flex-end; border-top: 1px solid var(--border); padding-top: 8px; }
-.new-chat { width: 100%; }
-.sidebar-empty { color: var(--muted); font-size: 13px; padding: 0 6px; }
-.sidebar h2 {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  margin: 10px 6px 4px;
-}
-.sidebar ul { list-style: none; margin: 0; padding: 0; }
-.sidebar li { display: flex; align-items: center; border-radius: 8px; }
-.sidebar li:hover, .sidebar li.active { background: var(--surface-2); }
-.sidebar li.active .chat-link { font-weight: 600; }
-.sidebar li input { width: 100%; padding: 6px 8px; font-size: 14px; }
-.chat-link {
-  flex: 1;
-  min-width: 0;
-  background: none;
-  color: var(--text);
-  font-weight: 400;
-  text-align: left;
-  padding: 7px 8px;
-  font-size: 14px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.chat-link small { display: block; font-size: 11px; color: var(--muted); }
-.chat-actions { display: flex; opacity: 0; transition: opacity 0.1s; }
-.sidebar li:hover .chat-actions, .sidebar li.active .chat-actions, .chat-actions:focus-within { opacity: 1; }
-.chat-actions button { background: none; color: var(--muted); padding: 4px 6px; font-weight: 400; font-size: 13px; }
-.chat-actions button:hover { color: var(--text); }
-.scrim { display: none; }
-
-@media (max-width: 800px) {
-  /* Off-canvas drawer. Closed, it's hidden (not just moved), so its shadow doesn't show at the screen
-     edge and its links aren't reachable with Tab. */
-  .sidebar {
-    position: fixed;
-    left: 0;
-    z-index: var(--z-drawer);
-    transform: translateX(-100%);
-    visibility: hidden;
-    transition: transform var(--duration-base) var(--ease-out), visibility 0s linear var(--duration-base);
-  }
-  .sidebar.open { transform: none; visibility: visible; box-shadow: var(--shadow-lg); transition: transform var(--duration-base) var(--ease-out); }
-  .scrim.show { display: block; position: fixed; inset: 0; z-index: calc(var(--z-drawer) - 1); background: var(--color-scrim); }
-  /* No hover on touch screens, so keep rename/delete visible. */
-  .chat-actions { opacity: 1; }
-}
 /* Inline notice, used by the plan view. The chat's banners are in chat/chat.css. */
 .notice { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--color-surface-2); color: var(--color-warn); font-size: var(--text-sm); }
 
@@ -330,24 +264,6 @@ input, select, textarea {
 .sync-indicator:hover .sync-card, .sync-indicator:has(:focus-visible) .sync-card { opacity: 1; visibility: visible; transform: none; }
 button.secondary { background: var(--surface-2); color: var(--text); }
 
-/* My Plans in the sidebar */
-.plans-section { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
-.sidebar h2.chats-heading { margin-top: 12px; }
-.plan-link-title { display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; }
-.badge {
-  flex-shrink: 0;
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: var(--ok);
-  color: var(--surface);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 18px;
-  text-align: center;
-}
-.mini-bar { display: block; height: 3px; margin-top: 3px; border-radius: 2px; background: var(--border); overflow: hidden; }
-.mini-bar span { display: block; height: 100%; background: var(--ok); transition: width 0.6s ease; }
 
 .plan-notice { display: flex; align-items: center; gap: 10px; color: var(--ok); }
 .plan-notice span { flex: 1; }
@@ -430,14 +346,6 @@ button.danger { color: var(--danger); }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .small { font-size: 12px; }
-.map-link { width: 100%; background: none; color: var(--text); border: 1px solid var(--border); text-align: left; font-weight: 400; }
-.map-link:hover, .map-link.active { background: var(--surface-2); }
-.map-link.active { font-weight: 600; }
-.map-link { display: flex; align-items: center; gap: 6px; }
-.wip-tag {
-  margin-left: auto; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border);
-  color: var(--muted); font-size: 11px; font-weight: 400; white-space: nowrap;
-}
 
 .app.app-wide { max-width: none; height: 100vh; min-height: 0; padding-bottom: 8px; }
 .wiki-map { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
