@@ -498,6 +498,25 @@ try {
   check(await worker("SELECT page, obsolete_reason FROM money_makers UNION ALL SELECT page, obsolete_reason FROM obsolete_money_makers") === "Money making guide/Good:,Money making guide/Old:marked obsolete", "the two tables line up in a UNION");
   check(await worker("SELECT page, obsolete_reason FROM obsolete_money_makers") === "Money making guide/Old:marked obsolete", "obsolete_money_makers has them, with the reason");
 
+  const { missingFor, requirementsText } = await import("../osrs/moneyMakers.js");
+  const foxes = {
+    ...mm("Money making guide/Hunting pyre foxes", null),
+    skills: [{ name: "Hunter", level: 57, optional: false }, { name: "Magic", level: 54, optional: true }, { name: "Combat level", level: 90, optional: false }],
+    quests: [{ name: "Children of the Sun", optional: false }, { name: "Regicide", optional: false }, { name: "Fairy rings", optional: false }, { name: "Lost City", optional: true }],
+  };
+  const player = (quests: boolean) => ({
+    username: "Test", levels: { Hunter: 60, Magic: 50 }, combatLevel: 80, totalLevel: 110, sources: { hiscores: true, wikisync: quests }, diaries: null, activities: [],
+    quests: quests ? { completed: ["children of the sun"], inProgress: [], notStarted: ["Regicide", "Lost City"] } : null,
+  });
+  check(requirementsText(foxes) === "Hunter 57, Magic 54 (optional), Combat level 90, Children of the Sun, Regicide, Fairy rings, Lost City (optional)", "requirements reads as one line");
+  check(missingFor(foxes, player(true)) === "Combat level 90 (has 80), Regicide",
+    `missing has unmet levels and unfinished quests, not optional ones or links that aren't quests (got ${missingFor(foxes, player(true))})`);
+  check(missingFor({ ...foxes, skills: [], quests: [{ name: "Children of the Sun", optional: false }] }, player(true)) === null, "missing is null when the player meets everything");
+  check(missingFor({ ...foxes, skills: [] }, player(false)) === "Children of the Sun (quest progress unknown), Regicide (quest progress unknown), Fairy rings (quest progress unknown)",
+    "without WikiSync data, quests are unknown rather than guessed");
+  const r = await runInWorker({ file: dbPath(), sql: "SELECT page, missing FROM money_makers WHERE missing IS NOT NULL", moneyMakers: [foxes, mm("Money making guide/Good", null)], player: player(true), maxRows: 10 }, 20_000);
+  check(!("error" in r) && r.rows.length === 1 && r.rows[0][0] === foxes.page, "money_makers.missing is filled in for the player in queries");
+
   console.log("Converter leftovers");
   const { convertWikitext } = await import("./wikitext.js");
   const md = convertWikitext([

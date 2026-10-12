@@ -1,4 +1,5 @@
 import { cached, getJson, HOUR } from "./http.js";
+import type { Player } from "./player.js";
 
 interface GuideJson {
   activity: string;
@@ -151,3 +152,39 @@ export const loadMoneyMakers = cached(6 * HOUR, async (): Promise<MoneyMaker[]> 
     };
   });
 });
+
+/** The base quest name of a requirement link: "Rfd#Sir Amik Varze" -> "Rfd". */
+const questName = (name: string) => name.split("#")[0].trim().toLowerCase();
+
+/** A guide's requirements as one line, e.g. "Hunter 57, Magic 54 (optional), Children of the sun", or null if it has none. */
+export function requirementsText(m: MoneyMaker): string | null {
+  const parts = [
+    ...m.skills.map((s) => `${s.name}${s.level ? ` ${s.level}` : ""}${s.optional ? " (optional)" : ""}`),
+    ...m.quests.map((q) => `${q.name.split("#")[0].trim()}${q.optional ? " (optional)" : ""}`),
+  ];
+  return parts.length ? [...new Set(parts)].join(", ") : null;
+}
+
+/**
+ * The guide's required skill levels and quests the player doesn't have, as one line, or null if they meet them all.
+ * The guides' quest field also links items and places, so only names in the player's WikiSync quest list count as quests;
+ * without WikiSync data, any quest-like requirement is reported as unknown rather than guessed.
+ */
+export function missingFor(m: MoneyMaker, player: Player): string | null {
+  const missing: string[] = [];
+  for (const s of m.skills) {
+    if (s.optional || !s.level) continue;
+    const have = s.name === "Combat level" ? player.combatLevel : player.levels[s.name];
+    if (have !== undefined && have < s.level) missing.push(`${s.name} ${s.level} (has ${have})`);
+  }
+  const quests = player.quests;
+  const known = quests && new Set([...quests.completed, ...quests.inProgress, ...quests.notStarted].map((q) => q.toLowerCase()));
+  const done = quests && new Set(quests.completed.map((q) => q.toLowerCase()));
+  for (const q of m.quests) {
+    if (q.optional) continue;
+    const name = questName(q.name);
+    if (!known) missing.push(`${q.name.split("#")[0].trim()} (quest progress unknown)`);
+    else if (known.has(name) && !done!.has(name)) missing.push(q.name.split("#")[0].trim());
+  }
+  return missing.length ? [...new Set(missing)].join(", ") : null;
+}
