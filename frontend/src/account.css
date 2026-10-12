@@ -41,7 +41,7 @@
 .account-sources { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .account-ago { margin-left: auto; font-size: var(--text-xs); color: var(--color-text-subtle); }
 /* The active tab fills the rest of the panel and scrolls on its own, so the header and tabs stay put. */
-.player-panel > .account-panel { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-3); }
+.player-panel > .account-panel { flex: 1 1 0; min-height: 0; overflow-y: auto; position: relative; display: flex; flex-direction: column; gap: var(--space-3); }
 .account-panel:focus-visible { outline-offset: 4px; }
 
 /* Skills: the in-game order, each tile in its skill's colour with a pixel-font level. */
@@ -77,7 +77,8 @@
 .quest-tab { flex: 1; min-height: 0; }
 .quest-tab > * { flex-shrink: 0; }
 .quest-tab .tabs { align-self: flex-start; }
-.quest-tab > .quest-list { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+/* Positioned so the absolutely placed screen-reader labels inside stay within the scrolling box, not the panel. */
+.quest-tab > .quest-list { flex: 1 1 0; min-height: 0; overflow-y: auto; position: relative; }
 .quest-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; font-size: var(--text-sm); }
 .quest-list li { display: flex; align-items: center; gap: var(--space-2); padding: 5px 0; border-bottom: 1px solid var(--color-border); }
 .quest-list a { flex: 1; min-width: 0; color: var(--color-text); text-decoration: none; }
