@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   Badge, Button, Card, Collapsible, Field, IconButton, Input, Menu, ProgressBar, ProgressRing, SegmentedControl, Select,
-  Tabs, Tag, Textarea, ThemeSwitch, formatGp, formatXp, skillColor, useConfirm, useToast,
+  Switch, Tabs, Tag, Textarea, ThemeSwitch, formatGp, formatXp, skillColor, useConfirm, useToast,
 } from ".";
 
 /** Every shared component on one page, at #/ui. A reference while building screens, not linked from the app. */
@@ -11,6 +11,7 @@ export default function Gallery() {
   const [tab, setTab] = useState<"overview" | "explore" | "quests">("overview");
   const [group, setGroup] = useState<"kind" | "order">("kind");
   const [name, setName] = useState("LizardR3al");
+  const [hideDone, setHideDone] = useState(false);
 
   return (
     <main className="gallery">
@@ -68,6 +69,7 @@ export default function Gallery() {
           <Tabs label="Wiki map view" value={tab} onChange={setTab} items={[{ id: "overview", label: "Overview" }, { id: "explore", label: "Explore" }, { id: "quests", label: "Quest tree" }]} />
           <Tabs label="Account" variant="underline" value={tab} onChange={setTab} items={[{ id: "overview", label: "Skills" }, { id: "explore", label: "Quests" }, { id: "quests", label: "Diaries" }]} />
           <SegmentedControl label="Group steps" size="sm" value={group} onChange={setGroup} items={[{ id: "kind", label: "By kind" }, { id: "order", label: "In order" }]} />
+          <Switch label="Hide done steps" checked={hideDone} onChange={setHideDone} />
         </div>
       </section>
 
