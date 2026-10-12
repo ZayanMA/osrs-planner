@@ -450,9 +450,7 @@ export default function GraphCanvas(props: CanvasProps) {
               ? "Some names are hidden so they don't overlap. Zoom in, hover a dot or pick one to see them."
               : "Long names are shortened to fit. Zoom in, hover or pick one for the full name."}
         </p>
-      )}
-      {threeD && nodes.length > 0 && <p className="map-graph-hint" aria-hidden>3D: drag to turn, scroll to zoom, hover a dot for its name.</p>}
-      {threeD ? (
+      )}      {threeD ? (
         <Suspense fallback={<p className="graph-loading">Loading 3D view…</p>}>
           <ForceGraph3D
             {...common}
