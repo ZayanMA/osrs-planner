@@ -82,8 +82,8 @@ export const ollamaProvider: Provider = {
     }
   },
 
-  async chat(history, username, emit) {
-    const messages: OllamaMessage[] = [{ role: "system", content: systemPrompt(username) }, ...history];
+  async chat(history, context, emit) {
+    const messages: OllamaMessage[] = [{ role: "system", content: systemPrompt(context.username) }, ...history];
     const steps: ToolStep[] = [];
 
     for (let i = 0; i < MAX_ITERATIONS; i++) {
@@ -94,7 +94,7 @@ export const ollamaProvider: Provider = {
       if (!message.tool_calls?.length) return { reply: message.content.trim(), steps };
 
       for (const call of message.tool_calls) {
-        const result = await runTool(call.function.name, call.function.arguments);
+        const result = await runTool(call.function.name, call.function.arguments, context);
         steps.push(result.step);
         emit({ type: "step", step: result.step });
         messages.push({ role: "tool", tool_name: call.function.name, content: result.output });

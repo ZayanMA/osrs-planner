@@ -4,7 +4,7 @@ import path from "node:path";
 import { config } from "../config.js";
 import { systemPrompt } from "../prompt.js";
 import { getSettings } from "../settings.js";
-import { activeTools, runTool, type ToolStep } from "../tools.js";
+import { activeTools, runTool, type ToolContext, type ToolStep } from "../tools.js";
 import type { ChatResult, ChatTurn, Emit, Provider } from "./types.js";
 
 /**
@@ -45,11 +45,11 @@ export const claudeCodeProvider: Provider = {
     return { ready: true, detail: `Uses the Claude account you're logged into with Claude Code on this machine, model ${claudeCodeModel}.` };
   },
 
-  async chat(history, username, emit, session) {
+  async chat(history, context, emit, session) {
     if (session) {
       let started = false;
       try {
-        return await run(history, username, (e) => ((started = true), emit(e)), session);
+        return await run(history, context, (e) => ((started = true), emit(e)), session);
       } catch (err) {
         // Failing before any output means the session couldn't be loaded (cleaned up, say):
         // start a fresh one from the transcript. Later failures are real and go to the user.
@@ -57,7 +57,7 @@ export const claudeCodeProvider: Provider = {
         console.warn(`[claude-code] couldn't resume session ${session}:`, err instanceof Error ? err.message : err);
       }
     }
-    return run(history, username, emit);
+    return run(history, context, emit);
   },
 
   async forgetSession(session) {
@@ -66,7 +66,7 @@ export const claudeCodeProvider: Provider = {
 };
 
 /** One reply: resuming a session sends only the new message, as the session already holds the rest. */
-async function run(history: ChatTurn[], username: string | undefined, emit: Emit, session?: string): Promise<ChatResult> {
+async function run(history: ChatTurn[], context: ToolContext, emit: Emit, session?: string): Promise<ChatResult> {
   await mkdir(SESSION_DIR, { recursive: true });
   const steps: ToolStep[] = [];
   const tools = activeTools();
@@ -79,12 +79,12 @@ async function run(history: ChatTurn[], username: string | undefined, emit: Emit
         t.description,
         t.schema.shape,
         async (args) => {
-          const result = await runTool(t.name, args);
+          const result = await runTool(t.name, args, context);
           steps.push(result.step);
           emit({ type: "step", step: result.step });
           return { content: [{ type: "text", text: result.output }], isError: !result.ok };
         },
-        { annotations: { readOnlyHint: true } },
+        { annotations: { readOnlyHint: !t.writes } },
       ),
     ),
   });
@@ -92,7 +92,7 @@ async function run(history: ChatTurn[], username: string | undefined, emit: Emit
   const conversation = query({
     prompt: session ? history[history.length - 1].content : transcript(history),
     options: {
-      systemPrompt: systemPrompt(username),
+      systemPrompt: systemPrompt(context.username),
       model: (await getSettings()).claudeCodeModel,
       mcpServers: { osrs: server },
       // No built-in Claude Code tools (Bash, file edits, ...): only the OSRS tools.

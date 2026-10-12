@@ -26,7 +26,7 @@ export const anthropicApiProvider: Provider = {
       : { ready: false, detail: "Set ANTHROPIC_API_KEY in backend/.env to enable." };
   },
 
-  async chat(history, username, emit) {
+  async chat(history, context, emit) {
     if (!config.anthropic.apiKey) throw new Error("ANTHROPIC_API_KEY is not set.");
     client ??= new Anthropic({ apiKey: config.anthropic.apiKey });
     const model = (await getSettings()).anthropicModel;
@@ -43,7 +43,7 @@ export const anthropicApiProvider: Provider = {
       const stream = client.beta.messages.stream({
         model,
         max_tokens: 64000,
-        system: systemPrompt(username),
+        system: systemPrompt(context.username),
         tools,
         messages,
         output_config: { effort: "medium" },
@@ -79,7 +79,7 @@ export const anthropicApiProvider: Provider = {
       // All results go back in one user message so Claude keeps making parallel calls.
       const results = await Promise.all(
         toolUses.map(async (use) => {
-          const result = await runTool(use.name, use.input);
+          const result = await runTool(use.name, use.input, context);
           emit({ type: "step", step: result.step });
           return result;
         }),

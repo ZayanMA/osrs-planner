@@ -1,5 +1,5 @@
 import type { ProviderId } from "../config.js";
-import type { ToolStep } from "../tools.js";
+import type { ToolContext, ToolStep } from "../tools.js";
 
 export interface ChatTurn {
   role: "user" | "assistant";
@@ -32,7 +32,7 @@ export interface Provider {
    * session is what this provider returned last time, when every earlier message in history went
    * through it; a provider that keeps one can then send just the new message.
    */
-  chat(history: ChatTurn[], username: string | undefined, emit: Emit, session?: string): Promise<ChatResult>;
+  chat(history: ChatTurn[], context: ToolContext, emit: Emit, session?: string): Promise<ChatResult>;
   /** Deletes a session chat() returned, once its chat is deleted or it has been replaced. */
   forgetSession?(session: string): Promise<void>;
 }

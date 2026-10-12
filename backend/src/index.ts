@@ -5,6 +5,7 @@ import { z } from "zod";
 import { config, type ProviderId } from "./config.js";
 import { createChat, deleteChat, getChat, listChats, saveChat, titleFrom } from "./chats.js";
 import { getPlayer } from "./osrs/player.js";
+import { deletePlan, getPlan, isStepId, listPlanViews, markSeen, savePlan, summarise, viewPlan } from "./plans.js";
 import { providers } from "./providers/index.js";
 import { getSettings, MODEL_OPTIONS, SettingsPatch, updateSettings } from "./settings.js";
 import { EDGE_KINDS, hubPages, MAX_NODES, questTree, searchTitles, subgraph, wikiMap } from "./wiki/graph.js";
@@ -131,6 +132,58 @@ app.delete("/api/chats/:id", async (req, res) => {
   res.status(204).end();
 });
 
+app.get("/api/plans", async (_req, res) => {
+  res.json((await listPlanViews()).map(summarise));
+});
+
+app.get("/api/plans/:id", async (req, res) => {
+  const plan = await getPlan(req.params.id);
+  if (!plan) return res.status(404).json({ error: "Plan not found" });
+  res.json(await viewPlan(plan));
+});
+
+app.patch("/api/plans/:id", async (req, res) => {
+  const body = z
+    .object({ title: z.string().trim().min(1).max(80).optional(), username: z.string().trim().min(1).max(12).optional() })
+    .safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: "Title must be 1-80 characters and username 1-12" });
+  const plan = await getPlan(req.params.id);
+  if (!plan) return res.status(404).json({ error: "Plan not found" });
+  if (body.data.title) plan.title = body.data.title;
+  if (body.data.username) plan.username = body.data.username;
+  plan.updatedAt = new Date().toISOString();
+  await savePlan(plan);
+  res.json(await viewPlan(plan));
+});
+
+app.patch("/api/plans/:id/steps/:stepId", async (req, res) => {
+  const body = z.object({ done: z.boolean() }).safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: "Send { done: true | false }" });
+  const plan = await getPlan(req.params.id);
+  if (!plan) return res.status(404).json({ error: "Plan not found" });
+  const step = isStepId(req.params.stepId) && plan.steps.find((s) => s.id === req.params.stepId);
+  if (!step) return res.status(404).json({ error: "Step not found" });
+  step.done = body.data.done;
+  plan.updatedAt = new Date().toISOString();
+  await savePlan(plan);
+  res.json(await viewPlan(plan));
+});
+
+/** The player has seen these auto-done steps, so they stop counting as news. */
+app.post("/api/plans/:id/seen", async (req, res) => {
+  const body = z.object({ steps: z.array(z.string()).max(500) }).safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: "Send { steps: [ids] }" });
+  const plan = await getPlan(req.params.id);
+  if (!plan) return res.status(404).json({ error: "Plan not found" });
+  await markSeen(plan, body.data.steps);
+  res.status(204).end();
+});
+
+app.delete("/api/plans/:id", async (req, res) => {
+  if (!(await deletePlan(req.params.id))) return res.status(404).json({ error: "Plan not found" });
+  res.status(204).end();
+});
+
 const SendBody = z.object({
   provider: z.enum(Object.keys(providers) as [ProviderId, ...ProviderId[]]),
   username: z.string().max(12).optional(),
@@ -172,7 +225,7 @@ app.post("/api/chats/:id/messages", async (req, res) => {
     // Resume only if that session saw every earlier message; otherwise it would miss some.
     const s = chat.session;
     const session = s?.provider === provider && s.covers === kept.length - 1 ? s.id : undefined;
-    const result = await providers[provider].chat(history, username, send, session);
+    const result = await providers[provider].chat(history, { username, chatId: chat.id }, send, session);
     chat.messages.push({ role: "assistant", content: result.reply, steps: result.steps, createdAt: now() });
     if (s && s.id !== result.session) await providers[s.provider].forgetSession?.(s.id);
     chat.session = result.session ? { provider, id: result.session, covers: kept.length + 1 } : undefined;
@@ -190,7 +243,7 @@ app.post("/api/chats/:id/messages", async (req, res) => {
 });
 
 app.use("/api", (err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  if (err.message === "Invalid chat id") return res.status(400).json({ error: err.message });
+  if (err.message === "Invalid chat id" || err.message === "Invalid plan id") return res.status(400).json({ error: err.message });
   console.error(err);
   res.status(500).json({ error: "Internal error" });
 });

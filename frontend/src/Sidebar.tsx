@@ -1,9 +1,12 @@
 import { useState } from "react";
-import type { ChatSummary } from "./api";
+import type { ChatSummary, PlanSummary } from "./api";
 
 interface Props {
   chats: ChatSummary[];
   activeId: string | null;
+  plans: PlanSummary[];
+  activePlanId: string | null;
+  onSelectPlan: (id: string) => void;
   mapOpen: boolean;
   open: boolean;
   onOpenMap: () => void;
@@ -24,7 +27,7 @@ function when(iso: string): string {
   return "Older";
 }
 
-export default function Sidebar({ chats, activeId, mapOpen, open, onOpenMap, onSelect, onNew, onRename, onDelete, onClose, onOpenSettings }: Props) {
+export default function Sidebar({ chats, activeId, plans, activePlanId, onSelectPlan, mapOpen, open, onOpenMap, onSelect, onNew, onRename, onDelete, onClose, onOpenSettings }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
 
@@ -58,7 +61,39 @@ export default function Sidebar({ chats, activeId, mapOpen, open, onOpenMap, onS
           🗺️ Wiki map <span className="wip-tag">Work in progress</span>
         </button>
         <nav>
-          {chats.length === 0 && <p className="sidebar-empty">Your chats will show up here.</p>}
+          <section className="plans-section">
+            <h2>My Plans</h2>
+            {plans.length === 0 ? (
+              <p className="sidebar-empty">Ask for a plan in chat, e.g. "Plan me towards Vorkath", and it'll show up here.</p>
+            ) : (
+              <ul>
+                {plans.map((p) => {
+                  const news = p.newAutoDone.length;
+                  return (
+                    <li key={p.id} className={p.id === activePlanId ? "active" : ""}>
+                      <button className="chat-link plan-link" onClick={() => onSelectPlan(p.id)} title={p.title}>
+                        <span className="plan-link-title">
+                          {p.title}
+                          {news > 0 && (
+                            <span className="badge" aria-label={`${news} step${news === 1 ? "" : "s"} done since you last looked`}>{news}</span>
+                          )}
+                        </span>
+                        <small>
+                          {p.progress.done} / {p.progress.total}
+                          {p.username && ` · ${p.username}`}
+                        </small>
+                        <span className="mini-bar" aria-hidden>
+                          <span style={{ width: `${p.progress.total ? (p.progress.done / p.progress.total) * 100 : 0}%` }} />
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+          <h2 className="chats-heading">Chats</h2>
+          {chats.length === 0 &&<p className="sidebar-empty">Your chats will show up here.</p>}
           {groups.map(([label, items]) => (
             <section key={label}>
               <h2>{label}</h2>
