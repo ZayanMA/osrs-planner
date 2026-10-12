@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type ModelSettings, type Settings } from "./api";
+import { Dialog, ThemeSwitch } from "./ui";
 import { WikiSyncSection, type useWikiStatus } from "./WikiSync";
 
 interface Props {
@@ -18,12 +19,6 @@ export default function SettingsDialog({ wiki, onClose, onSaved }: Props) {
     api.settings().then(setSettings).catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, []);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   async function change(patch: Partial<ModelSettings>) {
     setError(null);
     setSaved(false);
@@ -37,12 +32,11 @@ export default function SettingsDialog({ wiki, onClose, onSaved }: Props) {
   }
 
   return (
-    <div className="modal-scrim" onClick={onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={(e) => e.stopPropagation()}>
-        <header>
-          <h2 id="settings-title">Settings</h2>
-          <button className="icon-button" aria-label="Close settings" onClick={onClose}>✕</button>
-        </header>
+    <Dialog open onClose={onClose} title="Settings" className="settings-dialog">
+        <div className="settings-theme">
+          <span className="settings-theme-label">Theme</span>
+          <ThemeSwitch />
+        </div>
         {!settings && !error && <p className="muted">Loading…</p>}
         {settings && (
           <>
@@ -61,8 +55,7 @@ export default function SettingsDialog({ wiki, onClose, onSaved }: Props) {
         {error && <p className="error">{error}</p>}
         {saved && <p className="saved">Saved. New messages use this model.</p>}
         <WikiSyncSection {...wiki} />
-      </div>
-    </div>
+    </Dialog>
   );
 }
 

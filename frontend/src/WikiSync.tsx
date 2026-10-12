@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type WikiStatus, type WikiSyncRun } from "./api";
+import { useConfirm } from "./ui";
 
 /** How often to ask whether the wiki has moved on; the server caches its answer for 10 minutes. */
 const CHECK_EVERY_MS = 15 * 60_000;
@@ -142,6 +143,7 @@ export function WikiSyncSection({ status, error, sync }: ReturnType<typeof useWi
   const run = status?.running;
   const eta = useEta(run);
   const described = run && describeRun(run);
+  const confirm = useConfirm();
   return (
     <section className="field wiki-sync">
       <span>Local wiki copy</span>
@@ -183,7 +185,14 @@ export function WikiSyncSection({ status, error, sync }: ReturnType<typeof useWi
             <button
               className="secondary"
               title="Throw away the copy and re-download every page, about 15 minutes"
-              onClick={() => window.confirm("Throw away the local copy and re-download the whole wiki? This takes about 15 minutes.") && sync(true)}
+              onClick={async () => {
+                const ok = await confirm({
+                  title: "Re-download the whole wiki?",
+                  body: "This throws away the local copy and downloads every page again, which takes about 15 minutes. You can keep chatting meanwhile.",
+                  confirmLabel: "Re-download",
+                });
+                if (ok) sync(true);
+              }}
             >
               Full resync
             </button>

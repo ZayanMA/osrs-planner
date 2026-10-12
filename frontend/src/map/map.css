@@ -3,21 +3,18 @@
  * property so it can be pointed at the design system's tokens (#22) without touching the rules below.
  */
 :root {
-  --map-panel: var(--surface);
-  --map-panel-2: var(--surface-2);
-  --map-line: var(--border);
-  --map-ink: var(--text);
-  --map-ink-muted: var(--muted);
-  --map-hint-bg: color-mix(in srgb, var(--surface) 92%, transparent);
-  --map-focus-ring: var(--accent);
-  --map-heat-ink: var(--text);
-  --map-heat-ink-strong: #fff;
-  --map-dot: var(--muted);
+  --map-panel: var(--color-surface);
+  --map-panel-2: var(--color-surface-2);
+  --map-line: var(--color-border);
+  --map-ink: var(--color-text);
+  --map-ink-muted: var(--color-text-muted);
+  --map-hint-bg: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  --map-focus-ring: var(--color-focus);
+  --map-heat-ink: var(--color-text);
+  /* Text on the darkest heat cells: white in light mode, near-black in dark mode, as before. */
+  --map-heat-ink-strong: var(--color-on-accent);
+  --map-dot: var(--color-text-muted);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --map-heat-ink-strong: #0b1a2e; }
-}
-:root[data-theme="dark"] { --map-heat-ink-strong: #0b1a2e; }
 
 /* Graph canvas: a focus ring, and the hint along its bottom edge. */
 .graph-canvas:focus-visible { outline: 2px solid var(--map-focus-ring); outline-offset: -2px; }
