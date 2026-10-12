@@ -241,6 +241,19 @@ export default function App() {
     if (live && fromBottom < 250) endRef.current?.scrollIntoView({ behavior: "auto" });
   }, [live]);
 
+  // Quest progress from the Quest State Exporter plugin arrives live while the player is in game.
+  const playerName = player?.username;
+  useEffect(() => {
+    if (!playerName) return;
+    return api.liveQuests(playerName, (exp) =>
+      setPlayer((p) =>
+        p && p.username === playerName
+          ? { ...p, quests: exp.quests, sources: { ...p.sources, questExport: true, questExportUpdated: exp.timestamp, quests: "quest-state-exporter" } }
+          : p,
+      ),
+    );
+  }, [playerName]);
+
   /** Looks the account up; true when it was found. */
   async function loadPlayer(name: string): Promise<boolean> {
     setPlayerError(null);

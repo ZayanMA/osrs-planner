@@ -5,6 +5,7 @@ import { z } from "zod";
 import { config, type ProviderId } from "./config.js";
 import { createChat, deleteChat, getChat, listChats, saveChat, titleFrom } from "./chats.js";
 import { getPlayer } from "./osrs/player.js";
+import { watchQuestExport } from "./osrs/questExport.js";
 import { deletePlan, editPlan, getPlan, isStepId, listPlanViews, markSeen, PlanEdit, savePlan, summarise, viewPlan } from "./plans.js";
 import { providers } from "./providers/index.js";
 import { getSettings, MODEL_OPTIONS, SettingsPatch, updateSettings } from "./settings.js";
@@ -113,6 +114,22 @@ app.get("/api/player/:username",async (req, res) => {
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
   }
+});
+
+// Server-sent events with the account's quests each time the Quest State Exporter plugin
+// rewrites its file, so the app follows quest progress while the player is in game.
+app.get("/api/player/:username/quests/live", (req, res) => {
+  res.status(200).set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
+  res.flushHeaders();
+  const stop = watchQuestExport(req.params.username, (exp) => {
+    if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(exp)}\n\n`);
+  });
+  // A comment line now and then keeps proxies from closing a quiet stream.
+  const keepAlive = setInterval(() => res.write(": ping\n\n"), 30_000);
+  req.on("close", () => {
+    stop();
+    clearInterval(keepAlive);
+  });
 });
 
 app.get("/api/chats", async (_req, res) => {

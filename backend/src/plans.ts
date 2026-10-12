@@ -400,7 +400,7 @@ async function evaluate(check: Check, account: Account): Promise<Evaluation> {
     case "combat":
       return { status: player.combatLevel >= check.level ? "met" : "unmet", current: player.combatLevel, target: check.level };
     case "quest": {
-      if (!player.quests) return { status: "unknown", note: "No WikiSync quest data: tick by hand" };
+      if (!player.quests) return { status: "unknown", note: "No quest data: tick by hand" };
       const name = check.quest.toLowerCase();
       const has = (list: string[]) => list.some((q) => q.toLowerCase() === name);
       if (has(player.quests.completed)) return { status: "met", questStatus: "completed" };
@@ -413,7 +413,7 @@ async function evaluate(check: Check, account: Account): Promise<Evaluation> {
       return { status: player.diaries[area].some((t) => t.toLowerCase() === check.tier.toLowerCase()) ? "met" : "unmet" };
     }
     case "quest_points": {
-      if (!player.quests) return { status: "unknown", note: "No WikiSync quest data: tick by hand" };
+      if (!player.quests) return { status: "unknown", note: "No quest data: tick by hand" };
       account.qp ??= questPoints(player);
       const qp = await account.qp;
       if (qp === null) return { status: "unknown", note: "Couldn't count quest points without the wiki database" };

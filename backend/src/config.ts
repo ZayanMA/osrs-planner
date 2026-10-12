@@ -1,4 +1,5 @@
 import "dotenv/config";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,6 +18,9 @@ export const config = {
 
   // Saved chats live here as JSON files.
   dataDir: path.resolve(backendRoot, env.DATA_DIR ?? "data"),
+
+  // RuneLite's folder on this machine, where local plugins such as Quest State Exporter write.
+  runeliteDir: env.RUNELITE_DIR ? path.resolve(env.RUNELITE_DIR) : path.join(os.homedir(), ".runelite"),
 
   // The OSRS Wiki and prices APIs ask for a descriptive User-Agent with contact info.
   userAgent: env.WIKI_USER_AGENT ?? "osrs-planner/0.1 (self-hosted; github.com/ZayanMA/osrs-planner)",

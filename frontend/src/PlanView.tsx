@@ -457,7 +457,7 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss }: Pr
           )}
           {p.account && !p.account.found && <p className="plan-warn">{p.account.error}</p>}
           {p.account?.found && !p.account.wikisync && (
-            <p className="plan-warn">No WikiSync data for this account, so quests and diaries are ticked by hand.</p>
+            <p className="plan-warn">No quest or diary data for this account (WikiSync or Quest State Exporter), so they are ticked by hand.</p>
           )}
 
           <div className="plan-actions">
