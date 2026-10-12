@@ -34,26 +34,18 @@ export function databaseAvailable(): boolean {
 const here = fileURLToPath(import.meta.url);
 const workerFile = path.join(path.dirname(here), `queryWorker${path.extname(here)}`);
 
-export async function queryWikiDb(sql: string, player?: Player): Promise<QueryResult> {
-  const statement = sql.trim().replace(/;\s*$/, "");
-  if (!/^(select|with)\b/i.test(statement)) return { error: "Only a single SELECT (or WITH ... SELECT) query is allowed." };
-  if (/;/.test(statement.replace(/'(?:[^']|'')*'/g, ""))) return { error: "Only one statement per query." };
-  if (/\battach\b|\bpragma\b/i.test(statement.replace(/'(?:[^']|'')*'/g, ""))) return { error: "ATTACH and PRAGMA aren't allowed." };
-
-  const job: QueryJob = {
-    file: dbPath(),
-    sql: statement,
-    player,
-    moneyMakers: /\bmoney_maker/i.test(statement) ? await loadMoneyMakers() : undefined,
-    maxRows: MAX_ROWS,
-  };
-  const result = await new Promise<{ columns: string[]; rows: unknown[][]; more: boolean } | { error: string }>((resolve) => {
+/**
+ * Runs one query in a child process, so it can't block the server and is killed if it takes too long.
+ * Trusts the SQL: queryWikiDb checks the model's queries before they get here.
+ */
+export function runInWorker(job: QueryJob, timeoutMs = TIMEOUT_MS): Promise<{ columns: string[]; rows: unknown[][]; more: boolean } | { error: string }> {
+  return new Promise((resolve) => {
     const child = fork(workerFile, { stdio: ["ignore", "ignore", "inherit", "ipc"] });
     child.send(job);
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      resolve({ error: `The query took longer than ${TIMEOUT_MS / 1000}s and was stopped. Narrow it, add LIMIT, or bound recursive queries.` });
-    }, TIMEOUT_MS);
+      resolve({ error: `The query took longer than ${timeoutMs / 1000}s and was stopped. Narrow it, add LIMIT, or bound recursive queries.` });
+    }, timeoutMs);
     child.once("message", (m: { columns: string[]; rows: unknown[][]; more: boolean } | { error: string }) => {
       clearTimeout(timer);
       resolve(m);
@@ -67,6 +59,21 @@ export async function queryWikiDb(sql: string, player?: Player): Promise<QueryRe
       // Only matters if it died before answering; a promise resolves once.
       resolve({ error: `The query process exited unexpectedly (code ${code}).` });
     });
+  });
+}
+
+export async function queryWikiDb(sql: string, player?: Player): Promise<QueryResult> {
+  const statement = sql.trim().replace(/;\s*$/, "");
+  if (!/^(select|with)\b/i.test(statement)) return { error: "Only a single SELECT (or WITH ... SELECT) query is allowed." };
+  if (/;/.test(statement.replace(/'(?:[^']|'')*'/g, ""))) return { error: "Only one statement per query." };
+  if (/\battach\b|\bpragma\b/i.test(statement.replace(/'(?:[^']|'')*'/g, ""))) return { error: "ATTACH and PRAGMA aren't allowed." };
+
+  const result = await runInWorker({
+    file: dbPath(),
+    sql: statement,
+    player,
+    moneyMakers: /\bmoney_maker/i.test(statement) ? await loadMoneyMakers() : undefined,
+    maxRows: MAX_ROWS,
   });
   if ("error" in result) return result;
 

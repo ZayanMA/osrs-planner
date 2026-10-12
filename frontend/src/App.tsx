@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type ChatSummary, type Message, type Player, type ProviderId, type ProviderInfo, type Source, type ToolStep } from "./api";
@@ -7,7 +7,12 @@ import SettingsDialog from "./SettingsDialog";
 import Sidebar from "./Sidebar";
 import { describeOutOfDate, SyncIndicator, useWikiStatus, wikiNeedsSync } from "./WikiSync";
 
+// The map and its graph libraries load only when it's opened, so they don't slow the chat down.
+const WikiMapView = lazy(() => import("./map/WikiMapView"));
+
 const STORAGE_KEY = "osrs-planner:prefs";
+
+const isMapHash = () => location.hash.startsWith("#/map");
 
 function loadPrefs(): { username?: string; provider?: ProviderId } {
   try {
@@ -121,6 +126,7 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [playerOpen, setPlayerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(isMapHash);
   const wiki = useWikiStatus();
   // The sync a dismissed out-of-date notice was about; a later sync brings it back when needed.
   const [wikiDismissed, setWikiDismissed] = useState<string | null>(null);
@@ -142,6 +148,22 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    const onHash = () => setMapOpen(isMapHash());
+    addEventListener("hashchange", onHash);
+    return () => removeEventListener("hashchange", onHash);
+  }, []);
+
+  function openMap() {
+    setSidebarOpen(false);
+    if (!isMapHash()) location.hash = "#/map";
+  }
+
+  /** Back to the chat from the map, keeping the map's place in the history. */
+  function closeMap() {
+    if (isMapHash()) location.hash = "";
+  }
+
   function setActive(id: string | null) {
     activeRef.current = id;
     setActiveId(id);
@@ -157,6 +179,7 @@ export default function App() {
 
   async function selectChat(id: string) {
     setSidebarOpen(false);
+    closeMap();
     if (id === activeRef.current) return;
     setActive(id);
     setMessages([]);
@@ -175,6 +198,7 @@ export default function App() {
 
   function newChat() {
     setSidebarOpen(false);
+    closeMap();
     setActive(null);
     setMessages([]);
   }
@@ -259,10 +283,12 @@ export default function App() {
   const active = providers.find((p) => p.id === provider);
 
   return (
-    <div className="layout">
+    <div className={`layout${mapOpen ? " map-mode" : ""}`}>
       <Sidebar
         chats={chats}
-        activeId={activeId}
+        activeId={mapOpen ? null : activeId}
+        mapOpen={mapOpen}
+        onOpenMap={openMap}
         open={sidebarOpen}
         onSelect={selectChat}
         onNew={newChat}
@@ -274,6 +300,21 @@ export default function App() {
           setSettingsOpen(true);
         }}
       />
+      {mapOpen ? (
+        <div className="app app-wide">
+          <header className="topbar">
+            <button className="menu" aria-label="Show chats" onClick={() => setSidebarOpen(true)}>☰</button>
+            <h1>Wiki map</h1>
+            <SyncIndicator status={wiki.status} onOpen={() => setSettingsOpen(true)} />
+            <button className="player-toggle" aria-label="Show your account" onClick={() => setPlayerOpen(true)}>
+              {player ? player.username : "Load name"}
+            </button>
+          </header>
+          <Suspense fallback={<p className="muted map-message">Loading the map…</p>}>
+            <WikiMapView wiki={wiki.status} player={player} onOpenSettings={() => setSettingsOpen(true)} />
+          </Suspense>
+        </div>
+      ) : (
       <div className="app">
         <header className="topbar">
           <button className="menu" aria-label="Show chats" onClick={() => setSidebarOpen(true)}>☰</button>
@@ -366,6 +407,7 @@ export default function App() {
           <button type="submit" disabled={!draft.trim() || busy || !provider}>Send</button>
         </form>
       </div>
+      )}
       <PlayerPanel
         nameInput={nameInput}
         onNameChange={setNameInput}
