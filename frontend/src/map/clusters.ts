@@ -1,4 +1,4 @@
-import type { EdgeKind, GraphEdge, GraphNode } from "../api";
+import type { GraphEdge, GraphNode } from "../api";
 import { groupOf } from "./palette";
 
 /** A hub's leaves of one kind of page, drawn as one "+N" node until opened. */
@@ -12,14 +12,16 @@ export interface Cluster {
 /** Leaves of one group around a hub collapse past this many; around the focus, past FOCUS_THRESHOLD. */
 const THRESHOLD = 8;
 const FOCUS_THRESHOLD = 30;
+const RING_THRESHOLD = 40;
 
 const SEP = "⁣";
 export const clusterKey = (hub: string, group: string) => `${SEP}${hub}${SEP}${group}`;
 
 /**
  * Folds pages linked to nothing on screen but one hub (leaves) into a single node per hub and kind of
- * page, so depth 2 around a monster or a city shows its shape instead of a hairball. Clusters whose key
- * is in `opened`, and leaves in `keep` (e.g. the selection), stay expanded.
+ * page, and a big outer ring into one node per kind of page, so depth 2 around a monster or a city
+ * shows its shape instead of a hairball. Clusters whose key is in `opened` stay open; pages in `keep`
+ * (those whose neighbours the user added) count as centres like the focus, so what they added shows.
  */
 export function collapseLeaves(nodes: GraphNode[], edges: GraphEdge[], focus: string | null, opened: Set<string>, keep: Set<string>) {
   const neighbours = new Map<string, Set<string>>();
@@ -45,16 +47,39 @@ export function collapseLeaves(nodes: GraphNode[], edges: GraphEdge[], focus: st
   const clusters = new Map<string, Cluster>();
   const hidden = new Map<string, string>();
   for (const [key, g] of groups) {
-    if (opened.has(key) || g.members.length <= (g.hub === focus ? FOCUS_THRESHOLD : THRESHOLD)) continue;
+    if (opened.has(key) || g.members.length <= (g.hub === focus || keep.has(g.hub) ? FOCUS_THRESHOLD : THRESHOLD)) continue;
     g.members.sort((a, b) => a.localeCompare(b));
     clusters.set(key, { key, hub: g.hub, label: `+${g.members.length} ${g.group.label.toLowerCase()}`, members: g.members });
+    for (const m of g.members) hidden.set(m, key);
+  }
+
+  // The outer ring: pages two or more steps from the focus and from anything the user expanded. Past
+  // RING_THRESHOLD of one kind (a monster's drops are each dropped by hundreds of other monsters), they
+  // become one node per kind, linked to each page they touch.
+  const centres = [...keep].filter((id) => byId.has(id));
+  if (focus && byId.has(focus)) centres.push(focus);
+  const near = new Set(centres);
+  for (const c of centres) for (const n of neighbours.get(c) ?? []) near.add(n);
+  const ring = new Map<string, { group: ReturnType<typeof groupOf>; members: string[] }>();
+  for (const n of nodes) {
+    if (near.has(n.id) || hidden.has(n.id)) continue;
+    const group = groupOf(n.folder);
+    const key = clusterKey("", group.id);
+    if (!ring.has(key)) ring.set(key, { group, members: [] });
+    ring.get(key)!.members.push(n.id);
+  }
+  for (const [key, g] of ring) {
+    if (opened.has(key) || g.members.length <= RING_THRESHOLD) continue;
+    g.members.sort((a, b) => a.localeCompare(b));
+    clusters.set(key, { key, hub: "", label: `+${g.members.length} more ${g.group.label.toLowerCase()}`, members: g.members });
     for (const m of g.members) hidden.set(m, key);
   }
   if (!clusters.size) return { nodes, edges, clusters, hidden };
 
   const outNodes: GraphNode[] = nodes.filter((n) => !hidden.has(n.id));
   const outEdges: GraphEdge[] = [];
-  const kinds = new Map<string, Map<string, number>>();
+  // Links into a cluster merge into one per page, kind and direction, labelled with how many they stand for.
+  const merged = new Map<string, GraphEdge & { count: number }>();
   for (const e of edges) {
     const s = hidden.get(e.source);
     const t = hidden.get(e.target);
@@ -62,24 +87,25 @@ export function collapseLeaves(nodes: GraphNode[], edges: GraphEdge[], focus: st
       outEdges.push(e);
       continue;
     }
-    // One edge per cluster, of the kind and direction most of its members' links have.
-    const key = s ?? t!;
-    const vote = `${s ? "in" : "out"}|${e.kind}`;
-    const tally = kinds.get(key) ?? kinds.set(key, new Map()).get(key)!;
-    tally.set(vote, (tally.get(vote) ?? 0) + 1);
+    const source = s ?? e.source;
+    const target = t ?? e.target;
+    if (source === target) continue;
+    const key = `${source}\u0000${target}\u0000${e.kind}`;
+    const m = merged.get(key);
+    if (m) m.count++;
+    else merged.set(key, { source, target, kind: e.kind, count: 1 });
   }
+  for (const { count, ...e } of merged.values()) outEdges.push(count > 1 ? { ...e, label: `${count} links` } : e);
   for (const c of clusters.values()) {
     const first = byId.get(c.members[0])!;
+    const list = `${c.members.slice(0, 6).join(", ")}${c.members.length > 6 ? "…" : ""}`;
     outNodes.push({
       id: c.key,
       folder: first.folder.split("/")[0],
-      summary: `${c.members.length} pages linked only to ${c.hub} here: ${c.members.slice(0, 6).join(", ")}${c.members.length > 6 ? "…" : ""}`,
+      summary: c.hub ? `${c.members.length} pages linked only to ${c.hub} here: ${list}` : `${c.members.length} pages two or more steps out: ${list}`,
       url: first.url,
       members: null,
     });
-    const [vote] = [...(kinds.get(c.key) ?? new Map([["out|mentions", 1]]))].sort((a, b) => b[1] - a[1])[0];
-    const [dir, kind] = vote.split("|") as ["in" | "out", EdgeKind];
-    outEdges.push(dir === "out" ? { source: c.hub, target: c.key, kind } : { source: c.key, target: c.hub, kind });
   }
   return { nodes: outNodes, edges: outEdges, clusters, hidden };
 }

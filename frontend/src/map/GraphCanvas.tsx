@@ -167,13 +167,16 @@ export default function GraphCanvas(props: CanvasProps) {
   useEffect(() => {
     const g = fg.current;
     if (!g || threeD) return;
-    g.d3Force("charge")?.strength?.(dag ? (nodes.length > 80 ? -70 : -160) : nodes.length > 300 ? -45 : -90);
+    const base = dag ? (nodes.length > 80 ? -70 : -160) : nodes.length > 300 ? -45 : -90;
+    // Groups and the focus push harder, so a group linked to the same pages as the focus doesn't sit on top of it.
+    g.d3Force("charge")?.strength?.(((n: Node) => (n.id === focus || clusterInfo?.(n) ? base * 8 : base)) as never);
     // A gentle pull to the middle, or pages with no links on screen (a quest needing nothing) drift off and the fit zooms out to nothing.
     g.d3Force("y", positions ? null : (forceY(0).strength(dag ? 0.1 : 0.03) as never));
     g.d3Force("x", dag || positions ? null : (forceX(0).strength(0.03) as never));
     g.d3ReheatSimulation();
     (g.d3Force("link") as unknown as { distance?: (d: number) => void } | undefined)?.distance?.(dag ? 30 : nodes.length > 300 ? 30 : 45);
-  }, [nodes.length, dag, threeD, positions]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodes, dag, threeD, positions, focus]);
 
   // The focus starts selected; only dim the rest once something else is picked or hovered.
   const active = hover ?? (selected !== focus ? selected : null);
@@ -260,7 +263,8 @@ export default function GraphCanvas(props: CanvasProps) {
       const r = radius(n);
       let text = labelOf(n);
       const bold = n.id === focus || n.id === selected;
-      const must = n.id === focus || n.id === selected || n.id === hover;
+      // Groups are few and only make sense with their count, so they're always named.
+      const must = n.id === focus || n.id === selected || n.id === hover || clusterOf(n) !== undefined;
       ctx.font = `${bold ? 600 : 400} ${fontSize}px system-ui, sans-serif`;
       let w = ctx.measureText(text).width;
       // Labels to the right of their dot (trees) run until something's in the way, then are cut with an

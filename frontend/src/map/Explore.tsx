@@ -90,10 +90,10 @@ export default function Explore({ state, onChange, onOpenQuestTree }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryKey]);
 
-  const keep = useMemo(() => new Set([...expanded, ...(selected ? [selected] : [])]), [expanded, selected]);
+  // Selecting doesn't regroup anything, so a click never moves the graph; only adding neighbours or opening a group does.
   const view = useMemo(
-    () => (grouping ? collapseLeaves(nodes, edges, state.focus, opened, keep) : { nodes, edges, clusters: new Map<string, Cluster>(), hidden: new Map<string, string>() }),
-    [grouping, nodes, edges, state.focus, opened, keep],
+    () => (grouping ? collapseLeaves(nodes, edges, state.focus, opened, expanded) : { nodes, edges, clusters: new Map<string, Cluster>(), hidden: new Map<string, string>() }),
+    [grouping, nodes, edges, state.focus, opened, expanded],
   );
 
   /** Adds a node's neighbours to what's on screen, keeping everything already there where it is. */
@@ -128,7 +128,7 @@ export default function Explore({ state, onChange, onOpenQuestTree }: Props) {
     const cluster = view.clusters.get(id);
     if (cluster) {
       setOpened((s) => new Set(s).add(cluster.key));
-      setSelected(cluster.hub);
+      setSelected(cluster.hub || null);
     } else {
       setSelected(id);
       expand(id);
@@ -243,7 +243,11 @@ export default function Explore({ state, onChange, onOpenQuestTree }: Props) {
         {cluster ? (
           <div className="node-details">
             <h3>{cluster.label}</h3>
-            <p className="node-folder">Linked only to <button className="link-button" onClick={() => select(cluster.hub)}>{cluster.hub}</button> on screen.</p>
+            <p className="node-folder">
+              {cluster.hub
+                ? <>Linked only to <button className="link-button" onClick={() => select(cluster.hub)}>{cluster.hub}</button> on screen.</>
+                : <>Pages two or more steps from {state.focus}, grouped so the pages nearer to it stand out.</>}
+            </p>
             <div className="node-actions">
               <button onClick={() => activate(cluster.key)}>Show all {cluster.members.length} on the graph</button>
             </div>
