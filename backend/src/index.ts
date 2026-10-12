@@ -8,7 +8,7 @@ import { getPlayer } from "./osrs/player.js";
 import { deletePlan, getPlan, isStepId, listPlanViews, markSeen, savePlan, summarise, viewPlan } from "./plans.js";
 import { providers } from "./providers/index.js";
 import { getSettings, MODEL_OPTIONS, SettingsPatch, updateSettings } from "./settings.js";
-import { EDGE_KINDS, hubPages, MAX_NODES, questTree, searchTitles, subgraph, wikiMap } from "./wiki/graph.js";
+import { EDGE_KINDS, hubPages, linksBetween, MAX_NODES, questTree, searchTitles, subgraph, warmWikiMap, wikiMap } from "./wiki/graph.js";
 import { startSync, wikiStatus } from "./wiki/service.js";
 
 const app = express();
@@ -81,6 +81,21 @@ app.get("/api/wiki/map", async (_req, res) => {
   const map = await wikiMap();
   if (!map) return res.status(404).json(NO_DB);
   res.json(map);
+});
+
+const LinksBetween = z.object({
+  from: z.string().trim().min(1).max(100),
+  to: z.string().trim().min(1).max(100),
+  kinds: z.string().optional().transform(list).pipe(z.array(z.enum(EDGE_KINDS)).min(1)),
+  limit: z.coerce.number().int().min(1).max(50).default(12),
+});
+
+app.get("/api/wiki/links-between", (req, res) => {
+  const q = LinksBetween.safeParse(req.query);
+  if (!q.success) return res.status(400).json({ error: q.error.message });
+  const links = linksBetween(q.data.from, q.data.to, q.data.kinds, q.data.limit);
+  if (!links) return res.status(404).json(NO_DB);
+  res.json(links);
 });
 
 app.get("/api/wiki/hubs", async (req, res) => {
@@ -262,4 +277,6 @@ app.listen(config.port, config.host, (err) => {
     process.exit(1);
   }
   console.log(`osrs-planner listening on http://${config.host}:${config.port}`);
+  // The wiki map's overview takes a few seconds to count; do it now rather than on its first visit.
+  warmWikiMap();
 });
