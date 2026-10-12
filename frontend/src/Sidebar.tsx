@@ -54,7 +54,9 @@ export default function Sidebar({ chats, activeId, mapOpen, open, onOpenMap, onS
       <div className={`scrim${open ? " show" : ""}`} onClick={onClose} aria-hidden />
       <aside className={`sidebar${open ? " open" : ""}`} aria-label="Chats">
         <button className="new-chat" onClick={onNew}>+ New chat</button>
-        <button className={`map-link${mapOpen ? " active" : ""}`} aria-current={mapOpen ? "page" : undefined} onClick={onOpenMap}>🗺️ Wiki map</button>
+        <button className={`map-link${mapOpen ? " active" : ""}`} aria-current={mapOpen ? "page" : undefined} onClick={onOpenMap}>
+          🗺️ Wiki map <span className="wip-tag">Work in progress</span>
+        </button>
         <nav>
           {chats.length === 0 && <p className="sidebar-empty">Your chats will show up here.</p>}
           {groups.map(([label, items]) => (

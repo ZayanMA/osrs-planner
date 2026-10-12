@@ -421,6 +421,11 @@ button.secondary { background: var(--surface-2); color: var(--text); }
 .map-link { width: 100%; background: none; color: var(--text); border: 1px solid var(--border); text-align: left; font-weight: 400; }
 .map-link:hover, .map-link.active { background: var(--surface-2); }
 .map-link.active { font-weight: 600; }
+.map-link { display: flex; align-items: center; gap: 6px; }
+.wip-tag {
+  margin-left: auto; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border);
+  color: var(--muted); font-size: 11px; font-weight: 400; white-space: nowrap;
+}
 
 .app.app-wide { max-width: none; height: 100vh; min-height: 0; padding-bottom: 8px; }
 .wiki-map { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
