@@ -134,8 +134,8 @@ export const tools: PlannerTool[] = [
       `Tables:\n${COMPACT_SCHEMA}\n${QUERY_EXTRA_TABLES}\n` +
       "Notes: pages.folder is e.g. 'quests', 'quests/miniquests', 'bosses', 'items/equipment/ring'. pages.members is 1, 0 or null. pages.variant is null for the normal, current in-game page; add variant IS NULL to leave out LMS, beta, Leagues and other variants. " +
       "out_of_date (pages, sections, training_methods) marks what the wiki warns may be outdated: say so if you use it. " +
-      "Never recommend obsolete_money_makers; if asked about one, say the wiki counts it obsolete and why. " +
-      "fields holds each page's infobox fields (e.g. 'combat', 'slot', 'melee strength', 'prayer bonus', 'high alch'; quests also 'quest points reward', 'difficulty'), " +
+      "Never recommend obsolete_money_makers; look a method up in both tables (UNION ALL) and say if it's obsolete and why. " +
+      "fields holds each page's infobox fields (e.g. 'combat', 'slot', 'melee strength', 'high alch'; quests also 'quest points reward', 'difficulty'), " +
       "one row per version on multi-version pages; num is the first number in value, for sorting and comparing. " +
       "Links point from source to target: 'Troll Stronghold' requires 'Death Plateau', and 'Death Plateau' required_for 'Troll Stronghold'. " +
       "links.kind is 'requires' (a quest's requirements: depth 1 for its own, 2+ for ones it inherits from those; also non-quest pages, so join pages to keep quests), " +

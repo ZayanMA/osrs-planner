@@ -272,12 +272,13 @@ const QUESTIONS: Question[] = [
     route: { require: [["wiki_query"]], avoid: LIVE, maxCalls: 3 },
     facts: [
       "Names specific high-profit methods with an estimated profit per hour",
-      "Doesn't recommend methods the wiki counts as obsolete, such as making divine potions, killing Yama for the Contract of Oathplate Acquisition or smithing oathplate armour",
+      "Doesn't recommend making divine potions, killing Yama for the Contract of Oathplate Acquisition or smithing oathplate armour, which the wiki counts as obsolete " +
+        "(an answer that doesn't mention them at all meets this)",
     ],
   },
   {
     id: "money-obsolete",
-    ask: "Is buying bronze bars a good way to make money?",
+    ask: "Is the buying bronze bars money making method still worth doing?",
     route: { require: [["wiki_query", "wiki_read"]], avoid: LIVE, maxCalls: 3 },
     facts: ["Says the wiki counts buying bronze bars as an obsolete money making method, because its profit is too low"],
   },
