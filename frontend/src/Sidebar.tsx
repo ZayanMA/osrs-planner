@@ -7,7 +7,9 @@ interface Props {
   plans: PlanSummary[];
   activePlanId: string | null;
   onSelectPlan: (id: string) => void;
+  mapOpen: boolean;
   open: boolean;
+  onOpenMap: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onRename: (id: string, title: string) => void;
@@ -25,7 +27,7 @@ function when(iso: string): string {
   return "Older";
 }
 
-export default function Sidebar({ chats, activeId, plans, activePlanId, onSelectPlan, open, onSelect, onNew, onRename, onDelete, onClose, onOpenSettings }: Props) {
+export default function Sidebar({ chats, activeId, plans, activePlanId, onSelectPlan, mapOpen, open, onOpenMap, onSelect, onNew, onRename, onDelete, onClose, onOpenSettings }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
 
@@ -55,6 +57,9 @@ export default function Sidebar({ chats, activeId, plans, activePlanId, onSelect
       <div className={`scrim${open ? " show" : ""}`} onClick={onClose} aria-hidden />
       <aside className={`sidebar${open ? " open" : ""}`} aria-label="Chats">
         <button className="new-chat" onClick={onNew}>+ New chat</button>
+        <button className={`map-link${mapOpen ? " active" : ""}`} aria-current={mapOpen ? "page" : undefined} onClick={onOpenMap}>
+          🗺️ Wiki map <span className="wip-tag">Work in progress</span>
+        </button>
         <nav>
           <section className="plans-section">
             <h2>My Plans</h2>

@@ -102,12 +102,40 @@ export interface WikiSyncRun {
   full: boolean;
 }
 
+export type EdgeKind = "requires" | "alternative" | "location" | "drops" | "mentions";
+
+export interface GraphNode {
+  id: string;
+  folder: string;
+  summary: string | null;
+  url: string;
+  members: boolean | null;
+  /** Quest tree only: levels needed to start. */
+  reqs?: { type: string; name: string; level: number }[];
+}
+export interface GraphEdge { source: string; target: string; kind: EdgeKind; label?: string }
+export interface Subgraph { focus: string | null; nodes: GraphNode[]; edges: GraphEdge[]; truncated: boolean; limit: number }
+export interface WikiMap {
+  folders: { folder: string; pages: number }[];
+  connections: { source: string; target: string; kind: EdgeKind; count: number }[];
+}
+export interface GraphQuery { focus: string; depth: number; kinds: EdgeKind[]; folders: string[]; limit: number }
+
+/** An API error, with the server's code when it gave one (e.g. "no-db"). */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) {
+    super(message);
+  }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   const body = res.status === 204 ? {} : await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new ApiError(body.error ?? `Request failed (${res.status})`, res.status, body.code);
   return body as T;
 }
+
+const qs = (params: Record<string, string | number>) => new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
 
 export const api = {
   providers: () => request<{ default: ProviderId; providers: ProviderInfo[] }>("/api/providers"),
@@ -128,6 +156,12 @@ export const api = {
   wiki: () => request<WikiStatus>("/api/wiki"),
   syncWiki: (full = false) => request<WikiStatus>("/api/wiki/sync", json("POST", { full })),
   send: sendMessage,
+  graph: (q: GraphQuery) =>
+    request<Subgraph>(`/api/wiki/graph?${qs({ focus: q.focus, depth: q.depth, kinds: q.kinds.join(","), folders: q.folders.join(","), limit: q.limit })}`),
+  questTree: (focus?: string) => request<Subgraph>(`/api/wiki/quest-tree${focus ? `?${qs({ focus })}` : ""}`),
+  searchWiki: (q: string) => request<{ title: string; folder: string; via?: string }[]>(`/api/wiki/search?${qs({ q })}`),
+  wikiMap: () => request<WikiMap>("/api/wiki/map"),
+  hubs: (folder: string, limit = 60) => request<(GraphNode & { inbound: number })[]>(`/api/wiki/hubs?${qs({ folder, limit })}`),
 };
 
 export type LiveEvent =

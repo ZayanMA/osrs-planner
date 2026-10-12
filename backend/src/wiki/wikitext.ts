@@ -86,6 +86,8 @@ const DROP = new Set([
   "instance", "average drop value", "droplogproject", "hasstrategy", "loctablehead", "loctablebottom",
   "namedref", "subject changes header", "subject changes footer", "hastask",
   "slayerdropvaluetable", "dangerous", "emoteclueheader",
+  // These list the page's own sources or uses with a live query; offline they only repeat its name.
+  "drop sources", "used in recommended equipment",
 ]);
 
 /** Shared drop tables a monster rolls on, by template name. */
@@ -101,6 +103,31 @@ const DROP_TABLES: Record<string, string> = {
 };
 
 /** Renders one template as text. Infoboxes are handled separately and render as nothing here. */
+/**
+ * Removes Gallery sections (images and their dates) and headings with nothing under them
+ * before the next heading of the same or a higher level (Notes, References...).
+ */
+function dropEmptyHeadings(text: string): string {
+  const lines = text.split("\n");
+  const level = (line: string) => /^(#{1,6}) /.exec(line)?.[1].length ?? 0;
+  const keep = lines.map(() => true);
+  for (let i = 0; i < lines.length; i++) {
+    const depth = level(lines[i]);
+    if (!depth || !/^#+ Gallery\b/.test(lines[i])) continue;
+    keep[i] = false;
+    for (let j = i + 1; j < lines.length && !(level(lines[j]) && level(lines[j]) <= depth); j++) keep[j] = false;
+  }
+  // Walk backwards so a heading whose only children were empty headings goes too.
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const depth = level(lines[i]);
+    if (!depth) continue;
+    let j = i + 1;
+    while (j < lines.length && (!keep[j] || !lines[j].trim())) j++;
+    if (j === lines.length || (level(lines[j]) && level(lines[j]) <= depth)) keep[i] = false;
+  }
+  return lines.filter((_, i) => keep[i]).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 function renderTemplate(t: Template): string {
   const { name, args, params } = t;
   const a0 = args[0] ?? "";
@@ -153,8 +180,10 @@ function renderTemplate(t: Template): string {
     case "subject changes": {
       const update = params.update ? ` (${params.update})` : "";
       // Template params skip the block-level pass, so list markers inside them are still wikitext.
-      const change = (params.change ?? "").replace(/^\*+\s*/gm, "- ").replace(/\n/g, "\n  ");
-      return `- ${params.date ?? ""}${update}: ${change}`;
+      // A one-line change written as a list item would otherwise read "date: - change".
+      const change = (params.change ?? "").replace(/^\*+\s*(?![^]*\n\*)/, "").replace(/^\*+\s*/gm, "- ").replace(/\n/g, "\n  ");
+      const when = params.date || update ? `${params.date ?? ""}${update}: `.trimStart() : "";
+      return `- ${when}${change}`;
     }
     case "locline": {
       const levels = params.levels ? ` (level ${params.levels})` : "";
@@ -162,9 +191,18 @@ function renderTemplate(t: Template): string {
     }
     case "emoteclue": {
       // An emote clue step an item is worn for; its cost params are GE prices, which aren't worth keeping.
+      // A bare {{EmoteClue}} on an item page looks its steps up live, so there's nothing to keep.
+      if (!params.emote) return "";
       const items = Object.entries(params).filter(([k, v]) => /^item\d+$/.test(k) && v).map(([, v]) => v);
       const tier = params.tier ? `${params.tier.charAt(0).toUpperCase()}${params.tier.slice(1)} emote clue` : "Emote clue";
       return `- ${tier}: ${params.emote ?? ""}${params.location ? ` at ${params.location}` : ""}${items.length ? `, wearing ${items.join(", ")}` : ""}`;
+    }
+    case "brimstone rarity": {
+      // The wiki works the key's rate out from the monster's combat level.
+      const level = Number(a0.replace(/,/g, ""));
+      if (!level) return a0;
+      const denom = level < 100 ? 0.2 * (level - 100) ** 2 + 100 : Math.max(50, -0.2 * level + 120);
+      return `1/${Math.round(denom)}`;
     }
     case "optimal quest":
       // The optimal quest guide's total experience in each skill after a quest.
@@ -440,6 +478,7 @@ export function convertWikitext(wikitext: string, title?: string): ConvertedPage
     .replace(/[ \t]+$/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  text = dropEmptyHeadings(text);
 
   const intro = text.split(/\n#/)[0].replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
   const summary = (intro.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? intro).slice(0, 300);

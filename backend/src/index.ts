@@ -8,6 +8,7 @@ import { getPlayer } from "./osrs/player.js";
 import { deletePlan, getPlan, isStepId, listPlanViews, markSeen, savePlan, summarise, viewPlan } from "./plans.js";
 import { providers } from "./providers/index.js";
 import { getSettings, MODEL_OPTIONS, SettingsPatch, updateSettings } from "./settings.js";
+import { EDGE_KINDS, hubPages, MAX_NODES, questTree, searchTitles, subgraph, wikiMap } from "./wiki/graph.js";
 import { startSync, wikiStatus } from "./wiki/service.js";
 
 const app = express();
@@ -38,6 +39,55 @@ app.post("/api/wiki/sync", async (req, res) => {
   const body = z.object({ full: z.boolean().optional() }).safeParse(req.body ?? {});
   if (!startSync(body.success ? !!body.data.full : false)) return res.status(409).json({ error: "A wiki sync is already running." });
   res.status(202).json(await wikiStatus());
+});
+
+// The wiki map: read-only views of wiki.db. 404 with code "no-db" when there's no current database to read.
+const NO_DB = { error: "There's no local wiki copy yet, or it's from an older version of the app. Download or resync it in Settings → Local wiki copy.", code: "no-db" };
+const list = (s: unknown) => (typeof s === "string" && s ? s.split(",").map((x) => x.trim()).filter(Boolean) : []);
+
+const GraphQuery = z.object({
+  focus: z.string().trim().min(1).max(200),
+  depth: z.coerce.number().int().min(1).max(3).default(1),
+  kinds: z.string().optional().transform((s) => (s === undefined ? ["requires", "alternative", "location", "drops"] : list(s)))
+    .pipe(z.array(z.enum(EDGE_KINDS))),
+  folders: z.string().optional().transform(list),
+  limit: z.coerce.number().int().min(1).max(MAX_NODES).default(500),
+});
+
+app.get("/api/wiki/graph", (req, res) => {
+  const q = GraphQuery.safeParse(req.query);
+  if (!q.success) return res.status(400).json({ error: q.error.message });
+  const graph = subgraph(q.data);
+  if (graph === null) return res.status(404).json(NO_DB);
+  if (graph === "not-found") return res.status(404).json({ error: `No page called "${q.data.focus}" in the local wiki copy.` });
+  res.json(graph);
+});
+
+app.get("/api/wiki/quest-tree", (req, res) => {
+  const focus = typeof req.query.focus === "string" && req.query.focus.trim() ? req.query.focus.trim() : null;
+  const graph = questTree(focus);
+  if (graph === null) return res.status(404).json(NO_DB);
+  if (graph === "not-found") return res.status(404).json({ error: `"${focus}" isn't a quest in the local wiki copy.` });
+  res.json(graph);
+});
+
+app.get("/api/wiki/search", (req, res) => {
+  const results = searchTitles(String(req.query.q ?? "").slice(0, 200));
+  if (results === null) return res.status(404).json(NO_DB);
+  res.json(results);
+});
+
+app.get("/api/wiki/map", async (_req, res) => {
+  const map = await wikiMap();
+  if (!map) return res.status(404).json(NO_DB);
+  res.json(map);
+});
+
+app.get("/api/wiki/hubs", async (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+  const pages = await hubPages(String(req.query.folder ?? ""), limit);
+  if (!pages) return res.status(404).json(NO_DB);
+  res.json(pages);
 });
 
 app.get("/api/player/:username",async (req, res) => {

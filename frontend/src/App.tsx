@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type ChatSummary, type Message, type Plan, type PlanSummary, type Player, type ProviderId, type ProviderInfo, type Source, type ToolStep } from "./api";
@@ -8,7 +8,12 @@ import SettingsDialog from "./SettingsDialog";
 import Sidebar from "./Sidebar";
 import { describeOutOfDate, SyncIndicator, useWikiStatus, wikiNeedsSync } from "./WikiSync";
 
+// The map and its graph libraries load only when it's opened, so they don't slow the chat down.
+const WikiMapView = lazy(() => import("./map/WikiMapView"));
+
 const STORAGE_KEY = "osrs-planner:prefs";
+
+const isMapHash = () => location.hash.startsWith("#/map");
 
 function loadPrefs(): { username?: string; provider?: ProviderId } {
   try {
@@ -142,6 +147,7 @@ export default function App() {
   const [planId, setPlanId] = useState<string | null>(planFromHash);
   // Plans with steps that ticked themselves since the player last looked, announced when the app opens.
   const [planNotices, setPlanNotices] = useState<PlanSummary[]>([]);
+  const [mapOpen, setMapOpen] = useState(isMapHash);
   const wiki = useWikiStatus();
   // The sync a dismissed out-of-date notice was about; a later sync brings it back when needed.
   const [wikiDismissed, setWikiDismissed] = useState<string | null>(null);
@@ -170,6 +176,22 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHash);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const onHash = () => setMapOpen(isMapHash());
+    addEventListener("hashchange", onHash);
+    return () => removeEventListener("hashchange", onHash);
+  }, []);
+
+  function openMap() {
+    setSidebarOpen(false);
+    if (!isMapHash()) location.hash = "#/map";
+  }
+
+  /** Back to the chat from the map, keeping the map's place in the history. */
+  function closeMap() {
+    if (isMapHash()) location.hash = "";
+  }
 
   function setActive(id: string | null) {
     activeRef.current = id;
@@ -216,6 +238,7 @@ export default function App() {
   async function selectChat(id: string) {
     setSidebarOpen(false);
     closePlan();
+    closeMap();
     if (id === activeRef.current) return;
     setActive(id);
     setMessages([]);
@@ -235,6 +258,7 @@ export default function App() {
   function newChat() {
     setSidebarOpen(false);
     closePlan();
+    closeMap();
     setActive(null);
     setMessages([]);
   }
@@ -320,13 +344,15 @@ export default function App() {
   const active = providers.find((p) => p.id === provider);
 
   return (
-    <div className="layout">
+    <div className={`layout${mapOpen ? " map-mode" : ""}`}>
       <Sidebar
         chats={chats}
-        activeId={planId ? null : activeId}
+        activeId={planId || mapOpen ? null : activeId}
         plans={plans}
         activePlanId={planId}
         onSelectPlan={openPlan}
+        mapOpen={mapOpen}
+        onOpenMap={openMap}
         open={sidebarOpen}
         onSelect={selectChat}
         onNew={newChat}
@@ -338,6 +364,21 @@ export default function App() {
           setSettingsOpen(true);
         }}
       />
+      {mapOpen ? (
+        <div className="app app-wide">
+          <header className="topbar">
+            <button className="menu" aria-label="Show chats" onClick={() => setSidebarOpen(true)}>☰</button>
+            <h1>Wiki map</h1>
+            <SyncIndicator status={wiki.status} onOpen={() => setSettingsOpen(true)} />
+            <button className="player-toggle" aria-label="Show your account" onClick={() => setPlayerOpen(true)}>
+              {player ? player.username : "Load name"}
+            </button>
+          </header>
+          <Suspense fallback={<p className="muted map-message">Loading the map…</p>}>
+            <WikiMapView wiki={wiki.status} player={player} onOpenSettings={() => setSettingsOpen(true)} />
+          </Suspense>
+        </div>
+      ) : (
       <div className="app">
         <header className="topbar">
           <button className="menu" aria-label="Show chats" onClick={() => setSidebarOpen(true)}>☰</button>
@@ -455,6 +496,7 @@ export default function App() {
           </>
         )}
       </div>
+      )}
       <PlayerPanel
         nameInput={nameInput}
         onNameChange={setNameInput}
