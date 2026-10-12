@@ -3,7 +3,7 @@ import { getPlayer } from "./osrs/player.js";
 import { readWikiPage, searchWiki, wikiUrl } from "./osrs/wiki.js";
 import { lookupPrice } from "./osrs/prices.js";
 import { SCHEMA } from "./wiki/db.js";
-import { findWiki, grepWiki, listWiki, mirrorAvailable, readWiki } from "./wiki/local.js";
+import { mirrorAvailable, readWiki } from "./wiki/local.js";
 import { databaseAvailable, queryWikiDb } from "./wiki/query.js";
 
 export interface Source {
@@ -34,16 +34,39 @@ interface ToolOutcome {
  */
 export interface PlannerTool<S extends z.ZodObject = z.ZodObject> {
   name: string;
+  /** Under MAX_DESCRIPTION_CHARS: Claude Code cuts longer ones off. */
   description: string;
+  /** Longer notes than the description has room for, returned instead of running the tool when it's called with help: true. */
+  help?: string;
   schema: S;
   /** Needs the local wiki copy; hidden until `npm run wiki:sync` has made one. */
   local?: boolean;
   run: (input: z.infer<S>) => Promise<ToolOutcome>;
 }
 
+/** Claude Code shows the model only this much of an MCP tool's description, so every description must fit. */
+export const MAX_DESCRIPTION_CHARS = 4096;
+
 function defineTool<S extends z.ZodObject>(t: PlannerTool<S>): PlannerTool {
+  if (t.description.length > MAX_DESCRIPTION_CHARS) {
+    console.warn(`${t.name}'s description is ${t.description.length} characters, over the ${MAX_DESCRIPTION_CHARS} Claude Code shows: move some of it to help.`);
+  }
   return t as unknown as PlannerTool;
 }
+
+/** SCHEMA without column types, which take room and say little ("Text comparisons ... ignore case" covers the collations). */
+const COMPACT_SCHEMA = SCHEMA
+  .replace(/^CREATE (VIRTUAL )?TABLE /gm, "")
+  .replace(/ (TEXT|INTEGER|REAL)( COLLATE NOCASE| PRIMARY KEY)?(?=[,)])/g, "")
+  .replace(/;$/gm, "")
+  .replace(/ USING fts5\(((?:\w+, )*\w+), content='(\w+)', content_rowid='(\w+)'.*$/m, " ($1): full-text index of $2 (rowid = $2.$3), words stemmed");
+
+/** Tables wiki_query adds to each query, besides SCHEMA. */
+const QUERY_EXTRA_TABLES =
+  "With username: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), player_skills (skill, level), " +
+  "player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
+  "Always: money_makers (page, url, activity, category, members, intensity, profit_per_hour, other_requirements) and " +
+  "money_maker_requirements (page, type: 'skill' | 'quest', name, level, optional: 1 if only recommended).";
 
 const username = z.string().min(1).max(12).describe("The player's OSRS username (RSN)");
 
@@ -91,12 +114,13 @@ export const tools: PlannerTool[] = [
     name: "wiki_query",
     description:
       "Run one read-only SQLite SELECT against a database built from the local OSRS Wiki copy. Returns columns and rows (at most 200 rows / ~10k characters; 'more' says if there were more). " +
-      "Use it for: money making methods with profit per hour (money_makers); skill training methods by level with XP/h (training_methods); the wiki's optimal quest order (quest_order); " +
-      "quest requirements and what quests unlock (requirements, links); monster and item stats (fields); drops and drop rates (drops); " +
-      "finding which section of which page covers a topic, without reading whole pages (sections_fts); and, with username, comparing any of these with the player's levels and quests.\n" +
-      "Pages are nodes and links are typed edges, so requirement and unlock chains can be followed with WITH RECURSIVE. Text comparisons on titles, fields and categories ignore case. Select pages.url for any page you cite.\n" +
-      `Schema:\n${SCHEMA}\n` +
-      "Notes: pages.folder is the wiki_list folder, e.g. 'quests', 'quests/miniquests', 'bosses', 'monsters', 'items/equipment/ring'. pages.members is 1, 0 or null. pages.variant is null for the normal, current in-game page, otherwise why it isn't one ('Last Man Standing', 'beta', 'Leagues', 'Deadman', 'interface', 'unobtainable', 'discontinued', 'Nightmare Zone', ...); add variant IS NULL to leave those out. " +
+      "Covers quest requirements and unlocks, item and monster stats, drops, page sections (full-text), training methods with XP/h, the optimal quest order " +
+      "and money makers with profit per hour; with username, the player's levels, quests and diaries. " +
+      "Pages are nodes and links typed edges, so chains can be followed WITH RECURSIVE. Text comparisons on titles, fields and categories ignore case. Select pages.url for any page you cite. " +
+      "sections_fts MATCH finds which section of which page covers something, without reading whole pages. " +
+      "help: true (no sql) returns more notes on the tables, and example queries.\n" +
+      `Tables:\n${COMPACT_SCHEMA}\n${QUERY_EXTRA_TABLES}\n` +
+      "Notes: pages.folder is e.g. 'quests', 'quests/miniquests', 'bosses', 'items/equipment/ring'. pages.members is 1, 0 or null. pages.variant is null for the normal, current in-game page; add variant IS NULL to leave out LMS, beta, Leagues and other variants. " +
       "fields holds each page's infobox fields (e.g. 'combat', 'hitpoints', 'slot', 'melee strength', 'ranged strength', 'prayer bonus', 'weight', 'high alch', 'release'; quests also have 'quest points reward', 'difficulty', 'length'), " +
       "one row per version on multi-version pages (version is null otherwise); num is the first number in value, for sorting and comparing. " +
       "Links point from source to target: 'Troll Stronghold' requires 'Death Plateau', and 'Death Plateau' required_for 'Troll Stronghold'. " +
@@ -108,11 +132,12 @@ export const tools: PlannerTool[] = [
       "with columns listing each one's missing skills (group_concat over requirements and player_skills: skill, level) and unfinished depth 1 prerequisite quests, " +
       "and only suggest quests the query checked, saying for each whether the player can start it. " +
       "requirements.type is 'skill' (name = skill), 'quest_points' or 'combat'; boostable is 1, 0 or null. drops.rate is the drop chance as a fraction (1 = always), version is the monster variant or drop table section. " +
-      "aliases maps redirects and abbreviations (e.g. 'DS2') to titles.\n" +
+      "aliases maps redirects and abbreviations (e.g. 'DS2') to titles.",
+    help:
       "sections holds every page's text split at its headings: idx is the wiki_read section number (0 is the introduction), path the headings above it and its own ('Rewards > Experience'), " +
       "text the section's own text without its subsections, chars its length. sections_fts is a full-text index of it (words are stemmed): " +
       "find which section of which page talks about something with sections_fts MATCH, rank by rank, and use snippet(sections_fts, 2, '', '', '…', 30) for a short excerpt " +
-      "instead of reading whole pages; then wiki_read that section, or select its text when it's short. " +
+      "instead of reading whole pages; then wiki_read that section, or select its text when it's short.\n" +
       "training_methods holds each training guide's methods (guide is the page, skill e.g. 'Agility', 'Melee', 'Cooking'; free-to-play guides are titled 'Free-to-play ... training'): " +
       "levels as written, min_level and max_level (null when open-ended), xp_per_hour as written and xp_rate (its highest number), details (other columns or the start of the section's text). " +
       "quest_order is the wiki's Optimal quest guide in order (position from 1, quest, quest_points, notes, location); it has about 240 rows and long notes, so select only the rows and columns you need; cite the url of the page 'Optimal quest guide'.\n" +
@@ -143,11 +168,13 @@ export const tools: PlannerTool[] = [
       "UNION SELECT l.target FROM links l JOIN leads_to ON l.source = leads_to.quest WHERE l.kind = 'required_for') " +
       "SELECT quest FROM leads_to JOIN pages p ON p.title = quest WHERE p.folder LIKE 'quests%'",
     schema: z.object({
-      sql: z.string().min(1),
+      sql: z.string().min(1).optional(),
       username: username.optional().describe("Adds the player_* tables for this player"),
+      help: z.boolean().optional(),
     }),
     local: true,
     run: async ({ sql, username }) => {
+      if (!sql) return { data: { error: "Give sql, or help: true for notes and examples." }, label: "Queried the wiki database", detail: "No query" };
       if (!databaseAvailable()) return { data: { error: "The wiki database hasn't been built yet: run a full wiki sync." }, label: "Queried the wiki database", detail: "No database" };
       const player = username ? await getPlayer(username) : undefined;
       if (username && !player) return notFound(username);
@@ -161,88 +188,14 @@ export const tools: PlannerTool[] = [
     },
   }),
   defineTool({
-    name: "wiki_list",
-    description:
-      "Browse the local copy of the OSRS Wiki, which is organised into topic folders (some nested, e.g. items/equipment/ring) of markdown pages. " +
-      "With no folder, lists every folder, what it holds and how many pages are in it and below it. " +
-      "With a folder, lists its subfolders and the titles of pages directly in it (300 at a time; use offset for more).",
-    schema: z.object({
-      folder: z.string().optional().describe("e.g. 'quests', 'bosses', 'concepts', 'items/equipment/ring'"),
-      offset: z.number().int().min(0).optional(),
-    }),
-    local: true,
-    run: async ({ folder, offset }) => {
-      const data = await listWiki(folder, offset);
-      return {
-        data,
-        label: folder ? `Listed the wiki's ${folder} pages` : "Listed the wiki's folders",
-        detail: "total" in data ? `${data.total} pages` : undefined,
-      };
-    },
-  }),
-  defineTool({
-    name: "wiki_find",
-    description:
-      "Find pages in the local copy of the OSRS Wiki by title, alias (including common misspellings and abbreviations like 'DS2') or text. " +
-      "Returns the best matches with their path, one-line summary and url. Optionally limited to one folder.",
-    schema: z.object({
-      query: z.string().min(1),
-      folder: z.string().optional(),
-      limit: z.number().int().min(1).max(30).optional(),
-    }),
-    local: true,
-    run: async ({ query, folder, limit }) => {
-      const data = await findWiki(query, folder, limit);
-      return {
-        data,
-        label: `Looked up "${query}" in the wiki${folder ? ` (${folder})` : ""}`,
-        detail: data.results.length ? `Best match: ${data.results[0].title}` : "No matches",
-      };
-    },
-  }),
-  defineTool({
-    name: "wiki_grep",
-    description:
-      "Search the local OSRS Wiki copy, optionally within one folder (and its subfolders). " +
-      "Each page starts with header fields from its infobox, like 'members: Yes', 'difficulty: Experienced' or 'combat: 83'; " +
-      "equipment also has its combat bonuses, e.g. 'slot: ring', 'melee strength: +12', 'ranged strength', 'magic damage', 'stab attack', 'slash defence', 'prayer bonus'; " +
-      "fields that differ between versions of a monster or item list each value with its version, e.g. 'combat: 732 (Post-quest), 392 (Dragon Slayer II)'. " +
-      "pattern is a case-insensitive regular expression matched against every line; returns matching lines grouped by page with its url, up to 3 per page (1 when filtering), 40 lines by default. " +
-      "fields and category filter pages by their header: fields maps a header field to a value it must contain ('Yes'), " +
-      "a number comparison any number in it must pass ('>100', '<=50') or an exact value ('=Melee'); category is an exact wiki category name. " +
-      "With only filters (no pattern), each match is one line of the page title, its filtered fields and its url, 30 pages by default. Also returns how many pages matched in total.",
-    schema: z.object({
-      pattern: z.string().min(1).optional(),
-      fields: z.record(z.string(), z.string()).optional().describe("e.g. { \"members\": \"Yes\", \"combat\": \">100\" }"),
-      category: z.string().optional().describe("e.g. 'Slayer monsters'"),
-      folder: z.string().optional(),
-      limit: z.number().int().min(1).max(100).optional(),
-    }),
-    local: true,
-    run: async ({ pattern, fields, category, folder, limit }) => {
-      if (!pattern && !fields && !category) return { data: { error: "Give a pattern, fields or category." }, label: "Searched the wiki", detail: "Nothing to search for" };
-      const data = await grepWiki({ pattern, fields, category, folder, limit });
-      const what = [
-        pattern && `/${pattern}/`,
-        category && `category ${category}`,
-        ...Object.entries(fields ?? {}).map(([k, v]) => `${k} ${/^[<>=]/.test(v) ? v : `= ${v}`}`),
-      ].filter(Boolean).join(", ");
-      return {
-        data,
-        label: `Searched the wiki${folder ? `'s ${folder}` : ""} for ${what}`,
-        detail: `${data.pagesMatched} page${data.pagesMatched === 1 ? "" : "s"} matched`,
-      };
-    },
-  }),
-  defineTool({
     name: "wiki_read",
     description:
-      "Read a page from the local OSRS Wiki copy by title, alias or path (case and folder don't need to be exact). " +
-      "Short pages come back whole. Longer ones return their header (url, categories, infobox fields), introduction and section outline, with the size of each section; " +
-      "the introduction often answers an overview question by itself. Otherwise read only the sections that answer the question, by passing section as a number or heading, or a list of them (e.g. [3, 'Rewards']); " +
-      "a section includes its subsections, and its size is shown in the outline, so pick the smallest ones that answer it. " +
-      `full: true returns the whole page (up to ${(14_000).toLocaleString("en-GB")} characters); only use it when the question needs the whole page. ` +
-      "headerOnly returns just the header and outline. If no page matches, returns the closest titles instead.",
+      "Read a page from the local OSRS Wiki copy by title, alias (abbreviations and common misspellings too) or path; case and folder don't need to be exact, and a miss returns the closest titles. " +
+      "Short pages come back whole. Longer ones return their header (url, categories, infobox fields), introduction and an outline with each section's size; " +
+      "the introduction often answers an overview question by itself. Otherwise pass section (a number or heading, or a list, e.g. [3, 'Rewards']) to read just those; " +
+      "a section includes its subsections, so pick the smallest ones that answer the question. " +
+      `full: true returns the whole page (up to ${(14_000).toLocaleString("en-GB")} characters); only use it when the question needs all of it. ` +
+      "headerOnly returns just the header and outline.",
     schema: z.object({
       page: z.string().min(1).describe("Title, alias or path, e.g. 'Dragon Slayer I', 'DS1' or 'quests/Dragon Slayer I.md'"),
       section: z.union([z.string(), z.number(), z.array(z.union([z.string(), z.number()])).max(6)]).optional(),
@@ -268,7 +221,9 @@ export const tools: PlannerTool[] = [
   }),
   defineTool({
     name: "wiki_search",
-    description: "Search the live Old School RuneScape Wiki (every page, always current). Returns page titles, urls and snippets. Pages in the local copy hold the same text, converted to markdown.",
+    description:
+      "Search the live Old School RuneScape Wiki (every page, always current). Returns page titles, urls and snippets. " +
+      "The local copy holds the same gameplay pages, converted to markdown: wiki_read finds them by title, alias or misspelling, and wiki_query's pages, aliases and sections_fts search them.",
     schema: z.object({ query: z.string().min(1) }),
     run: async ({ query }) => {
       const results = await searchWiki(query);
@@ -355,6 +310,9 @@ async function execute(name: string, rawInput: unknown): Promise<{ ok: boolean; 
 
   const parsed = t.schema.safeParse(rawInput);
   if (!parsed.success) return failed(name, `Invalid input: ${parsed.error.message}`);
+  if (t.help && (parsed.data as { help?: boolean }).help) {
+    return { ok: true, output: JSON.stringify({ help: t.help }), step: { name, label: `Read ${name}'s notes`, sources: [], ok: true } };
+  }
   try {
     const outcome = await t.run(parsed.data);
     return {

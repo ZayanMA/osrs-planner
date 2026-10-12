@@ -97,7 +97,8 @@ Set `ANTHROPIC_API_KEY` in `backend/.env`.
 Open **Settings → Local wiki copy → Download** in the app, or run:
 
 ```bash
-cd backend && npm run wiki:sync
+cd backend
+npm run wiki:sync
 ```
 
 This downloads the gameplay parts of the OSRS Wiki (quests, items, monsters, bosses, NPCs, skills, locations, minigames, diaries, guides, and game mechanics pages like quest points, Slayer or Ironman Mode) into `backend/data/wiki` as markdown files in topic folders, plus an index of titles, aliases, categories and summaries. Big topics are split into subfolders, so none holds more than about 2,000 pages:
@@ -110,7 +111,7 @@ Each page starts with its infobox as header fields (`combat: 732 (Post-quest), 3
 
 While the app is open it checks the wiki's recent changes every 15 minutes, asking only for changes since its last check. When pages in your copy have been edited on the wiki, a notice offers to sync them. While a sync runs, a small progress ring sits in the top bar: hover it for details, or click it to open Settings. The wiki's recent changes only go back about a month, so a sync of a copy older than 25 days lists every page's latest revision instead (a couple of minutes) and fetches only the ones that changed.
 
-Once it exists, the AI gets tools to browse, search, grep and read that copy, which is faster and more thorough than the live wiki. The grep tool can also filter pages by header field and category (e.g. members-only Slayer monsters over combat level 100). Reading a long page returns its introduction and an outline with the size of each section, so the AI can read just the sections it needs rather than the whole page.
+Once it exists, the AI gets two tools for it, which are faster and more thorough than the live wiki: `wiki_query` runs SQL against the database described below, and `wiki_read` reads a page by title, alias (including abbreviations like "DS2" and common misspellings) or path, suggesting the closest titles when nothing matches. Claude Code only shows the model the first 4,096 characters of a tool's description, so `wiki_query`'s describes the tables briefly and returns longer notes and example queries when called with `help: true`. Reading a long page returns its introduction and an outline with the size of each section, so the AI can read just the sections it needs rather than the whole page.
 
 Each sync also builds `backend/data/wiki/wiki.db`, a SQLite database of the same pages: pages and their typed links (quest requirements and unlocks, NPC locations, mentions) form a graph, alongside tables of infobox fields (one row per version, with numbers parsed out), categories, drops with rates, quest skill requirements, and every page split into sections with a full-text index, so the AI can find which section of which page covers something without reading whole pages. The training guides' methods (level range, XP per hour) and the optimal quest guide's order are tables too. The AI queries it with read-only SQL, optionally joined with your account's levels, quests and diaries, so it can answer questions like "which quests unlock the most that I can start now" or "best melee ring" in one query and decide for itself how to rank the results. The live wiki tools stay available for pages the copy leaves out. Wiki content is [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/), so keep the copy for your own use.
 

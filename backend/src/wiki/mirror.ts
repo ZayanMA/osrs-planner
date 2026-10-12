@@ -46,7 +46,7 @@ const ITEM_SKILLS = [
   "Firemaking", "Hunter", "Runecraft", "Prayer", "Magic", "Thieving", "Agility", "Slayer", "Sailing",
 ];
 
-/** What each folder holds, shown to the model by wiki_list. */
+/** What each folder holds, listed after a full sync (see cli.ts). */
 export const FOLDERS: Record<string, string> = {
   quests: "Quests, with requirements, items needed, rewards and walkthroughs",
   "quests/miniquests": "Miniquests",

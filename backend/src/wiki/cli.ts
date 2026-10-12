@@ -28,8 +28,9 @@ async function main() {
   }
   console.log(`Mirrored ${result.pages} pages into ${WIKI_DIR}:`);
   const counts = folderCounts((await readIndex())?.pages ?? []);
-  for (const folder of [...Object.keys(PARENT_FOLDERS), ...Object.keys(FOLDERS)].sort()) {
-    console.log(`  ${folder.padEnd(28)} ${counts.get(folder) ?? 0}`);
+  const holds = { ...PARENT_FOLDERS, ...FOLDERS };
+  for (const folder of Object.keys(holds).sort()) {
+    console.log(`  ${folder.padEnd(28)} ${String(counts.get(folder) ?? 0).padStart(5)}  ${holds[folder]}`);
   }
 }
 
