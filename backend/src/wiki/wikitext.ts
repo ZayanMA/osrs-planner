@@ -12,6 +12,9 @@ interface Template {
   params: Record<string, string>;
 }
 
+/** How a line holding the wiki's {{Obsolete}} notice starts; sections.ts finds the parts of a page it covers by it. */
+export const OUT_OF_DATE = "Out of date:";
+
 /** Index just past the "}}" / "]]" that closes the opener at `start`, or -1. */
 function findClose(text: string, start: number, open: string, close: string): number {
   let depth = 0;
@@ -175,6 +178,11 @@ function renderTemplate(t: Template): string {
     }
     case "mmgsection":
       return a0; // The guide's name; its other params only say which monster.
+    case "obsolete": {
+      // The notice the wiki puts on a page or section an update has made unreliable; on its own line, so it reads as one.
+      const update = params.update ? ` (${params.update.replace(/^Update:/i, "")})` : "";
+      return `\n${OUT_OF_DATE} the wiki warns this may no longer be accurate after an update${update}.${a0 ? ` Reason: ${a0}` : ""}\n`;
+    }
     case "dropslineclue":
       return `- Clue scroll (${params.type ?? a0})${params.rarity ? ` (${params.rarity})` : ""}`;
     case "subject changes": {

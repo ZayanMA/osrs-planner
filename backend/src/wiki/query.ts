@@ -72,7 +72,7 @@ export async function queryWikiDb(sql: string, player?: Player): Promise<QueryRe
     file: dbPath(),
     sql: statement,
     player,
-    moneyMakers: /\bmoney_maker/i.test(statement) ? await loadMoneyMakers() : undefined,
+    moneyMakers: /money_maker/i.test(statement) ? await loadMoneyMakers() : undefined,
     maxRows: MAX_ROWS,
   });
   if ("error" in result) return result;

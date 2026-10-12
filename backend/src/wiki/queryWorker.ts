@@ -11,13 +11,21 @@ function run({ file, sql, player, moneyMakers, maxRows }: QueryJob) {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     if (moneyMakers) {
+      // Obsolete guides get a table of their own, so a query ranking money_makers can't recommend one by accident.
+      const columns = "page TEXT COLLATE NOCASE, url TEXT, activity TEXT, category TEXT, members INTEGER, intensity TEXT, profit_per_hour INTEGER, " +
+        "recurring INTEGER, profit_per_run INTEGER, run_minutes REAL, recurrence TEXT, other_requirements TEXT";
       db.exec(`
-        CREATE TEMP TABLE money_makers (page TEXT COLLATE NOCASE, url TEXT, activity TEXT, category TEXT, members INTEGER, intensity TEXT, profit_per_hour INTEGER, other_requirements TEXT);
+        CREATE TEMP TABLE money_makers (${columns});
+        CREATE TEMP TABLE obsolete_money_makers (${columns}, reason TEXT);
         CREATE TEMP TABLE money_maker_requirements (page TEXT COLLATE NOCASE, type TEXT, name TEXT COLLATE NOCASE, level INTEGER, optional INTEGER);`);
-      const guide = db.prepare("INSERT INTO money_makers VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+      const guide = db.prepare("INSERT INTO money_makers VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      const obsolete = db.prepare("INSERT INTO obsolete_money_makers VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
       const req = db.prepare("INSERT INTO money_maker_requirements VALUES (?, ?, ?, ?, ?)");
       for (const m of moneyMakers) {
-        guide.run(m.page, wikiUrl(m.page), m.activity, m.category, Number(m.members), m.intensity, m.profitPerHour, m.otherRequirements);
+        const row = [m.page, wikiUrl(m.page), m.activity, m.category, Number(m.members), m.intensity, m.profitPerHour,
+          Number(m.recurring), m.profitPerRun, m.runMinutes, m.recurrence, m.otherRequirements];
+        if (m.obsolete) obsolete.run(...row, m.obsolete);
+        else guide.run(...row);
         for (const s of m.skills) req.run(m.page, "skill", s.name, s.level ?? null, Number(s.optional));
         for (const q of m.quests) req.run(m.page, "quest", q.name, null, Number(q.optional));
       }

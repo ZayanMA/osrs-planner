@@ -4,6 +4,8 @@
  * training_methods and quest_order tables in wiki.db.
  */
 
+import { OUT_OF_DATE } from "./wikitext.js";
+
 export interface Section {
   /** 0 is the intro before the first heading; headings count from 1, as wiki_read numbers them. */
   index: number;
@@ -55,6 +57,23 @@ export function sectionsOf(text: string): Section[] {
 export function ownText(text: string, s: Section): string {
   const from = s.index === 0 ? s.start : text.indexOf("\n", s.start) + 1 || s.ownEnd;
   return text.slice(from, s.ownEnd).trim();
+}
+
+const NOTICE = new RegExp(`^${OUT_OF_DATE}`, "m");
+
+/** The sections holding the wiki's out-of-date notice, in their own text. */
+export function noticeSections(text: string, sections = sectionsOf(text)): Section[] {
+  return sections.filter((s) => NOTICE.test(ownText(text, s)));
+}
+
+/** Indexes of the sections an out-of-date notice covers: its own and its subsections, or all of them when it's in the introduction. */
+export function outOfDateSections(text: string, sections = sectionsOf(text)): Set<number> {
+  const covered = new Set<number>();
+  for (const n of noticeSections(text, sections)) {
+    if (n.index === 0) return new Set(sections.map((s) => s.index));
+    for (const s of sections) if (s.start >= n.start && s.start < n.end) covered.add(s.index);
+  }
+  return covered;
 }
 
 export interface Table {
@@ -130,6 +149,8 @@ export interface TrainingMethod {
   xpPerHour: string | null;
   xpRate: number | null;
   details: string;
+  /** The wiki warns that the method's section may be out of date. */
+  outOfDate: boolean;
 }
 
 const DETAILS_CHARS = 200;
@@ -141,6 +162,7 @@ const clip = (s: string, n = DETAILS_CHARS) => (s.length > n ? `${s.slice(0, n -
  */
 export function trainingMethods(text: string): TrainingMethod[] {
   const sections = sectionsOf(text);
+  const stale = outOfDateSections(text, sections);
   const methods: TrainingMethod[] = [];
   for (const s of sections.slice(1)) {
     const m = /^Levels?\s+([^:]+):\s*(.+)$/i.exec(s.heading);
@@ -150,7 +172,7 @@ export function trainingMethods(text: string): TrainingMethod[] {
     const xp = xpRate(own);
     methods.push({
       section: s.path, method: m[2].trim(), levels: m[1].trim(), minLevel: range.min, maxLevel: range.max,
-      xpPerHour: xp?.[0] ?? null, xpRate: xp?.[1] ?? null, details: clip(own),
+      xpPerHour: xp?.[0] ?? null, xpRate: xp?.[1] ?? null, details: clip(own), outOfDate: stale.has(s.index),
     });
   }
   for (const t of tablesOf(text, sections)) {
@@ -171,7 +193,7 @@ export function trainingMethods(text: string): TrainingMethod[] {
         // A bare number ("1" in a Floor column) means little without its column.
         method: /^\d+$/.test(name) ? `${t.header[nameCol]} ${name}` : name,
         levels: row[levelCol], minLevel: range.min, maxLevel: range.max,
-        xpPerHour: xpCell || null, xpRate: xp?.[1] ?? null, details: clip(rest),
+        xpPerHour: xpCell || null, xpRate: xp?.[1] ?? null, details: clip(rest), outOfDate: stale.has(t.section.index),
       });
     }
   }
