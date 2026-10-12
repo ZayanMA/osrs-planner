@@ -49,7 +49,7 @@ function useWidth<T extends HTMLElement>() {
 const MIN_TILE_AREA = 72 * 40;
 /** The "smaller folders" tile's path, so it can't clash with a real folder's. */
 const SMALL = "\u0000small";
-const labelled = (l: { x0: number; x1: number; y0: number; y1: number }) => l.x1 - l.x0 > 40 && l.y1 - l.y0 > 22;
+const labelled = (l: { x0: number; x1: number; y0: number; y1: number }) => l.x1 - l.x0 > 44 && l.y1 - l.y0 > 28;
 
 function Treemap({ root, onOpen }: { root: Folder; onOpen: (f: Folder) => void }) {
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -199,7 +199,7 @@ function Matrix({ map, onPick, onExplore }: { map: WikiMap; onPick: (folder: str
                 {folders.map((to) => {
                   const m = counts.get(`${from}|${to}`);
                   const n = sum(m);
-                  const detail = m ? [...m].map(([k, v]) => `${v.toLocaleString()} ${EDGE_STYLES[k].label.toLowerCase()}`).join(", ") : "none";
+                  const detail = m ? [...m].map(([k, v]) => countText(k, v)).join(", ") : "none";
                   const key = `${from}|${to}`;
                   return (
                     <td
@@ -255,9 +255,12 @@ function Matrix({ map, onPick, onExplore }: { map: WikiMap; onPick: (folder: str
   function describe(key: string) {
     const [from, to] = key.split("|");
     const m = counts.get(key);
-    return `${from} → ${to}: ${m ? [...m].map(([k, v]) => `${v.toLocaleString()} ${EDGE_STYLES[k].label.toLowerCase()}`).join(", ") : "no links"}`;
+    return `${from} → ${to}: ${m ? [...m].map(([k, v]) => countText(k, v)).join(", ") : "no links"}`;
   }
 }
+
+/** "3,494 location links", "12 wiki links". */
+const countText = (k: EdgeKind, v: number) => `${v.toLocaleString()} ${k === "mentions" ? "wiki" : EDGE_STYLES[k].label.toLowerCase()} link${v === 1 ? "" : "s"}`;
 
 /** A count short enough for a 26px cell: 7, 120, 4.3k, 12k. */
 function short(n: number): string {

@@ -169,9 +169,9 @@ export default function Explore({ state, onChange, onOpenQuestTree }: Props) {
             {LIMITS.map((l) => <option key={l} value={l}>{l.toLocaleString()} pages</option>)}
           </select>
         </label>
-        <label className="check" title="Pages linked to nothing on screen but one hub are folded into one node per kind of page">
+        <label className="check" title="A hub's pages that link to nothing else on screen, and big sets of pages two or more steps out, fold into one node per kind of page">
           <input type="checkbox" checked={grouping} onChange={(e) => setGrouping(e.target.checked)} />
-          Group a hub's single-link pages
+          Fold big sets of pages into "+N" groups
         </label>
         <fieldset>
           <legend>Links</legend>
@@ -199,7 +199,7 @@ export default function Explore({ state, onChange, onOpenQuestTree }: Props) {
           {grouping && (
             <div className="map-size-legend">
               <span className="map-cluster-sample" aria-hidden />
-              <span>Dashed ring: a group of pages linked only to one hub. Double-click it to show them.</span>
+              <span>Dashed ring: a group of pages, e.g. those linked only to one hub. Double-click it to show them.</span>
             </div>
           )}
         </fieldset>

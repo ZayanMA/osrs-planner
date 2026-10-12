@@ -64,6 +64,7 @@
   .map-controls.map-controls-narrow { order: -2; overflow: visible; padding: 0; gap: 0; }
   .map-controls-narrow summary { padding: 10px 12px; cursor: pointer; font-weight: 600; }
   .map-controls-body { display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px; }
-  .map-intro { flex-direction: column; }
+  .map-intro { flex-direction: column; gap: 6px; }
+  .map-intro li:not(.current) { display: none; }
   .map-graph-hint { right: 8px; max-width: calc(100% - 16px); bottom: 8px; }
 }

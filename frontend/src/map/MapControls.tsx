@@ -19,11 +19,10 @@ function useNarrow(): boolean {
  */
 export default function MapControls({ label, summary = "Filters and options", children }: { label: string; summary?: string; children: ReactNode }) {
   const narrow = useNarrow();
-  const [open, setOpen] = useState(false);
   if (!narrow) return <aside className="map-controls" aria-label={label}>{children}</aside>;
   return (
     <aside className="map-controls map-controls-narrow" aria-label={label}>
-      <details open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <details>
         <summary>{summary}</summary>
         <div className="map-controls-body">{children}</div>
       </details>
