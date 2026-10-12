@@ -16,7 +16,7 @@ export const DB_FILE = "wiki.db";
 export const dbPath = (dir = WIKI_DIR) => path.join(dir, DB_FILE);
 
 /** Bump when SCHEMA or what's extracted changes, so the next sync rebuilds the database from scratch. */
-const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 5;
 
 /** Whether the mirror has a database an incremental sync can update. */
 export function dbIsCurrent(dir = WIKI_DIR): boolean {

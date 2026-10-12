@@ -4,7 +4,9 @@ import type { ChatSummary } from "./api";
 interface Props {
   chats: ChatSummary[];
   activeId: string | null;
+  mapOpen: boolean;
   open: boolean;
+  onOpenMap: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onRename: (id: string, title: string) => void;
@@ -22,7 +24,7 @@ function when(iso: string): string {
   return "Older";
 }
 
-export default function Sidebar({ chats, activeId, open, onSelect, onNew, onRename, onDelete, onClose, onOpenSettings }: Props) {
+export default function Sidebar({ chats, activeId, mapOpen, open, onOpenMap, onSelect, onNew, onRename, onDelete, onClose, onOpenSettings }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
 
@@ -52,6 +54,7 @@ export default function Sidebar({ chats, activeId, open, onSelect, onNew, onRena
       <div className={`scrim${open ? " show" : ""}`} onClick={onClose} aria-hidden />
       <aside className={`sidebar${open ? " open" : ""}`} aria-label="Chats">
         <button className="new-chat" onClick={onNew}>+ New chat</button>
+        <button className={`map-link${mapOpen ? " active" : ""}`} aria-current={mapOpen ? "page" : undefined} onClick={onOpenMap}>🗺️ Wiki map</button>
         <nav>
           {chats.length === 0 && <p className="sidebar-empty">Your chats will show up here.</p>}
           {groups.map(([label, items]) => (
