@@ -465,6 +465,20 @@ try {
   check(!dbIsCurrent(), "a missing database isn't current");
   check((await wikiStatus()).needsDatabase, "the app says a missing database needs a full sync");
   check((await syncWiki()).mode === "full", "a sync rebuilds a missing database in full");
+
+  console.log("Converter leftovers");
+  const { convertWikitext } = await import("./wikitext.js");
+  const md = convertWikitext([
+    "Intro.", "==Drops==", "{{DropsLine|name=Brimstone key|quantity=1|rarity={{Brimstone rarity|732}}}}",
+    "{{DropsLine|name=Brimstone key|quantity=1|rarity={{Brimstone rarity|86}}}}",
+    "==Treasure Trails==", "{{EmoteClue}}", "==Item sources==", "{{Drop sources|Fake}}",
+    "==Changes==", "{{Subject changes|date=1 May 2020|change=* Renamed.}}", "{{Subject changes|change=Value changed.}}",
+    "===Gallery (historical)===", "{|", "|[[File:Fake.png]]", "|-", "|2004 – present", "|}",
+    "==Notes==", "==References==", "{{Reflist}}",
+  ].join("\n")).markdown;
+  check(md.includes("Brimstone key × 1 (1/50)") && md.includes("Brimstone key × 1 (1/139)"), "brimstone key rates are worked out from the combat level");
+  check(!/Treasure Trails|Item sources|Gallery|Notes|References|2004/.test(md), `empty sections and galleries are dropped (got ${JSON.stringify(md)})`);
+  check(md.includes("- 1 May 2020: Renamed.") && md.includes("\n- Value changed."), "changes read cleanly with and without a date");
 } finally {
   await rm(tmp, { recursive: true, force: true });
 }
