@@ -2,6 +2,7 @@ import { z } from "zod";
 import { getPlayer } from "./osrs/player.js";
 import { readWikiPage, searchWiki, wikiUrl } from "./osrs/wiki.js";
 import { lookupPrice } from "./osrs/prices.js";
+import { createPlan, editPlan, getPlan, listPlanViews, PlanEdit, savePlan, StepInput, viewPlan, type PlanView } from "./plans.js";
 import { SCHEMA } from "./wiki/db.js";
 import { mirrorAvailable, readWiki } from "./wiki/local.js";
 import { databaseAvailable, queryWikiDb } from "./wiki/query.js";
@@ -18,6 +19,8 @@ export interface ToolStep {
   detail?: string;
   sources: Source[];
   ok: boolean;
+  /** A plan the call saved or changed, for the UI to link to. */
+  plan?: { id: string; title: string };
 }
 
 interface ToolOutcome {
@@ -26,6 +29,13 @@ interface ToolOutcome {
   label: string;
   detail?: string;
   sources?: Source[];
+  plan?: { id: string; title: string };
+}
+
+/** What the conversation a tool runs in knows: the player's account and the chat. */
+export interface ToolContext {
+  username?: string;
+  chatId?: string;
 }
 
 /**
@@ -41,7 +51,9 @@ export interface PlannerTool<S extends z.ZodObject = z.ZodObject> {
   schema: S;
   /** Needs the local wiki copy; hidden until `npm run wiki:sync` has made one. */
   local?: boolean;
-  run: (input: z.infer<S>) => Promise<ToolOutcome>;
+  /** Saves something (only ever under the plans directory); every other tool only reads. */
+  writes?: boolean;
+  run: (input: z.infer<S>, context: ToolContext) => Promise<ToolOutcome>;
 }
 
 /** Claude Code shows the model only this much of an MCP tool's description, so every description must fit. */
@@ -271,7 +283,112 @@ export const tools: PlannerTool[] = [
       };
     },
   }),
+  defineTool({
+    name: "create_plan",
+    description:
+      "Save a goal plan to the player's My Plans: a checklist of everything still needed to reach a goal (a quest, boss, money maker, item, unlock). " +
+      "Build the steps from the wiki first: wiki_query with username over requirements, money_maker_requirements and the recursive links kind = 'requires' quest tree, " +
+      "so you can leave out what the account already has. One step per thing to do: a quest, one skill level target ('Reach 70 Ranged', with a training method in notes), a diary tier, an item to get. " +
+      "Give a step a check when the account can show it's done (skill, quest, diary, combat, quest_points): those steps tick themselves. Leave check out for items, POH setup and other things only the player can tick. " +
+      "Use exact wiki quest titles in quest checks. Order steps so prerequisites come first (quest_order helps for quests) and set dependsOn to the ids of steps that must be done first. " +
+      "Check list_plans first so you don't make a duplicate. Returns the plan with each step's status and a link to it in the app; link to the plan in your reply.",
+    schema: z.object({
+      title: z.string().trim().min(1).max(80).describe("Short name, e.g. 'Unlock Vorkath'"),
+      goal: z.string().trim().min(1).max(500).describe("What the player asked for"),
+      steps: z.array(StepInput).min(1).max(80),
+      username: username.optional().describe("The account to track; defaults to the player's"),
+    }),
+    writes: true,
+    run: async ({ title, goal, steps, username }, ctx) => {
+      const { plan, warnings } = await createPlan({ title, goal, steps, username: username ?? ctx.username, chatId: ctx.chatId });
+      const view = await viewPlan(plan);
+      return {
+        data: { ...planForModel(view), warnings: warnings.length ? warnings : undefined },
+        label: `Saved plan: ${plan.title}`,
+        detail: progressDetail(view),
+        plan: { id: plan.id, title: plan.title },
+      };
+    },
+  }),
+  defineTool({
+    name: "list_plans",
+    description: "List the player's saved plans (My Plans): id, title, tracked username and progress. Use before making a plan, or when the player mentions one.",
+    schema: z.object({}),
+    run: async () => {
+      const plans = await listPlanViews();
+      return {
+        data: plans.map((p) => ({ id: p.id, title: p.title, goal: p.goal, username: p.username, link: planLink(p.id), progress: p.progress })),
+        label: "Checked your plans",
+        detail: `${plans.length} plan${plans.length === 1 ? "" : "s"}`,
+      };
+    },
+  }),
+  defineTool({
+    name: "get_plan",
+    description:
+      "Read one saved plan with every step's status against its tracked account: done (ticked by hand), auto (the account shows it's done), blocked (waiting on dependsOn), or todo; " +
+      "check_unknown says when a check couldn't run (no WikiSync data). Use it for \"what's next on my plan?\".",
+    schema: z.object({ id: z.string().describe("Plan id from list_plans") }),
+    run: async ({ id }) => {
+      const plan = await getPlan(id);
+      if (!plan) return { data: { error: `No plan with id ${id}. Use list_plans for ids.` }, label: "Tried to read a plan", detail: "Not found" };
+      const view = await viewPlan(plan);
+      return {
+        data: planForModel(view),
+        label: `Read plan: ${plan.title}`,
+        detail: progressDetail(view),
+        plan: { id: plan.id, title: plan.title },
+      };
+    },
+  }),
+  defineTool({
+    name: "update_plan",
+    description:
+      "Change a saved plan when the player asks: rename it, add steps (after a step id, or at the end), edit steps (text, notes, sources, check, dependsOn, done), remove steps, or reorder them " +
+      "(order: every step id). Steps are as in create_plan. Read the plan with get_plan first so you have its step ids.",
+    schema: z.object({ id: z.string().describe("Plan id"), ...PlanEdit.shape }),
+    writes: true,
+    run: async ({ id, ...edit }) => {
+      const plan = await getPlan(id);
+      if (!plan) return { data: { error: `No plan with id ${id}. Use list_plans for ids.` }, label: "Tried to update a plan", detail: "Not found" };
+      const warnings = await editPlan(plan, edit);
+      await savePlan(plan);
+      const view = await viewPlan(plan);
+      return {
+        data: { ...planForModel(view), warnings: warnings.length ? warnings : undefined },
+        label: `Updated plan: ${plan.title}`,
+        detail: progressDetail(view),
+        plan: { id: plan.id, title: plan.title },
+      };
+    },
+  }),
 ];
+
+/** Where a plan opens in the app; the UI handles these links itself. */
+const planLink = (id: string) => `#plan/${id}`;
+
+const progressDetail = (v: PlanView) => `${v.progress.done} / ${v.progress.total} steps done${v.username ? `, tracking ${v.username}` : ""}`;
+
+function planForModel(v: PlanView) {
+  return {
+    id: v.id,
+    title: v.title,
+    goal: v.goal,
+    username: v.username,
+    link: planLink(v.id),
+    progress: v.progress,
+    account: v.account,
+    steps: v.steps.map((s) => ({
+      id: s.id,
+      text: s.text,
+      notes: s.notes,
+      check: s.check,
+      dependsOn: s.dependsOn,
+      status: s.autoDone ? "auto" : s.done ? "done" : s.blockedBy.length ? "blocked" : "todo",
+      check_unknown: s.checkStatus === "unknown" ? s.checkNote : undefined,
+    })),
+  };
+}
 
 /** The tools to offer right now: the local-wiki ones only once a copy has been synced. */
 export function activeTools(): PlannerTool[] {
@@ -297,13 +414,13 @@ export function onToolCall(listener: (call: ToolCall) => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export async function runTool(name: string, rawInput: unknown): Promise<{ ok: boolean; output: string; step: ToolStep }> {
-  const result = await execute(name, rawInput);
+export async function runTool(name: string, rawInput: unknown, context: ToolContext = {}): Promise<{ ok: boolean; output: string; step: ToolStep }> {
+  const result = await execute(name, rawInput, context);
   for (const l of listeners) l({ name, input: rawInput, outputChars: result.output.length, output: result.output, ok: result.ok });
   return result;
 }
 
-async function execute(name: string, rawInput: unknown): Promise<{ ok: boolean; output: string; step: ToolStep }> {
+async function execute(name: string, rawInput: unknown, context: ToolContext): Promise<{ ok: boolean; output: string; step: ToolStep }> {
   const t = activeTools().find((x) => x.name === name);
   const failed = (label: string, output: string) => ({ ok: false, output, step: { name, label, detail: output, sources: [], ok: false } });
   if (!t) return failed(name, `Unknown tool: ${name}`);
@@ -314,11 +431,11 @@ async function execute(name: string, rawInput: unknown): Promise<{ ok: boolean; 
     return { ok: true, output: JSON.stringify({ help: t.help }), step: { name, label: `Read ${name}'s notes`, sources: [], ok: true } };
   }
   try {
-    const outcome = await t.run(parsed.data);
+    const outcome = await t.run(parsed.data, context);
     return {
       ok: true,
       output: JSON.stringify(outcome.data),
-      step: { name, label: outcome.label, detail: outcome.detail, sources: outcome.sources ?? [], ok: true },
+      step: { name, label: outcome.label, detail: outcome.detail, sources: outcome.sources ?? [], ok: true, plan: outcome.plan },
     };
   } catch (err) {
     return failed(name, `Tool failed: ${err instanceof Error ? err.message : String(err)}`);

@@ -570,14 +570,14 @@ async function runOnce(q: Question, provider: Provider, username: string | undef
     // Earlier messages go through the provider like a real chat, but their tool calls aren't counted.
     for (const content of q.before ?? []) {
       history.push({ role: "user", content });
-      const res = await provider.chat(history, username, () => {}, session);
+      const res = await provider.chat(history, { username }, () => {}, session);
       history.push({ role: "assistant", content: res.reply });
       session = res.session;
       if (session) sessions.add(session);
     }
     const stop = onToolCall((c) => calls.push(c));
     try {
-      const res = await provider.chat([...history, { role: "user", content: q.ask }], username, (e) => e.type === "step" && steps.push(e.step), session);
+      const res = await provider.chat([...history, { role: "user", content: q.ask }], { username }, (e) => e.type === "step" && steps.push(e.step), session);
       reply = res.reply;
       if (res.session) sessions.add(res.session);
     } finally {
