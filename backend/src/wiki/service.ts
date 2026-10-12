@@ -1,5 +1,6 @@
 import { changesSince, summarise, tooOldForChanges } from "./changes.js";
 import { dbIsCurrent } from "./db.js";
+import { warmWikiMap } from "./graph.js";
 import { mirrorIndex } from "./local.js";
 import { readCheckpoint, syncWiki, type SyncProgress } from "./sync.js";
 
@@ -64,6 +65,8 @@ export function startSync(full: boolean): boolean {
             ? `Updated ${count(r.fetched!, "changed page")}${r.compared ? " after comparing every page" : ""}; ${count(r.pages, "page")} in the copy.`
             : `Already up to date; ${count(r.pages, "page")} in the copy.`;
       last = { ok: true, message, finishedAt: new Date().toISOString() };
+      // Count the new copy for the wiki map's overview now, as part of the sync, not on the map's next visit.
+      warmWikiMap();
     })
     .catch((err) => {
       console.error("[wiki sync]", err);
