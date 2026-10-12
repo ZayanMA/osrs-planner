@@ -42,7 +42,7 @@ function StatusTags({ step, canCheck }: { step: PlanStep; canCheck: boolean }) {
   if (step.autoDone) tags.push(<Tag key="auto" tone="ok" icon="check">Done on your account</Tag>);
   else if (step.done) tags.push(<Tag key="hand" tone="ok" variant="outline" icon="check">Ticked by hand</Tag>);
   else if (c?.type === "quest" && step.questStatus === "in_progress") tags.push(<Tag key="q" tone="warn">In progress</Tag>);
-  else if (c?.type === "quest" && step.questStatus === "not_started") tags.push(<Tag key="q">Not started</Tag>);
+  else if (c?.type === "quest" && step.questStatus === "not_started" && !isBlocked(step)) tags.push(<Tag key="q">Not started</Tag>);
   else if (c?.type === "diary" && step.checkStatus === "unmet") tags.push(<Tag key="d">Not done yet</Tag>);
   if (c && step.checkStatus === "unknown" && canCheck && !step.done) {
     tags.push(<Tag key="unknown" tone="warn" icon="info">{step.checkNote ?? "Can't check: tick by hand"}</Tag>);
@@ -92,6 +92,7 @@ export function StepRow({ step, byId, canCheck, onTick, onJump, variant = "row",
           title={step.autoDone ? "Your account shows this is done" : undefined}
           onChange={(e) => onTick(step, e.target.checked)}
         />
+        {done && <Icon name="check" size={12} strokeWidth={3} className="step-check-tick" />}
         {blocked && <Icon name="lock" size={11} strokeWidth={2.5} className="step-check-lock" />}
       </span>
 

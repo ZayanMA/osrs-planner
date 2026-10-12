@@ -71,6 +71,11 @@
 /* ---------- Groups ---------- */
 .plan-groups { display: flex; flex-direction: column; gap: var(--space-3); }
 .plan-group .collapsible-heading { font-size: var(--text-base); }
+.plan-group .collapsible-meta { white-space: nowrap; }
+/* Let a step's menu hang below the card; round the last row's highlight instead of clipping. */
+.plan-group.collapsible-card { overflow: visible; }
+.plan-group > .collapsible-body > :last-child,
+.plan-group > .collapsible-body > .plan-steps:last-child > :last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 .plan-steps { list-style: none; margin: 0; padding: 0; container-type: inline-size; }
 .plan-group-note { margin: 0; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--color-border); font-size: var(--text-sm); color: var(--color-text-muted); }
 .plan-steps:empty { display: none; }
@@ -111,19 +116,10 @@
   place-items: center;
   transition: background var(--duration-fast), border-color var(--duration-fast);
 }
-.step-check::after {
-  content: "";
-  width: 5px;
-  height: 9px;
-  margin-top: -2px;
-  border: solid var(--color-surface);
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg) scale(0);
-  transition: transform var(--duration-fast) var(--ease-out);
-}
+
 .step-check:hover:not(:disabled) { border-color: var(--color-accent); }
 .step-check:checked { background: var(--color-ok); border-color: var(--color-ok); }
-.step-check:checked::after { transform: rotate(45deg) scale(1); }
+.step-check-tick { position: absolute; color: var(--color-surface); pointer-events: none; }
 .step-check:disabled { cursor: default; }
 .step-check:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .is-blocked .step-check:not(:checked) { border-style: dashed; }
@@ -143,8 +139,10 @@
     "how how"
     "extra extra";
   align-items: center;
-  gap: var(--space-1) var(--space-3);
+  /* Rows a step doesn't use would still add a gap, so spacing comes from margins instead. */
+  column-gap: var(--space-3);
 }
+.step-bar, .step-how, .step-extra { margin-top: var(--space-1); }
 .step-title { grid-area: title; min-width: 0; font-weight: var(--weight-medium); color: var(--color-text); overflow-wrap: anywhere; }
 .step-next .step-title { font-weight: var(--weight-semibold); }
 a.step-title { text-decoration: none; }
@@ -190,6 +188,7 @@ a.step-title:hover { color: var(--color-link); text-decoration: underline; }
       "title bar aside how"
       "extra extra extra extra";
   }
+  .step-row.has-bar .step-bar, .step-row.has-bar .step-how { margin-top: 0; }
   .step-row.has-bar .step-how { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
@@ -199,7 +198,7 @@ a.step-title:hover { color: var(--color-link); text-decoration: underline; }
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "title" "aside" "bar" "how" "extra";
   }
-  .step-aside { justify-content: flex-start; }
+  .step-aside { justify-content: flex-start; margin-top: var(--space-1); }
 }
 
 /* Jumped to from a "Waiting on" link. */
@@ -207,7 +206,7 @@ a.step-title:hover { color: var(--color-link); text-decoration: underline; }
 
 /* Ticked itself just now: the box pops and the row glows. */
 .step.is-fresh { animation: step-glow 2.4s var(--ease-out); }
-.step.is-fresh .step-check { animation: step-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.step.is-fresh .step-check-tick { animation: step-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
 @keyframes step-glow {
   0% { background: var(--color-ok-soft); box-shadow: inset 2px 0 0 var(--color-ok); }
   100% { background: transparent; box-shadow: none; }
@@ -233,5 +232,6 @@ a.step-title:hover { color: var(--color-link); text-decoration: underline; }
   .plan-title { font-size: var(--text-xl); }
   .plan-ring-count { font-size: var(--text-md); }
   .plan-ring-caption { display: none; }
+  .plan-group .collapsible-aside { width: var(--space-10); }
   .plan-toolbar-count { margin-left: 0; width: 100%; }
 }
