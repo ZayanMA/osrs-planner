@@ -1,5 +1,6 @@
 import { config } from "../config.js";
 import { cached, getJson, MINUTE, NotFoundError } from "./http.js";
+import { readQuestExport } from "./questExport.js";
 
 interface HiscoreSkill { id: number; name: string; rank: number; level: number; xp: number }
 interface HiscoreActivity { id: number; name: string; rank: number; score: number }
@@ -19,8 +20,17 @@ export interface Player {
   levels: Record<string, number>;
   combatLevel: number;
   totalLevel: number;
-  sources: { hiscores: boolean; wikisync: boolean; wikisyncUpdated?: string };
-  /** null when the player hasn't synced with the WikiSync RuneLite plugin. */
+  sources: {
+    hiscores: boolean;
+    wikisync: boolean;
+    wikisyncUpdated?: string;
+    /** The Quest State Exporter plugin's file was found on this machine. */
+    questExport: boolean;
+    questExportUpdated?: string;
+    /** Which source the quest lists came from: the more recently updated of the two. */
+    quests: "quest-state-exporter" | "wikisync" | null;
+  };
+  /** null without quest data from either the Quest State Exporter or the WikiSync RuneLite plugin. */
   quests: { completed: string[]; inProgress: string[]; notStarted: string[] } | null;
   diaries: Record<string, string[]> | null;
   activities: { name: string; score: number }[];
@@ -59,8 +69,8 @@ export function combatLevel(l: Record<string, number>): number {
 
 export async function getPlayer(username: string): Promise<Player | null> {
   const name = username.trim();
-  const [hs, ws] = await Promise.all([fetchHiscores(name), fetchWikiSync(name)]);
-  if (!hs && !ws) return null;
+  const [hs, ws, qe] = await Promise.all([fetchHiscores(name), fetchWikiSync(name), readQuestExport(name)]);
+  if (!hs && !ws && !qe) return null;
 
   // Hiscores omit skills below the ranking cutoff (level -1); WikiSync fills those gaps.
   const levels: Record<string, number> = { ...(ws?.levels ?? {}) };
@@ -72,7 +82,11 @@ export async function getPlayer(username: string): Promise<Player | null> {
 
   const byStatus = (status: 0 | 1 | 2) =>
     Object.entries(ws?.quests ?? {}).filter(([q, v]) => v === status && q !== ".").map(([q]) => q);
-  const quests = ws ? { completed: byStatus(2), inProgress: byStatus(1), notStarted: byStatus(0) } : null;
+  const wsQuests = ws ? { completed: byStatus(2), inProgress: byStatus(1), notStarted: byStatus(0) } : null;
+  // Both plugins report RuneLite's quest names, so whichever saw the game last wins: the local
+  // file is near-live, but WikiSync can be newer after playing on another computer.
+  const useExport = !!qe && (!ws || Date.parse(qe.timestamp) >= Date.parse(ws.timestamp));
+  const quests = useExport ? qe.quests : wsQuests;
 
   const diaries = ws
     ? Object.fromEntries(
@@ -88,7 +102,14 @@ export async function getPlayer(username: string): Promise<Player | null> {
     levels,
     combatLevel: combatLevel(levels),
     totalLevel: Object.values(levels).reduce((a, b) => a + b, 0),
-    sources: { hiscores: !!hs, wikisync: !!ws, wikisyncUpdated: ws?.timestamp },
+    sources: {
+      hiscores: !!hs,
+      wikisync: !!ws,
+      wikisyncUpdated: ws?.timestamp,
+      questExport: !!qe,
+      questExportUpdated: qe?.timestamp,
+      quests: useExport ? "quest-state-exporter" : ws ? "wikisync" : null,
+    },
     quests,
     diaries,
     activities: (hs?.activities ?? []).filter((a) => a.score > 0).map(({ name, score }) => ({ name, score })),

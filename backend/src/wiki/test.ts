@@ -6,12 +6,13 @@
  * folder. After each round of edits, moves, deletions and redirect changes it runs an incremental
  * sync, then a fresh full sync of the same revisions, and fails if the two copies differ.
  */
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import os from "node:os";
 import path from "node:path";
 import type { ApiPage } from "./api.js";
 import type { IndexEntry, WikiIndex } from "./mirror.js";
+import type { Player } from "../osrs/player.js";
 
 const tmp = await mkdtemp(path.join(os.tmpdir(), "osrs-wiki-test-"));
 // Before the app's modules load: config reads DATA_DIR once, and dotenv doesn't override it.
@@ -504,8 +505,8 @@ try {
     skills: [{ name: "Hunter", level: 57, optional: false }, { name: "Magic", level: 54, optional: true }, { name: "Combat level", level: 90, optional: false }],
     quests: [{ name: "Children of the Sun", optional: false }, { name: "Regicide", optional: false }, { name: "Fairy rings", optional: false }, { name: "Lost City", optional: true }],
   };
-  const player = (quests: boolean) => ({
-    username: "Test", levels: { Hunter: 60, Magic: 50 }, combatLevel: 80, totalLevel: 110, sources: { hiscores: true, wikisync: quests }, diaries: null, activities: [],
+  const player = (quests: boolean): Player => ({
+    username: "Test", levels: { Hunter: 60, Magic: 50 }, combatLevel: 80, totalLevel: 110, sources: { hiscores: true, wikisync: quests, questExport: false, quests: quests ? "wikisync" : null }, diaries: null, activities: [],
     quests: quests ? { completed: ["children of the sun"], inProgress: [], notStarted: ["Regicide", "Lost City"] } : null,
   });
   check(requirementsText(foxes) === "Hunter 57, Magic 54 (optional), Combat level 90, Children of the Sun, Regicide, Fairy rings, Lost City (optional)", "requirements reads as one line");
@@ -530,6 +531,40 @@ try {
   check(md.includes("Brimstone key × 1 (1/50)") && md.includes("Brimstone key × 1 (1/139)"), "brimstone key rates are worked out from the combat level");
   check(!/Treasure Trails|Item sources|Gallery|Notes|References|2004/.test(md), `empty sections and galleries are dropped (got ${JSON.stringify(md)})`);
   check(md.includes("- 1 May 2020: Renamed.") && md.includes("\n- Value changed."), "changes read cleanly with and without a date");
+
+  console.log("Quest State Exporter file");
+  const { config } = await import("../config.js");
+  const { readQuestExport, watchQuestExport } = await import("../osrs/questExport.js");
+  config.runeliteDir = path.join(tmp, "runelite");
+  check(await readQuestExport("Some Player") === null, "no export folder means no export, not an error");
+  const exportDir = path.join(config.runeliteDir, "quest-state-exporter");
+  await mkdir(exportDir, { recursive: true });
+  const exportFile = (state: string, at: string) => JSON.stringify({
+    schemaVersion: "1.0.0", exportVersion: "1.0.0", timestampIso: at, rsn: "Some Player",
+    quests: {
+      questPoints: 1,
+      entries: [
+        { id: "COOKS_ASSISTANT", name: "Cook's Assistant", state: "FINISHED" },
+        { id: "DRAGON_SLAYER_I", name: "Dragon Slayer I", state },
+        { id: "RFD_EVIL_DAVE", name: "Recipe for Disaster - Evil Dave", state: "NOT_STARTED" },
+      ],
+    },
+  });
+  // The plugin writes the in-game name with its non-breaking space swapped for "_".
+  await writeFile(path.join(exportDir, "Some_Player.json"), exportFile("NOT_STARTED", "2026-10-12T10:00:00Z"));
+  const exp = await readQuestExport("some player");
+  check(exp?.quests.completed.join() === "Cook's Assistant" && exp.quests.notStarted.length === 2 && exp.timestamp === "2026-10-12T10:00:00Z",
+    `the file is found by a loosely typed name and sorted by state (got ${JSON.stringify(exp)})`);
+  const updates: string[] = [];
+  const stop = watchQuestExport("Some Player", (e) => updates.push(e.quests.inProgress.join()), 50);
+  await new Promise((r) => setTimeout(r, 150));
+  check(updates.length === 0, "watching doesn't report the state the caller already has");
+  await writeFile(path.join(exportDir, "Some_Player.json"), exportFile("IN_PROGRESS", "2026-10-12T10:01:00Z"));
+  await new Promise((r) => setTimeout(r, 300));
+  stop();
+  check(updates.join("|") === "Dragon Slayer I", `a rewrite is reported once, with the new state (got ${JSON.stringify(updates)})`);
+  await writeFile(path.join(exportDir, "Some_Player.json"), JSON.stringify({ schemaVersion: "2.0.0" }));
+  check(await readQuestExport("Some Player") === null, "an unknown schema version is skipped rather than misread");
 } finally {
   await rm(tmp, { recursive: true, force: true });
 }

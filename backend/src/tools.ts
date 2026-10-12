@@ -75,7 +75,7 @@ const COMPACT_SCHEMA = SCHEMA
 
 /** Tables wiki_query adds to each query, besides SCHEMA. */
 const QUERY_EXTRA_TABLES =
-  "With username: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), player_skills (skill, level), " +
+  "With username: player (username, combat_level, total_level, quest_data: 0 if there is no quest data), player_skills (skill, level), " +
   "player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
   "Always: money_makers (page, url, activity, category, members, intensity, profit_per_hour, requirements: e.g. 'Hunter 57, Magic 54 (optional)', other_requirements, " +
   "missing: with username, the levels and quests the player lacks, null if none; more in help), obsolete_money_makers (same columns; obsolete_reason says why).";
@@ -140,19 +140,19 @@ export const tools: PlannerTool[] = [
     name: "get_player",
     description:
       "Get a player's skill levels, combat level, completed/in-progress quests, achievement diaries and boss/minigame counts. " +
-      "Quests and diaries come from the WikiSync RuneLite plugin; they are null if the player hasn't synced with it.",
+      "Quests come from the Quest State Exporter RuneLite plugin's local file (live) or WikiSync, whichever is newer; diaries from WikiSync. Either is null without that data.",
     schema: z.object({ username }),
     run: async ({ username }) => {
       const player = await getPlayer(username);
       if (!player) return notFound(username);
       const sources = [hiscoresSource(player.username)];
-      if (player.sources.wikisync) sources.push({ title: "WikiSync (quests and diaries)", url: wikiUrl("RuneScape:WikiSync") });
+      if (player.sources.wikisync) sources.push({ title: player.sources.quests === "wikisync" ? "WikiSync (quests and diaries)" : "WikiSync (diaries)", url: wikiUrl("RuneScape:WikiSync") });
       // The not-started list is for the UI's quest tab; it's long and the model doesn't need it.
       const quests = player.quests && { completed: player.quests.completed, inProgress: player.quests.inProgress };
       return {
         data: { ...player, quests, hiscoresUrl: sources[0].url },
         label: `Looked up ${player.username}'s account`,
-        detail: `Combat ${player.combatLevel}, total ${player.totalLevel}${player.quests ? `, ${player.quests.completed.length} quests done` : ", no quest data (WikiSync not synced)"}`,
+        detail: `Combat ${player.combatLevel}, total ${player.totalLevel}${player.quests ? `, ${player.quests.completed.length} quests done` : ", no quest data (no WikiSync or Quest State Exporter)"}`,
         sources,
       };
     },
@@ -191,12 +191,12 @@ export const tools: PlannerTool[] = [
       "training_methods holds each training guide's methods (guide is the page, skill e.g. 'Agility', 'Melee', 'Cooking'; free-to-play guides are titled 'Free-to-play ... training'): " +
       "levels as written, min_level and max_level (null when open-ended), xp_per_hour as written and xp_rate (its highest number), details (other columns or the start of the section's text). " +
       "quest_order is the wiki's Optimal quest guide in order (position from 1, quest, quest_points, notes, location); it has about 240 rows and long notes, so select only the rows and columns you need; cite the url of the page 'Optimal quest guide'.\n" +
-      "With username, the query can also use temporary tables for that player: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), " +
+      "With username, the query can also use temporary tables for that player: player (username, combat_level, total_level, quest_data: 0 if there is no quest data), " +
       "player_skills (skill, level), player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
       "Money making guides are tables too, with profit per hour calculated by the wiki from current prices, assuming efficient play: " +
       "money_makers (page, url, activity, category, members, intensity, profit_per_hour, recurring, profit_per_run, run_minutes, recurrence, " +
       "requirements: skill levels and quests as one line, other_requirements: free text such as items or diaries, " +
-      "missing: with username, the required levels and quests the player doesn't have, null if they meet them all; quests are only checked with WikiSync data, otherwise listed as 'quest progress unknown') and " +
+      "missing: with username, the required levels and quests the player doesn't have, null if they meet them all; quests are only checked with quest data, otherwise listed as 'quest progress unknown') and " +
       "money_maker_requirements (page, type: 'skill' | 'quest', name: a skill, 'Combat level' or a quest, level, optional: 1 if only recommended), the same requirements a row each. " +
       "A guide's quest field sometimes links items or places too, which appear as quest requirements; missing leaves out names that aren't quests. " +
       "Recurring guides (farm runs, birdhouses: recurring = 1) have profit_per_run, run_minutes per run and recurrence (how often, e.g. '90 minutes') instead of profit_per_hour. " +
@@ -373,7 +373,7 @@ export const tools: PlannerTool[] = [
     name: "get_plan",
     description:
       "Read one saved plan with every step's status against its tracked account: done (ticked by hand), auto (the account shows it's done), blocked (waiting on dependsOn), or todo; " +
-      "check_unknown says when a check couldn't run (no WikiSync data). Use it for \"what's next on my plan?\".",
+      "check_unknown says when a check couldn't run (no quest or diary data). Use it for \"what's next on my plan?\".",
     schema: z.object({ id: z.string().describe("Plan id from list_plans") }),
     run: async ({ id }) => {
       const plan = await getPlan(id);

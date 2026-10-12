@@ -81,7 +81,7 @@ export default function PlayerPanel({ nameInput, onNameChange, onLoad, onRefresh
             {error ? (
               <p id="account-error" className="account-error" role="alert"><Icon name="alert" size={14} />{error}</p>
             ) : (
-              <p id="account-hint" className="account-hint">From the Hiscores, plus quests and diaries if you use the WikiSync RuneLite plugin.</p>
+              <p id="account-hint" className="account-hint">From the Hiscores, plus quests and diaries if you use the WikiSync RuneLite plugin, and live quests with Quest State Exporter.</p>
             )}
             {player && editing && <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>}
           </form>
@@ -110,6 +110,7 @@ export default function PlayerPanel({ nameInput, onNameChange, onLoad, onRefresh
             <div className="account-sources">
               <Tag tone={player.sources.hiscores ? "ok" : "neutral"} icon={player.sources.hiscores ? "check" : "x"}>Hiscores</Tag>
               <Tag tone={player.sources.wikisync ? "ok" : "neutral"} icon={player.sources.wikisync ? "check" : "x"}>WikiSync</Tag>
+              {player.sources.questExport && <Tag tone="ok" icon="check">Quest exporter</Tag>}
               {checkedAt && <span className="account-ago">{loading ? "Updating…" : `Updated ${ago(checkedAt)}`}</span>}
             </div>
 
@@ -175,7 +176,7 @@ function QuestsTab({ player }: { player: Player }) {
       .sort((a, b) => (a[1] === "started" ? -1 : 0) - (b[1] === "started" ? -1 : 0) || a[0].localeCompare(b[0]));
   }, [quests, filter, query]);
 
-  if (!quests) return <NoWikiSync what="quests" />;
+  if (!quests) return <NoPluginData what="quests" />;
   const total = quests.completed.length + quests.inProgress.length + quests.notStarted.length;
 
   return (
@@ -184,6 +185,7 @@ function QuestsTab({ player }: { player: Player }) {
         <div className="glance-row"><span>Completed</span><span className="pixel">{quests.completed.length} / {total}</span></div>
         <ProgressBar label="Quests completed" value={quests.completed.length} max={total} valueText={`${quests.completed.length} of ${total}`} tone="ok" />
         <div className="glance-meta">{quests.inProgress.length} in progress · {quests.notStarted.length} not started</div>
+        <QuestSource player={player} />
       </div>
       <SegmentedControl<QuestFilter>
         label="Show quests"
@@ -211,7 +213,7 @@ function QuestsTab({ player }: { player: Player }) {
 
 function DiariesTab({ player }: { player: Player }) {
   const diaries = player.diaries;
-  if (!diaries) return <NoWikiSync what="diaries" />;
+  if (!diaries) return <NoPluginData what="diaries" />;
   const done = Object.values(diaries).reduce((n, tiers) => n + tiers.length, 0);
   return (
     <div className="diary-tab">
@@ -246,11 +248,27 @@ function DiariesTab({ player }: { player: Player }) {
   );
 }
 
-function NoWikiSync({ what }: { what: string }) {
+function NoPluginData({ what }: { what: "quests" | "diaries" }) {
   return (
     <div className="account-empty">
       <Icon name="info" size={20} />
-      <p>No {what} yet. Install the WikiSync plugin in RuneLite and log in once, then refresh.</p>
+      <p>
+        No {what} yet. Install the WikiSync plugin in RuneLite and log in once, then refresh.
+        {what === "quests" && " For live quest progress on this computer, also install Quest State Exporter."}
+      </p>
+    </div>
+  );
+}
+
+/** Which plugin the quest lists came from, and how fresh they are. */
+function QuestSource({ player }: { player: Player }) {
+  const { quests, questExportUpdated, wikisyncUpdated } = player.sources;
+  if (!quests) return null;
+  const at = quests === "quest-state-exporter" ? questExportUpdated : wikisyncUpdated;
+  return (
+    <div className="glance-meta">
+      {quests === "quest-state-exporter" ? "Live from Quest State Exporter" : "From WikiSync"}
+      {at && `, updated ${ago(Date.parse(at))}`}
     </div>
   );
 }

@@ -2,13 +2,27 @@ export type ProviderId = "claude-code" | "anthropic-api" | "ollama";
 
 export interface ProviderInfo { id: ProviderId; label: string; ready: boolean; detail: string }
 
+export interface QuestLists { completed: string[]; inProgress: string[]; notStarted: string[] }
+
+/** One snapshot from the Quest State Exporter plugin, pushed as the player progresses. */
+export interface QuestExport { timestamp: string; questPoints: number; quests: QuestLists }
+
 export interface Player {
   username: string;
   levels: Record<string, number>;
   combatLevel: number;
   totalLevel: number;
-  sources: { hiscores: boolean; wikisync: boolean; wikisyncUpdated?: string };
-  quests: { completed: string[]; inProgress: string[]; notStarted: string[] } | null;
+  sources: {
+    hiscores: boolean;
+    wikisync: boolean;
+    wikisyncUpdated?: string;
+    /** The Quest State Exporter RuneLite plugin's file was found on the server's machine. */
+    questExport: boolean;
+    questExportUpdated?: string;
+    /** Where the quest lists came from: whichever source saw the game last. */
+    quests: "quest-state-exporter" | "wikisync" | null;
+  };
+  quests: QuestLists | null;
   /** Completed diary tiers by area, e.g. { Varrock: ["Easy"] }; null without WikiSync. */
   diaries?: Record<string, string[]> | null;
 }
@@ -173,6 +187,12 @@ export const api = {
   settings: () => request<Settings>("/api/settings"),
   updateSettings: (patch: Partial<ModelSettings>) => request<Settings>("/api/settings", json("PATCH", patch)),
   player: (name: string) => request<Player>(`/api/player/${encodeURIComponent(name)}`),
+  /** Calls onUpdate each time the account's Quest State Exporter file changes; returns a function that stops listening. */
+  liveQuests: (name: string, onUpdate: (exp: QuestExport) => void) => {
+    const source = new EventSource(`/api/player/${encodeURIComponent(name)}/quests/live`);
+    source.onmessage = (e) => onUpdate(JSON.parse(e.data) as QuestExport);
+    return () => source.close();
+  },
   chats: () => request<ChatSummary[]>("/api/chats"),
   chat: (id: string) => request<Chat>(`/api/chats/${id}`),
   createChat: (username?: string) => request<Chat>("/api/chats", json("POST", { username })),

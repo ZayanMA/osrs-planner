@@ -18,11 +18,14 @@ This app never asks for, sees or stores your Claude login. In Claude Code mode i
 |---|---|
 | Skill levels, boss and minigame counts | [OSRS Hiscores](https://secure.runescape.com/m=hiscore_oldschool/overall) |
 | Quests and achievement diaries | [WikiSync](https://oldschool.runescape.wiki/w/RuneScape:WikiSync), a RuneLite plugin. Install it and log in once. |
+| Live quest progress (optional) | [Quest State Exporter](https://github.com/iamthecodeDECODEDORG/runelite-quest-state-exporter), a RuneLite Plugin Hub plugin. Play on the same computer as the planner. |
 | Money makers and their requirements | The OSRS Wiki's money making guide data |
 | Guides, locations, drops | The OSRS Wiki |
 | Live GE prices and volume | [OSRS Wiki real-time prices](https://prices.runescape.wiki) |
 
 Without WikiSync, the planner still has your levels but asks you about quests instead of guessing.
+
+Quest State Exporter writes each quest's state to `~/.runelite/quest-state-exporter/<name>.json` (`%USERPROFILE%.runelite...` on Windows) whenever a quest changes in game, with no network access. When that file exists, the planner uses it or WikiSync, whichever is newer, and the account panel's quest list follows along live while you play. Set `RUNELITE_DIR` in `backend/.env` if RuneLite's folder is somewhere else.
 
 ## Prerequisites
 
