@@ -78,7 +78,7 @@ const QUERY_EXTRA_TABLES =
   "With username: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), player_skills (skill, level), " +
   "player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
   "Always: money_makers (page, url, activity, category, members, intensity, profit_per_hour, other_requirements; recurring guides: see help), " +
-  "obsolete_money_makers (the same plus reason) and money_maker_requirements (page, type: 'skill' | 'quest', name, level, optional: 1 if only recommended).";
+  "obsolete_money_makers (same columns; obsolete_reason says why), money_maker_requirements (page, type: 'skill' | 'quest', name, level, optional: 1 if only recommended).";
 
 const username = z.string().min(1).max(12).describe("The player's OSRS username (RSN)");
 
@@ -161,8 +161,8 @@ export const tools: PlannerTool[] = [
       "money_makers (page, url, activity, category, members, intensity, profit_per_hour, recurring, profit_per_run, run_minutes, recurrence, other_requirements: free text such as items or diaries) and " +
       "money_maker_requirements (page, type: 'skill' | 'quest', name: a skill, 'Combat level' or a quest, level, optional: 1 if only recommended). " +
       "Recurring guides (farm runs, birdhouses: recurring = 1) have profit_per_run, run_minutes per run and recurrence (how often, e.g. '90 minutes') instead of profit_per_hour. " +
-      "money_makers holds only guides the wiki counts as worthwhile; the ones it counts as obsolete are in obsolete_money_makers, with the same columns and reason: " +
-      "'low profit' (below the wiki's thresholds at current prices) or 'marked obsolete' (by the wiki's editors). Look a method up in both when the player asks about it by name.\n" +
+      "money_makers holds only guides the wiki counts as worthwhile; the ones it counts as obsolete are in obsolete_money_makers, which has the same columns (so SELECT * from both UNION ALL lines up), with obsolete_reason: " +
+      "'low profit: ...' (below the wiki's thresholds at current prices) or 'marked obsolete by the wiki's editors'. Look a method up in both when the player asks about it by name.\n" +
       "out_of_date: sections.out_of_date and training_methods.out_of_date are 1 under a notice the wiki puts on parts of pages an update may have made wrong " +
       "(the notice is in the text, starting 'Out of date:'); pages.out_of_date is 'whole page', the paths of the sections with a notice, or null.\n" +
       "Examples:\n" +

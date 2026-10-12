@@ -17,8 +17,6 @@ interface GuideJson {
 
 interface Requirement { name: string; level?: number; optional: boolean }
 
-export type ObsoleteReason = "low profit" | "marked obsolete";
-
 export interface MoneyMaker {
   page: string;
   activity: string;
@@ -33,7 +31,7 @@ export interface MoneyMaker {
   /** How often a recurring guide can be done, as the wiki writes it ("90 minutes"). */
   recurrence: string | null;
   /** Why the wiki counts the guide as obsolete, or null if it's worthwhile. */
-  obsolete: ObsoleteReason | null;
+  obsolete: string | null;
   skills: Requirement[];
   quests: Requirement[];
   otherRequirements: string | null;
@@ -90,13 +88,15 @@ const OBSOLETE_CATEGORY = "Category:Obsolete money making guides";
  * Why the wiki counts a guide as obsolete, or null. Obsolete guides still write bucket rows, so this applies
  * the thresholds Module:Mmgtable uses to put a guide in Category:Obsolete money making guides to the profit
  * we have, then falls back on the category itself, which also covers an editor's |Exclude = yes.
+ * Worded to make sense on its own, since the AI may read it in a misaligned UNION column.
  */
-export function obsoleteReason(g: { members: boolean; recurring: boolean; profit: number; hasInputs: boolean }, inCategory: boolean): ObsoleteReason | null {
-  const low = g.recurring
-    ? g.profit <= 0
-    : (g.members && g.profit <= 100_000) || (g.hasInputs && g.profit <= 20_000) || g.profit <= 15_000;
-  if (low) return "low profit";
-  return inCategory ? "marked obsolete" : null;
+export function obsoleteReason(g: { members: boolean; recurring: boolean; profit: number; hasInputs: boolean }, inCategory: boolean): string | null {
+  const low = "low profit: under the wiki's minimum";
+  if (g.recurring && g.profit <= 0) return "low profit: no profit per run";
+  if (!g.recurring && g.members && g.profit <= 100_000) return `${low} of 100k/h for members guides`;
+  if (!g.recurring && g.hasInputs && g.profit <= 20_000) return `${low} of 20k/h for guides with costs`;
+  if (!g.recurring && g.profit <= 15_000) return `${low} of 15k/h`;
+  return inCategory ? "marked obsolete by the wiki's editors" : null;
 }
 
 /** Titles in the wiki's obsolete money making guides category. */

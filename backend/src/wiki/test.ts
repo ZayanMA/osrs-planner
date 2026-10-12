@@ -479,13 +479,14 @@ try {
   console.log("Obsolete money makers");
   const { obsoleteReason } = await import("../osrs/moneyMakers.js");
   const guide = (members: boolean, profit: number, hasInputs = false, recurring = false) => ({ members, profit, hasInputs, recurring });
-  check(obsoleteReason(guide(true, 100_000), false) === "low profit" && obsoleteReason(guide(true, 100_001), false) === null, "members guides are obsolete at 100k/h or less");
-  check(obsoleteReason(guide(false, 20_000, true), false) === "low profit" && obsoleteReason(guide(false, 20_000), false) === null, "free-to-play guides with inputs are obsolete at 20k/h or less");
-  check(obsoleteReason(guide(false, 15_000), false) === "low profit", "any guide is obsolete at 15k/h or less");
-  check(obsoleteReason(guide(true, 5_000, false, true), false) === null && obsoleteReason(guide(true, 0, false, true), false) === "low profit", "recurring guides are obsolete only without profit");
-  check(obsoleteReason(guide(true, 2_000_000), true) === "marked obsolete", "a profitable guide in the obsolete category (Exclude) is obsolete");
+  const low = (g: ReturnType<typeof guide>) => /^low profit: /.test(obsoleteReason(g, false) ?? "");
+  check(low(guide(true, 100_000)) && obsoleteReason(guide(true, 100_001), false) === null, "members guides are obsolete at 100k/h or less");
+  check(low(guide(false, 20_000, true)) && obsoleteReason(guide(false, 20_000), false) === null, "free-to-play guides with inputs are obsolete at 20k/h or less");
+  check(low(guide(false, 15_000)), "any guide is obsolete at 15k/h or less");
+  check(obsoleteReason(guide(true, 5_000, false, true), false) === null && low(guide(true, 0, false, true)), "recurring guides are obsolete only without profit");
+  check(obsoleteReason(guide(true, 2_000_000), true) === "marked obsolete by the wiki's editors", "a profitable guide in the obsolete category (Exclude) is obsolete");
   const { runInWorker } = await import("./query.js");
-  const mm = (page: string, obsolete: "low profit" | "marked obsolete" | null) => ({
+  const mm = (page: string, obsolete: string | null) => ({
     page, activity: page, category: "Skilling", members: true, intensity: null, profitPerHour: 500_000, recurring: false,
     profitPerRun: null, runMinutes: null, recurrence: null, obsolete, skills: [], quests: [], otherRequirements: null,
   });
@@ -494,7 +495,8 @@ try {
     return "error" in r ? r.error : r.rows.map((row) => row.join(":")).join(",");
   };
   check(await worker("SELECT page FROM money_makers") === "Money making guide/Good", "money_makers leaves obsolete guides out");
-  check(await worker("SELECT page, reason FROM obsolete_money_makers") === "Money making guide/Old:marked obsolete", "obsolete_money_makers has them, with the reason");
+  check(await worker("SELECT page, obsolete_reason FROM money_makers UNION ALL SELECT page, obsolete_reason FROM obsolete_money_makers") === "Money making guide/Good:,Money making guide/Old:marked obsolete", "the two tables line up in a UNION");
+  check(await worker("SELECT page, obsolete_reason FROM obsolete_money_makers") === "Money making guide/Old:marked obsolete", "obsolete_money_makers has them, with the reason");
 
   console.log("Converter leftovers");
   const { convertWikitext } = await import("./wikitext.js");
