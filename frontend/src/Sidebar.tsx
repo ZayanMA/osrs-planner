@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ChatSummary, PlanSummary } from "./api";
+import { useConfirm } from "./ui";
 
 interface Props {
   chats: ChatSummary[];
@@ -30,6 +31,7 @@ function when(iso: string): string {
 export default function Sidebar({ chats, activeId, plans, activePlanId, onSelectPlan, mapOpen, open, onOpenMap, onSelect, onNew, onRename, onDelete, onClose, onOpenSettings }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const confirm = useConfirm();
 
   function startRename(chat: ChatSummary) {
     setEditing(chat.id);
@@ -124,8 +126,9 @@ export default function Sidebar({ chats, activeId, plans, activePlanId, onSelect
                           <button
                             aria-label={`Delete "${c.title}"`}
                             title="Delete"
-                            onClick={() => {
-                              if (window.confirm(`Delete "${c.title}"? This can't be undone.`)) onDelete(c.id);
+                            onClick={async () => {
+                              const ok = await confirm({ title: "Delete this chat?", body: `"${c.title}" will be deleted. This can't be undone.`, confirmLabel: "Delete chat", danger: true });
+                              if (ok) onDelete(c.id);
                             }}
                           >
                             🗑
