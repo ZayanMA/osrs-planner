@@ -112,9 +112,21 @@ export interface GraphNode {
   members: boolean | null;
   /** Quest tree only: levels needed to start. */
   reqs?: { type: string; name: string; level: number }[];
+  /** Quest tree only: quest points it rewards. */
+  questPoints?: number;
+  /** Quest tree only: its quest series and place in it. */
+  series?: { name: string; order: number | null } | null;
 }
 export interface GraphEdge { source: string; target: string; kind: EdgeKind; label?: string }
-export interface Subgraph { focus: string | null; nodes: GraphNode[]; edges: GraphEdge[]; truncated: boolean; limit: number }
+export interface Subgraph {
+  focus: string | null;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  truncated: boolean;
+  limit: number;
+  /** Quest tree only: quest points rewarded by every quest. */
+  questPoints?: Record<string, number>;
+}
 export interface WikiMap {
   folders: { folder: string; pages: number }[];
   connections: { source: string; target: string; kind: EdgeKind; count: number }[];
@@ -162,6 +174,8 @@ export const api = {
   searchWiki: (q: string) => request<{ title: string; folder: string; via?: string }[]>(`/api/wiki/search?${qs({ q })}`),
   wikiMap: () => request<WikiMap>("/api/wiki/map"),
   hubs: (folder: string, limit = 60) => request<(GraphNode & { inbound: number })[]>(`/api/wiki/hubs?${qs({ folder, limit })}`),
+  linksBetween: (from: string, to: string, kinds: EdgeKind[], limit = 12) =>
+    request<GraphEdge[]>(`/api/wiki/links-between?${qs({ from, to, kinds: kinds.join(","), limit })}`),
 };
 
 export type LiveEvent =

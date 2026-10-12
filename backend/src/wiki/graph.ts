@@ -324,7 +324,8 @@ export function questTree(focusTitle: string | null): Subgraph | null | "not-fou
       }
     }
     // Quest points and series come from each quest's infobox. Series reads like "Myreque, #3" or "None".
-    const questPoints: Record<string, number> = {};
+    // Every quest is listed, miniquests at 0, so the map doubles as the list of quest titles.
+    const questPoints: Record<string, number> = Object.fromEntries([...quests.keys()].map((t) => [t, 0]));
     const series = new Map<string, GraphNode["series"]>();
     const byLower = new Map([...quests.keys()].map((t) => [t.toLowerCase(), t]));
     const fieldRows = db.prepare(`SELECT f.title, f.field, f.value, f.num FROM fields f JOIN pages p ON p.title = f.title

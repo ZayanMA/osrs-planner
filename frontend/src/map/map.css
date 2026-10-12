@@ -1,0 +1,69 @@
+/*
+ * Wiki map additions from the #24 polish pass. Deliberately plain: every colour goes through a --map-*
+ * property so it can be pointed at the design system's tokens (#22) without touching the rules below.
+ */
+:root {
+  --map-panel: var(--surface);
+  --map-panel-2: var(--surface-2);
+  --map-line: var(--border);
+  --map-ink: var(--text);
+  --map-ink-muted: var(--muted);
+  --map-hint-bg: color-mix(in srgb, var(--surface) 92%, transparent);
+  --map-focus-ring: var(--accent);
+  --map-heat-ink: var(--text);
+  --map-heat-ink-strong: #fff;
+  --map-dot: var(--muted);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --map-heat-ink-strong: #0b1a2e; }
+}
+:root[data-theme="dark"] { --map-heat-ink-strong: #0b1a2e; }
+
+/* Graph canvas: a focus ring, and the hint along its bottom edge. */
+.graph-canvas:focus-visible { outline: 2px solid var(--map-focus-ring); outline-offset: -2px; }
+.map-graph-hint {
+  position: absolute; z-index: 2; left: 8px; bottom: 8px; right: 60px; margin: 0; pointer-events: none;
+  width: fit-content; max-width: calc(100% - 70px); padding: 4px 8px; border-radius: 6px;
+  background: var(--map-hint-bg); border: 1px solid var(--map-line); color: var(--map-ink-muted); font-size: 12px;
+}
+
+/* Legends in the side panel. */
+.map-size-legend { display: flex; align-items: center; gap: 8px; color: var(--map-ink-muted); font-size: 12px; }
+.map-size-dots { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; width: 40px; }
+.map-size-dots i { display: inline-block; border-radius: 50%; background: var(--map-dot); }
+.map-cluster-sample { display: inline-block; width: 16px; height: 16px; margin: 0 12px; flex-shrink: 0; border-radius: 50%; border: 2px dashed var(--map-dot); }
+.map-qp { margin: 0 0 4px; }
+.map-cluster-list { margin: 0; padding-left: 1.2em; }
+
+/* First-visit line per view. */
+.map-intro { display: flex; align-items: flex-start; gap: 12px; padding: 8px 12px; border: 1px solid var(--map-line); border-radius: 10px; background: var(--map-panel); font-size: 13px; }
+.map-intro ul { margin: 0; padding: 0; list-style: none; flex: 1; display: flex; flex-direction: column; gap: 2px; color: var(--map-ink-muted); }
+.map-intro li.current { color: var(--map-ink); font-weight: 600; }
+
+/* Overview: small folders listed under the treemap, numbers in the grid, and a clicked cell's examples. */
+.map-tile-small { --group: var(--map-ink-muted); }
+.map-small-folders { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; }
+.map-small-folders ul { display: contents; list-style: none; }
+.map-small-folders li { white-space: nowrap; }
+.heat { padding: 0; }
+.map-heat-button {
+  width: 100%; height: 100%; min-width: 26px; min-height: 26px; padding: 0 2px; border: 0; border-radius: inherit;
+  background: none; color: var(--map-heat-ink); font: 10px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.map-heat-strong .map-heat-button { color: var(--map-heat-ink-strong); }
+.map-heat-button:focus-visible { outline: 2px solid var(--map-focus-ring); outline-offset: 1px; }
+.heat .map-heat-button[aria-pressed="true"] { font-weight: 700; }
+.map-pair { border: 1px solid var(--map-line); border-radius: 10px; background: var(--map-panel); padding: 10px 12px; font-size: 13px; }
+.map-pair-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.map-pair p { margin: 4px 0; }
+.map-pair ul { margin: 4px 0 0; padding-left: 1.2em; }
+.map-progress { width: 200px; }
+
+/* Narrow screens: filters fold into a disclosure above the graph. */
+@media (max-width: 800px) {
+  .map-controls.map-controls-narrow { order: -2; overflow: visible; padding: 0; gap: 0; }
+  .map-controls-narrow summary { padding: 10px 12px; cursor: pointer; font-weight: 600; }
+  .map-controls-body { display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px; }
+  .map-intro { flex-direction: column; }
+  .map-graph-hint { right: 8px; max-width: calc(100% - 16px); bottom: 8px; }
+}
