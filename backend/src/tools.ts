@@ -100,8 +100,13 @@ export const tools: PlannerTool[] = [
       "fields holds each page's infobox fields (e.g. 'combat', 'hitpoints', 'slot', 'melee strength', 'ranged strength', 'prayer bonus', 'weight', 'high alch', 'release'; quests also have 'quest points reward', 'difficulty', 'length'), " +
       "one row per version on multi-version pages (version is null otherwise); num is the first number in value, for sorting and comparing. " +
       "Links point from source to target: 'Troll Stronghold' requires 'Death Plateau', and 'Death Plateau' required_for 'Troll Stronghold'. " +
-      "links.kind is 'requires' (a quest's requirements; also lists prerequisites of prerequisites, and non-quest pages, so join pages to keep quests), " +
-      "'required_for' (what the wiki lists as needing a quest: quests, diaries, other content), 'location' (where an NPC, monster or shop is) or 'mentions' (any other link in the page text). " +
+      "links.kind is 'requires' (a quest's requirements: depth 1 for its own, 2+ for ones it inherits from those; also non-quest pages, so join pages to keep quests), " +
+      "'required_for' (what needs a quest: quests, diaries, other content; join pages with folder LIKE 'quests%' to count only quests), " +
+      "'alternative' (an either/or, not needed: e.g. 'The Fremennik Trials' alternative 'Horror from the Deep', which Rag and Bone Man II accepts instead), " +
+      "'location' (where an NPC, monster or shop is) or 'mentions' (any other link in the page text); depth is only set on links from requirements. " +
+      "To suggest quests for a player, rank their unfinished quests (player_quests: quest, status 'completed' | 'in progress' | 'not started') by how many quests require them at depth 1, " +
+      "with columns listing each one's missing skills (group_concat over requirements and player_skills: skill, level) and unfinished depth 1 prerequisite quests, " +
+      "and only suggest quests the query checked, saying for each whether the player can start it. " +
       "requirements.type is 'skill' (name = skill), 'quest_points' or 'combat'; boostable is 1, 0 or null. drops.rate is the drop chance as a fraction (1 = always), version is the monster variant or drop table section. " +
       "aliases maps redirects and abbreviations (e.g. 'DS2') to titles.\n" +
       "sections holds every page's text split at its headings: idx is the wiki_read section number (0 is the introduction), path the headings above it and its own ('Rewards > Experience'), " +
@@ -123,9 +128,16 @@ export const tools: PlannerTool[] = [
       "WHERE sections_fts MATCH 'slayer points' ORDER BY rank LIMIT 8\n" +
       "SELECT method, levels, xp_per_hour FROM training_methods WHERE guide = 'Agility training' AND min_level < 70 AND coalesce(max_level, 99) > 50 ORDER BY xp_rate DESC\n" +
       "SELECT r.name, r.level, s.level AS have FROM requirements r LEFT JOIN player_skills s ON s.skill = r.name WHERE r.title = 'Dragon Slayer II' AND r.type = 'skill'\n" +
-      "-- Quest prerequisites the player hasn't completed:\n" +
-      "SELECT l.target FROM links l JOIN pages p ON p.title = l.target AND p.folder LIKE 'quests%' WHERE l.source = 'Lunar Diplomacy' AND l.kind = 'requires' " +
+      "-- Direct quest prerequisites the player hasn't completed (leave out depth = 1 for the whole tree):\n" +
+      "SELECT l.target FROM links l JOIN pages p ON p.title = l.target AND p.folder LIKE 'quests%' WHERE l.source = 'Lunar Diplomacy' AND l.kind = 'requires' AND l.depth = 1 " +
       "AND l.target NOT IN (SELECT quest FROM player_quests WHERE status = 'completed')\n" +
+      "-- Which quests unlock the most for a player: unfinished quests ranked by how many quests need them directly, " +
+      "with the skills and quests the player is still missing for each (null: none), so every suggestion can say whether they can start it:\n" +
+      "SELECT q.title, q.url, (SELECT COUNT(*) FROM links u JOIN pages up ON up.title = u.source AND up.folder LIKE 'quests%' WHERE u.target = q.title AND u.kind = 'requires' AND u.depth = 1) AS unlocks, " +
+      "(SELECT group_concat(r.name || ' ' || r.level) FROM requirements r LEFT JOIN player_skills s ON s.skill = r.name WHERE r.title = q.title AND r.type = 'skill' AND coalesce(s.level, 1) < r.level) AS missing_skills, " +
+      "(SELECT group_concat(l.target) FROM links l JOIN pages lp ON lp.title = l.target AND lp.folder LIKE 'quests%' WHERE l.source = q.title AND l.kind = 'requires' AND l.depth = 1 " +
+      "AND l.target NOT IN (SELECT quest FROM player_quests WHERE status = 'completed')) AS missing_quests " +
+      "FROM pages q WHERE q.folder LIKE 'quests%' AND q.title NOT IN (SELECT quest FROM player_quests WHERE status = 'completed') ORDER BY unlocks DESC LIMIT 15\n" +
       "-- Every quest a quest leads to, down the chain (UNION stops cycles):\n" +
       "WITH RECURSIVE leads_to(quest) AS (SELECT target FROM links WHERE source = 'Death Plateau' AND kind = 'required_for' " +
       "UNION SELECT l.target FROM links l JOIN leads_to ON l.source = leads_to.quest WHERE l.kind = 'required_for') " +

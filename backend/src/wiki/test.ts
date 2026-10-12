@@ -234,8 +234,11 @@ ${quests.map((q) => `|-\n|[[${q}]]\n|1\n|Do it early.\n|[[Lumbridge]]`).join("\n
 const FILLERS = 600;
 const filler = (n: number) => `Filler item ${String(n).padStart(3, "0")}`;
 
-wiki.set("Dragon Slayer I", quest("Dragon Slayer I", "* {{SCP|Quest|32}} [[quest points]]\n* [[Rune Mysteries]]", "* [[DS2]]"), ["Quests"]);
-wiki.set("Dragon Slayer II", quest("Dragon Slayer II", "* {{SCP|Magic|75}}\n* [[DS1]]\n* [[Lost City]]"), ["Quests"]);
+wiki.set("Dragon Slayer I", quest("Dragon Slayer I", "* {{SCP|Quest|32}} [[quest points]]\n* [[Rune Mysteries]]",
+  "* [[DS2]] (completion of [[Monkey Madness I]] may be used instead)"), ["Quests"]);
+// Prerequisites of prerequisites are nested under the quest needing them.
+wiki.set("Dragon Slayer II", quest("Dragon Slayer II",
+  "* {{SCP|Magic|75}}\n* Completion of the following quests:\n** [[DS1]]\n*** [[Cook's Assistant]]\n** [[Lost City]]\n* The ability to defeat [[Elvarg]] with [[Melee]] or [[Magic]]"), ["Quests"]);
 wiki.set("Rune Mysteries", quest("Rune Mysteries", "None"), ["Quests"]);
 wiki.set("Green dragon", monster("Green dragon", 79, "[[Taverley Dungeon]]", ["Dragon bones", "Green dragonhide", "Whip"]), ["Dragons"]);
 wiki.set("Taverley Dungeon", "{{Infobox Location\n|name = Taverley Dungeon\n|members = Yes\n}}\nHome to the [[Green dragon]], which can drop a [[Whip]].\n", ["Dungeons"]);
@@ -383,6 +386,14 @@ try {
   const order = query<{ position: number; quest: string; quest_points: number; location: string }>("SELECT position, quest, quest_points, location FROM quest_order ORDER BY position");
   check(order.map((q) => q.quest).join(",") === "Cook's Assistant,Rune Mysteries,Dragon Slayer I", "the optimal quest guide's order is in quest_order");
   check(order.every((q) => q.quest_points === 1 && q.location === "Lumbridge"), "quest_order lines up columns despite the missing Total QP cells");
+  const links = (source: string, kind: string) =>
+    query<{ target: string; depth: number | null }>("SELECT target, depth FROM links WHERE source = ? AND kind = ? ORDER BY target", source, kind)
+      .map((l) => (l.depth === null ? l.target : `${l.target}@${l.depth}`)).join(",");
+  check(links("Dragon Slayer II", "requires") === "Cook's Assistant@2,Dragon Slayer I@1,Elvarg@1,Melee@1,Rune Mysteries@1",
+    `direct requirements have depth 1 and nested ones 2 (got ${links("Dragon Slayer II", "requires")})`);
+  check(links("Dragon Slayer II", "alternative") === "Magic@1", "a requirement after 'or' is an alternative, not a requirement");
+  check(links("Dragon Slayer I", "required_for") === "DS2" && links("Dragon Slayer I", "alternative") === "Monkey Madness I",
+    "a quest that 'may be used instead' is an alternative, not something this quest is required for");
   const intro = query<{ path: string }>("SELECT s.path FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid WHERE sections_fts MATCH 'tourist trap'");
   check(intro.length === 1 && intro[0].path === "Fastest experience > Levels 1–20: Questing", "full-text search finds the section and its heading path");
 
