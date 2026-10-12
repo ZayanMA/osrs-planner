@@ -13,7 +13,7 @@ export interface Player {
 
 export interface ChatTurn { role: "user" | "assistant"; content: string }
 export interface Source { title: string; url: string }
-export interface ToolStep { name: string; label: string; detail?: string; sources: Source[]; ok: boolean }
+export interface ToolStep { name: string; label: string; detail?: string; sources: Source[]; ok: boolean; plan?: { id: string; title: string } }
 export interface Message extends ChatTurn { steps?: ToolStep[]; error?: boolean; createdAt?: string }
 export interface ChatSummary {
   id: string;
@@ -24,6 +24,45 @@ export interface ChatSummary {
   updatedAt: string;
 }
 export interface Chat extends ChatSummary { messages: Message[] }
+
+export type PlanCheck =
+  | { type: "skill"; skill: string; level: number }
+  | { type: "quest"; quest: string }
+  | { type: "diary"; area: string; tier: string }
+  | { type: "combat"; level: number }
+  | { type: "quest_points"; points: number };
+
+export interface PlanStep {
+  id: string;
+  text: string;
+  notes?: string;
+  sources?: Source[];
+  check?: PlanCheck;
+  done: boolean;
+  dependsOn?: string[];
+  checkStatus?: "met" | "unmet" | "unknown";
+  checkNote?: string;
+  autoDone: boolean;
+  blockedBy: string[];
+}
+
+export interface PlanSummary {
+  id: string;
+  title: string;
+  username?: string;
+  chatId?: string;
+  createdAt: string;
+  updatedAt: string;
+  progress: { done: number; total: number };
+  account: { found: boolean; wikisync: boolean; error?: string } | null;
+  newAutoDone: { id: string; text: string }[];
+}
+
+export interface Plan extends PlanSummary {
+  goal: string;
+  steps: PlanStep[];
+  seenAutoDone: string[];
+}
 
 export interface ModelOption { id: string; label: string }
 export interface ModelSettings { claudeCodeModel: string; anthropicModel: string }
@@ -80,6 +119,12 @@ export const api = {
   createChat: (username?: string) => request<Chat>("/api/chats", json("POST", { username })),
   renameChat: (id: string, title: string) => request<Chat>(`/api/chats/${id}`, json("PATCH", { title })),
   deleteChat: (id: string) => request<unknown>(`/api/chats/${id}`, { method: "DELETE" }),
+  plans: () => request<PlanSummary[]>("/api/plans"),
+  plan: (id: string) => request<Plan>(`/api/plans/${id}`),
+  updatePlan: (id: string, patch: { title?: string; username?: string }) => request<Plan>(`/api/plans/${id}`, json("PATCH", patch)),
+  tickStep: (id: string, stepId: string, done: boolean) => request<Plan>(`/api/plans/${id}/steps/${encodeURIComponent(stepId)}`, json("PATCH", { done })),
+  markPlanSeen: (id: string, steps: string[]) => request<unknown>(`/api/plans/${id}/seen`, json("POST", { steps })),
+  deletePlan: (id: string) => request<unknown>(`/api/plans/${id}`, { method: "DELETE" }),
   wiki: () => request<WikiStatus>("/api/wiki"),
   syncWiki: (full = false) => request<WikiStatus>("/api/wiki/sync", json("POST", { full })),
   send: sendMessage,
