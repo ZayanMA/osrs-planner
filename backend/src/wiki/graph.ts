@@ -1,5 +1,8 @@
 import { existsSync, statSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { config } from "../config.js";
 import { dbPath, SCHEMA_VERSION } from "./db.js";
 import { runInWorker } from "./query.js";
 
@@ -25,6 +28,10 @@ export interface GraphNode {
   members: boolean | null;
   /** Quest tree only: skill, quest point and combat levels needed to start. */
   reqs?: { type: string; name: string; level: number }[];
+  /** Quest tree only: quest points the quest rewards (0 for miniquests). */
+  questPoints?: number;
+  /** Quest tree only: the quest series it belongs to, e.g. "Myreque", and its place in it. */
+  series?: { name: string; order: number | null } | null;
 }
 
 export interface GraphEdge {
@@ -42,6 +49,8 @@ export interface Subgraph {
   /** Some neighbours were left out to stay under the node cap, or a hub had more links than were read. */
   truncated: boolean;
   limit: number;
+  /** Quest tree only: quest points rewarded by every quest in the copy, so a player's total can be worked out whatever is shown. */
+  questPoints?: Record<string, number>;
 }
 
 export const MAX_NODES = 2_000;
@@ -256,6 +265,15 @@ export function transitiveReduction(edges: GraphEdge[]): GraphEdge[] {
 
 const QUEST_PAGES = "(folder = 'quests' OR folder LIKE 'quests/%')";
 
+/** A quest infobox's series field ("Myreque, #3", "Great Kourend, #3B", "None") as a name and a place in the series. */
+export function parseSeries(value: string): GraphNode["series"] {
+  const first = value.split(/[;\n]/)[0].trim();
+  if (!first || /^none$/i.test(first)) return null;
+  const m = /^(.*?),\s*#\s*(\d+)/.exec(first);
+  const name = (m ? m[1] : first).replace(/\s+quest series$/i, "").trim();
+  return name ? { name, order: m ? Number(m[2]) : null } : null;
+}
+
 /**
  * Quests and their direct quest prerequisites, transitively reduced so it draws as a tree. With a focus,
  * just that quest's prerequisites (all the way down) and the quests that need it directly.
@@ -305,12 +323,26 @@ export function questTree(focusTitle: string | null): Subgraph | null | "not-fou
         reqs.set(r.title, list);
       }
     }
+    // Quest points and series come from each quest's infobox. Series reads like "Myreque, #3" or "None".
+    // Every quest is listed, miniquests at 0, so the map doubles as the list of quest titles.
+    const questPoints: Record<string, number> = Object.fromEntries([...quests.keys()].map((t) => [t, 0]));
+    const series = new Map<string, GraphNode["series"]>();
+    const byLower = new Map([...quests.keys()].map((t) => [t.toLowerCase(), t]));
+    const fieldRows = db.prepare(`SELECT f.title, f.field, f.value, f.num FROM fields f JOIN pages p ON p.title = f.title
+      WHERE f.field IN ('quest points reward', 'series') AND (p.folder = 'quests' OR p.folder LIKE 'quests/%')`).all() as { title: string; field: string; value: string; num: number | null }[];
+    for (const r of fieldRows) {
+      const title = byLower.get(r.title.toLowerCase());
+      if (!title) continue;
+      if (r.field === "quest points reward") questPoints[title] = r.num ?? 0;
+      else series.set(title, parseSeries(r.value));
+    }
     return {
       focus,
-      nodes: [...keep].map((t) => ({ ...nodeOf(quests.get(t)!), reqs: reqs.get(t) ?? [] })),
+      nodes: [...keep].map((t) => ({ ...nodeOf(quests.get(t)!), reqs: reqs.get(t) ?? [], questPoints: questPoints[t] ?? 0, series: series.get(t) ?? null })),
       edges,
       truncated: false,
       limit: keep.size,
+      questPoints,
     } satisfies Subgraph;
   });
 }
@@ -355,11 +387,29 @@ interface MapCache {
 let mapCache: MapCache | null = null;
 let mapBuilding: Promise<MapCache | null> | null = null;
 
-/** Aggregates over the whole links table take a second or two, so they run in the query worker and are kept until the next sync. */
+/** The built overview is saved beside the app's data, so a restart doesn't pay for it again; keyed by the database's mtime. */
+const mapCacheFile = () => path.join(config.dataDir, "wiki-map-cache.json");
+
+async function readSavedMap(mtimeMs: number): Promise<MapCache | null> {
+  try {
+    const saved = JSON.parse(await readFile(mapCacheFile(), "utf8")) as MapCache;
+    return saved.mtimeMs === mtimeMs ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Aggregates over the whole links table take a few seconds, so they run in the query worker, are kept
+ * until the next sync, and are built ahead of time (warmWikiMap) when the app starts and after a sync.
+ */
 async function loadMap(): Promise<MapCache | null> {
   if (!existsSync(dbPath()) || !withDb(() => true)) return null;
   const mtimeMs = statSync(dbPath()).mtimeMs;
   if (mapCache?.mtimeMs === mtimeMs) return mapCache;
+  if (mapBuilding) return mapBuilding;
+  const saved = await readSavedMap(mtimeMs);
+  if (saved) return (mapCache = saved);
   if (mapBuilding) return mapBuilding;
   const top = (col: string) => `CASE WHEN instr(${col}, '/') > 0 THEN substr(${col}, 1, instr(${col}, '/') - 1) ELSE ${col} END`;
   const job = (sql: string) => runInWorker({ file: dbPath(), sql, maxRows: 100_000 }, 60_000);
@@ -389,11 +439,51 @@ async function loadMap(): Promise<MapCache | null> {
       map: { folders: rows(folders), connections: rows(connections) },
       hubs: rows(hubs),
     };
+    await writeFile(mapCacheFile(), JSON.stringify(mapCache)).catch((err) => console.warn("[wiki map] couldn't save the overview:", err));
     return mapCache;
   })().finally(() => {
     mapBuilding = null;
   });
   return mapBuilding;
+}
+
+/** Builds the overview in the background so the map's first visit doesn't wait for it. Safe to call any time. */
+export function warmWikiMap(): void {
+  loadMap().catch((err) => console.warn("[wiki map] couldn't build the overview:", err));
+}
+
+export interface FolderLink {
+  source: string;
+  target: string;
+  kind: EdgeKind;
+  label?: string;
+}
+
+/** A sample of the links from pages in one top-level folder to pages in another, for the overview's grid. */
+export function linksBetween(from: string, to: string, kinds: EdgeKind[], limit: number): FolderLink[] | null {
+  return withDb((db) => {
+    const inFolder = (col: string) => `(${col} = ? OR ${col} LIKE ? || '/%')`;
+    const out: FolderLink[] = [];
+    const linkKinds = kinds.flatMap((k) => (k === "drops" ? [] : k === "requires" ? ["requires", "required_for"] : [k]));
+    // A random sample: the first rows would all start with "A". The tables are small enough to shuffle per request.
+    for (const kind of linkKinds) {
+      if (out.length >= limit) break;
+      // required_for rows point the other way, so the folders swap to keep "from needs to".
+      const [a, b] = kind === "required_for" ? [to, from] : [from, to];
+      const rows = db.prepare(`SELECT s.title AS source, t.title AS target FROM links l JOIN pages s ON s.title = l.source JOIN pages t ON t.title = l.target
+        WHERE l.kind = ? AND (l.depth IS NULL OR l.depth <= 1) AND ${inFolder("s.folder")} AND ${inFolder("t.folder")} ORDER BY random() LIMIT ?`)
+        .all(kind, a, a, b, b, limit - out.length) as { source: string; target: string }[];
+      for (const r of rows) {
+        out.push(kind === "required_for" ? { source: r.target, target: r.source, kind: "requires" } : { source: r.source, target: r.target, kind: kind as EdgeKind });
+      }
+    }
+    if (kinds.includes("drops") && out.length < limit) {
+      const rows = db.prepare(`SELECT DISTINCT m.title AS source, i.title AS target FROM drops d JOIN pages m ON m.title = d.monster JOIN pages i ON i.title = d.item
+        WHERE ${inFolder("m.folder")} AND ${inFolder("i.folder")} ORDER BY random() LIMIT ?`).all(from, from, to, to, limit - out.length) as { source: string; target: string }[];
+      for (const r of rows) out.push({ source: r.source, target: r.target, kind: "drops" });
+    }
+    return out;
+  });
 }
 
 export async function wikiMap(): Promise<WikiMap | null> {
