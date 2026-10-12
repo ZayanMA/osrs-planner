@@ -58,7 +58,7 @@ export default function Sidebar({ chats, activeId, plans, activePlanId, onSelect
       <aside className={`sidebar${open ? " open" : ""}`} aria-label="Chats">
         <button className="new-chat" onClick={onNew}>+ New chat</button>
         <button className={`map-link${mapOpen ? " active" : ""}`} aria-current={mapOpen ? "page" : undefined} onClick={onOpenMap}>
-          🗺️ Wiki map <span className="wip-tag">Work in progress</span>
+          🗺️ Wiki map
         </button>
         <nav>
           <section className="plans-section">
