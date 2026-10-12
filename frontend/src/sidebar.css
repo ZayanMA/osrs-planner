@@ -65,7 +65,6 @@
 .side-link { flex-direction: row; align-items: center; gap: var(--space-2); color: var(--color-text-muted); font-weight: var(--weight-medium); }
 .side-link.is-active { color: var(--color-text); }
 .side-link .side-item-title { flex: 1; }
-.side-wip { padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--color-warn-soft); color: var(--color-warn); font-size: var(--text-2xs); font-weight: var(--weight-semibold); white-space: nowrap; }
 
 .plan-item { gap: 6px; }
 .plan-item-top { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
