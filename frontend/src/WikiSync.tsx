@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type WikiStatus, type WikiSyncRun } from "./api";
-import { useConfirm } from "./ui";
+import { Button, Icon, ProgressBar, ProgressRing, Tag, useConfirm } from "./ui";
 
 /** How often to ask whether the wiki has moved on; the server caches its answer for 10 minutes. */
 const CHECK_EVERY_MS = 15 * 60_000;
@@ -102,18 +102,7 @@ function useEta(run: WikiSyncRun | null | undefined): number | undefined {
   return Math.max(0, ((run.total - run.done) * elapsed) / (run.done - done));
 }
 
-function Ring({ fraction }: { fraction?: number }) {
-  const r = 7;
-  const c = 2 * Math.PI * r;
-  return (
-    <svg className={`sync-ring${fraction === undefined ? " spinning" : ""}`} viewBox="0 0 18 18" width="18" height="18" aria-hidden>
-      <circle className="track" cx="9" cy="9" r={r} />
-      <circle className="arc" cx="9" cy="9" r={r} strokeDasharray={c} strokeDashoffset={c * (1 - (fraction ?? 0.25))} transform="rotate(-90 9 9)" />
-    </svg>
-  );
-}
-
-/** A small progress ring shown while a sync runs; hover for details, click for settings. */
+/** A small progress ring shown while a sync runs; hover or focus for details, click for settings. */
 export function SyncIndicator({ status, onOpen }: { status: WikiStatus | null; onOpen: () => void }) {
   const run = status?.running;
   const eta = useEta(run);
@@ -122,20 +111,37 @@ export function SyncIndicator({ status, onOpen }: { status: WikiStatus | null; o
   const pct = fraction !== undefined ? `${Math.floor(fraction * 100)}%` : undefined;
   return (
     <div className="sync-indicator">
-      <button className="sync-indicator-button" aria-label={`${title}${pct ? `, ${pct}` : ""}. Open settings`} onClick={onOpen}>
-        <Ring fraction={fraction} />
+      <button type="button" className="sync-indicator-button" aria-label={`${title}${pct ? `, ${pct}` : ""}. Open settings`} aria-describedby="sync-card" onClick={onOpen}>
+        <ProgressRing label={title} value={fraction ?? 0} max={1} indeterminate={fraction === undefined} size={20} thickness={2.5} />
+        {pct && <span className="sync-indicator-pct">{pct}</span>}
       </button>
-      <div className="sync-card" role="tooltip">
+      <div className="sync-card" id="sync-card" role="tooltip">
         <strong>{title}</strong>
-        <span>{phase}{pct && <span className="sync-pct"> · {pct}</span>}</span>
+        <span>{phase}{pct && <> · {pct}</>}</span>
         {counts && <span>{counts}</span>}
-        <span className="muted">
+        <span className="sync-card-muted">
           Started {ago(run.startedAt)}{eta !== undefined && ` · about ${duration(eta)} left`}
         </span>
-        <span className="muted">You can keep chatting meanwhile. Click for settings.</span>
+        <span className="sync-card-muted">You can keep chatting meanwhile. Click for settings.</span>
       </div>
     </div>
   );
+}
+
+type SyncState = { tone: "ok" | "warn" | "danger" | "neutral" | "accent"; label: string; detail: string };
+
+/** One line on where the local copy stands, in plain words. */
+function describeState(status: WikiStatus | null, error: string | null): SyncState {
+  if (error && !status) return { tone: "danger", label: "Can't reach the app's server", detail: error };
+  if (!status) return { tone: "neutral", label: "Checking…", detail: "" };
+  if (status.running) return { tone: "accent", label: "Syncing", detail: "" };
+  if (status.partial) return { tone: "warn", label: "Download stopped partway", detail: describeOutOfDate(status) };
+  if (!status.available) return { tone: "warn", label: "Not downloaded yet", detail: "The planner reads the wiki from a copy on this computer. The first download takes about 15 minutes." };
+  const size = `${status.pages?.toLocaleString("en-US")} pages, synced ${ago(status.syncedAt!)}.`;
+  if (status.last && !status.last.ok) return { tone: "danger", label: "The last sync failed", detail: `${size} ${status.last.message}` };
+  if (status.checkError) return { tone: "warn", label: "Couldn't check for changes", detail: `${size} The wiki didn't answer: ${status.checkError}` };
+  if (wikiNeedsSync(status)) return { tone: "warn", label: "Out of date", detail: `${size} ${describeOutOfDate(status)}` };
+  return { tone: "ok", label: "Up to date", detail: `${size}${status.checkedAt ? ` Checked for changes ${ago(status.checkedAt)}.` : ""}` };
 }
 
 /** The wiki copy section of the settings dialog. */
@@ -144,47 +150,45 @@ export function WikiSyncSection({ status, error, sync }: ReturnType<typeof useWi
   const eta = useEta(run);
   const described = run && describeRun(run);
   const confirm = useConfirm();
+  const state = describeState(status, error);
+
   return (
-    <section className="field wiki-sync">
-      <span>Local wiki copy</span>
-      {!status && !error && <small>Checking…</small>}
-      {status && !status.available && !run && !status.partial && <small>Not downloaded yet. The first sync takes about 15 minutes.</small>}
-      {status?.available && !run && (
-        <small>
-          {status.pages?.toLocaleString()} pages, synced {ago(status.syncedAt!)}.{" "}
-          {status.checkError
-            ? `Couldn't check the wiki for changes: ${status.checkError}`
-            : wikiNeedsSync(status) && !status.partial
-              ? describeOutOfDate(status)
-              : status.checkedAt && `Up to date as of ${ago(status.checkedAt)}.`}
-        </small>
-      )}
-      {status?.partial && !run && <small className="warn">{describeOutOfDate(status)}</small>}
-      {described && (
-        <div className="sync-progress">
-          <div className="sync-progress-head">
-            <strong>{described.title}</strong>
-            {described.fraction !== undefined && <span>{Math.floor(described.fraction * 100)}%</span>}
-          </div>
-          <progress max={1} value={described.fraction} />
-          <small>
-            {described.phase}
-            {described.counts && ` · ${described.counts}`}
-          </small>
-          <small className="muted">
-            Started {ago(run!.startedAt)}{eta !== undefined && ` · about ${duration(eta)} left`}. It carries on if you close this, and picks up where it stopped if the app does.
-          </small>
+    <section className="settings-section" aria-labelledby="settings-wiki">
+      <h3 id="settings-wiki" className="settings-heading">Local wiki copy</h3>
+      <div className={`sync-status sync-status-${state.tone}`} role="status">
+        <div className="sync-status-head">
+          <Tag tone={state.tone} icon={state.tone === "ok" ? "check" : state.tone === "danger" || state.tone === "warn" ? "alert" : undefined}>{state.label}</Tag>
         </div>
-      )}
+        {state.detail && <p className="sync-status-detail">{state.detail}</p>}
+
+        {described && (
+          <div className="sync-run">
+            <div className="sync-run-head">
+              <strong>{described.title}</strong>
+              {described.fraction !== undefined && <span className="num">{Math.floor(described.fraction * 100)}%</span>}
+            </div>
+            {described.fraction !== undefined
+              ? <ProgressBar label={described.title} value={described.fraction} max={1} size="md" />
+              : <ProgressBar label={described.title} value={0} max={1} size="md" className="progress-indeterminate" />}
+            <p className="sync-run-detail">
+              {described.phase}
+              {described.counts && ` · ${described.counts}`}
+            </p>
+            <p className="sync-run-detail">
+              Started {ago(run!.startedAt)}{eta !== undefined && ` · about ${duration(eta)} left`}. It carries on if you close this, and picks up where it stopped if the app does.
+            </p>
+          </div>
+        )}
+      </div>
+
       {!run && (
-        <div className="wiki-sync-actions">
-          <button onClick={() => sync(false)} title="Fetch only the pages the copy is missing or that changed">
-            {status?.partial ? "Resume download" : status?.available ? "Sync now" : "Download"}
-          </button>
+        <div className="sync-actions">
+          <Button variant="primary" icon="refresh" onClick={() => sync(false)} title="Fetch only the pages that are missing or changed">
+            {status?.partial ? "Resume download" : status?.available ? "Sync now" : "Download the wiki"}
+          </Button>
           {(status?.available || status?.partial) && (
-            <button
-              className="secondary"
-              title="Throw away the copy and re-download every page, about 15 minutes"
+            <Button
+              title="Throw away the copy and download every page again, about 15 minutes"
               onClick={async () => {
                 const ok = await confirm({
                   title: "Re-download the whole wiki?",
@@ -194,13 +198,13 @@ export function WikiSyncSection({ status, error, sync }: ReturnType<typeof useWi
                 if (ok) sync(true);
               }}
             >
-              Full resync
-            </button>
+              Re-download everything
+            </Button>
           )}
         </div>
       )}
-      {status?.last && !run && <small className={status.last.ok ? "saved" : "error"}>Last sync {ago(status.last.finishedAt)}: {status.last.message}</small>}
-      {error && <small className="error">{error}</small>}
+      {status?.last?.ok && !run && <p className="settings-muted">Last sync {ago(status.last.finishedAt)}: {status.last.message}</p>}
+      {error && status && <p className="settings-error" role="alert"><Icon name="alert" size={14} />{error}</p>}
     </section>
   );
 }

@@ -2,7 +2,7 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
-import "@fontsource/pixelify-sans/500.css";
+import "@fontsource/vt323/latin-400.css";
 import "./styles/tokens.css";
 import "./ui/ui.css";
 import "./index.css";
