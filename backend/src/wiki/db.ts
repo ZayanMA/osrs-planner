@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import type { PageFacts } from "./facts.js";
 import { WIKI_DIR, type IndexEntry } from "./mirror.js";
-import { guideSkill, ownText, questOrder, sectionsOf, trainingMethods } from "./sections.js";
+import { guideSkill, noticeSections, outOfDateSections, ownText, questOrder, sectionsOf, trainingMethods } from "./sections.js";
 import type { FieldRow } from "./wikitext.js";
 
 /**
@@ -16,7 +16,7 @@ export const DB_FILE = "wiki.db";
 export const dbPath = (dir = WIKI_DIR) => path.join(dir, DB_FILE);
 
 /** Bump when SCHEMA or what's extracted changes, so the next sync rebuilds the database from scratch. */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** Whether the mirror has a database an incremental sync can update. */
 export function dbIsCurrent(dir = WIKI_DIR): boolean {
@@ -32,16 +32,16 @@ export function dbIsCurrent(dir = WIKI_DIR): boolean {
 
 /** Shown to the model in wiki_query's description, so keep it accurate and short. */
 export const SCHEMA = `
-CREATE TABLE pages (title TEXT COLLATE NOCASE, folder TEXT, url TEXT, summary TEXT, infobox TEXT, members INTEGER, variant TEXT);
+CREATE TABLE pages (title TEXT COLLATE NOCASE, folder TEXT, url TEXT, summary TEXT, infobox TEXT, members INTEGER, variant TEXT, out_of_date TEXT);
 CREATE TABLE aliases (alias TEXT COLLATE NOCASE, title TEXT COLLATE NOCASE);
 CREATE TABLE fields (title TEXT COLLATE NOCASE, field TEXT COLLATE NOCASE, version TEXT, value TEXT, num REAL);
 CREATE TABLE categories (title TEXT COLLATE NOCASE, category TEXT COLLATE NOCASE);
 CREATE TABLE links (source TEXT COLLATE NOCASE, target TEXT COLLATE NOCASE, kind TEXT, depth INTEGER);
 CREATE TABLE drops (monster TEXT COLLATE NOCASE, version TEXT, item TEXT COLLATE NOCASE, quantity TEXT, rarity TEXT, rate REAL);
 CREATE TABLE requirements (title TEXT COLLATE NOCASE, type TEXT, name TEXT COLLATE NOCASE, level INTEGER, boostable INTEGER);
-CREATE TABLE sections (id INTEGER PRIMARY KEY, title TEXT COLLATE NOCASE, idx INTEGER, heading TEXT, path TEXT, level INTEGER, chars INTEGER, text TEXT);
+CREATE TABLE sections (id INTEGER PRIMARY KEY, title TEXT COLLATE NOCASE, idx INTEGER, heading TEXT, path TEXT, level INTEGER, chars INTEGER, text TEXT, out_of_date INTEGER);
 CREATE VIRTUAL TABLE sections_fts USING fts5(title, path, text, content='sections', content_rowid='id', tokenize='porter unicode61');
-CREATE TABLE training_methods (guide TEXT COLLATE NOCASE, skill TEXT COLLATE NOCASE, section TEXT, method TEXT, levels TEXT, min_level INTEGER, max_level INTEGER, xp_per_hour TEXT, xp_rate INTEGER, details TEXT);
+CREATE TABLE training_methods (guide TEXT COLLATE NOCASE, skill TEXT COLLATE NOCASE, section TEXT, method TEXT, levels TEXT, min_level INTEGER, max_level INTEGER, xp_per_hour TEXT, xp_rate INTEGER, details TEXT, out_of_date INTEGER);
 CREATE TABLE quest_order (position INTEGER, quest TEXT COLLATE NOCASE, quest_points INTEGER, notes TEXT, location TEXT);
 `.trim();
 
@@ -160,10 +160,14 @@ export class WikiDbWriter {
   write({ entry, fields, facts, text }: PageRecord) {
     const t = entry.title;
     const members = fields.find((f) => f.field === "members")?.value;
-    this.db.prepare("INSERT OR REPLACE INTO pages VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+    const sections = sectionsOf(text);
+    const notices = noticeSections(text, sections);
+    const stale = outOfDateSections(text, sections);
+    this.db.prepare("INSERT OR REPLACE INTO pages VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
       t, entry.folder, entry.url, entry.summary, entry.infobox ?? null,
       members === undefined ? null : /^y/i.test(members) ? 1 : /^n/i.test(members) ? 0 : null,
       variantOf(t, new Set(entry.categories ?? [])),
+      notices.some((s) => s.index === 0) ? "whole page" : notices.map((s) => s.path).join("; ") || null,
     );
     const alias = this.db.prepare("INSERT INTO aliases VALUES (?, ?)");
     for (const a of entry.aliases) alias.run(a, t);
@@ -181,16 +185,18 @@ export class WikiDbWriter {
     for (const d of facts.drops) drop.run(t, d.version ?? null, d.item, d.quantity ?? null, d.rarity ?? null, d.rate ?? null);
     const req = this.db.prepare("INSERT INTO requirements VALUES (?, ?, ?, ?, ?)");
     for (const r of facts.requirements) req.run(t, r.type, r.name, r.level, r.boostable === undefined ? null : Number(r.boostable));
-    const section = this.db.prepare("INSERT INTO sections (title, idx, heading, path, level, chars, text) VALUES (?, ?, ?, ?, ?, ?, ?)");
-    for (const s of sectionsOf(text)) {
+    const section = this.db.prepare("INSERT INTO sections (title, idx, heading, path, level, chars, text, out_of_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    for (const s of sections) {
       const own = ownText(text, s);
       // Headings with nothing under them but subsections would only add noise to full-text results.
-      if (own) section.run(t, s.index, s.heading, s.path, s.level, own.length, own);
+      if (own) section.run(t, s.index, s.heading, s.path, s.level, own.length, own, Number(stale.has(s.index)));
     }
     const skill = entry.folder === "guides/training" ? guideSkill(t) : null;
     if (skill) {
-      const method = this.db.prepare("INSERT INTO training_methods VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-      for (const m of trainingMethods(text)) method.run(t, skill, m.section, m.method, m.levels, m.minLevel, m.maxLevel, m.xpPerHour, m.xpRate, m.details);
+      const method = this.db.prepare("INSERT INTO training_methods VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      for (const m of trainingMethods(text)) {
+        method.run(t, skill, m.section, m.method, m.levels, m.minLevel, m.maxLevel, m.xpPerHour, m.xpRate, m.details, Number(m.outOfDate));
+      }
     }
     if (t === QUEST_GUIDE) {
       const step = this.db.prepare("INSERT INTO quest_order VALUES (?, ?, ?, ?, ?)");

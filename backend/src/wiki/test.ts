@@ -212,6 +212,7 @@ Do [[The Tourist Trap]] for early levels.
 ===Levels 47–62: Wilderness Agility Course===
 Around 45,000-50,000 experience per hour.
 ==Rooftop courses==
+{{obsolete|Rates changed with the latest update.}}
 {| class="wikitable"
 ! Agility levels !! Course !! Agility XP/h
 |-
@@ -241,7 +242,7 @@ wiki.set("Dragon Slayer II", quest("Dragon Slayer II",
   "* {{SCP|Magic|75}}\n* Completion of the following quests:\n** [[DS1]]\n*** [[Cook's Assistant]]\n** [[Lost City]]\n* The ability to defeat [[Elvarg]] with [[Melee]] or [[Magic]]"), ["Quests"]);
 wiki.set("Rune Mysteries", quest("Rune Mysteries", "None"), ["Quests"]);
 wiki.set("Green dragon", monster("Green dragon", 79, "[[Taverley Dungeon]]", ["Dragon bones", "Green dragonhide", "Whip"]), ["Dragons"]);
-wiki.set("Taverley Dungeon", "{{Infobox Location\n|name = Taverley Dungeon\n|members = Yes\n}}\nHome to the [[Green dragon]], which can drop a [[Whip]].\n", ["Dungeons"]);
+wiki.set("Taverley Dungeon", "{{Obsolete|update=Update:Taverley rework}}\n{{Infobox Location\n|name = Taverley Dungeon\n|members = Yes\n}}\nHome to the [[Green dragon]], which can drop a [[Whip]].\n", ["Dungeons"]);
 wiki.set("Abyssal whip", item("Abyssal whip", "\n|weight = 0.453"), ["Weapon slot items"]);
 wiki.set("Old sword", item("Old sword"), []);
 wiki.set("Fishing trawler", "{{Infobox Activity\n|name = Fishing trawler\n|members = Yes\n}}\nA fishing minigame.\n", ["Minigames"]);
@@ -260,7 +261,7 @@ wiki.changes = [];
 
 const TABLES = ["pages", "aliases", "fields", "categories", "links", "drops", "requirements", "sections", "training_methods", "quest_order"];
 /** Columns to compare, where not all of them: section ids depend on the order rows were written. */
-const COLUMNS: Record<string, string> = { sections: "title, idx, heading, path, level, chars, text" };
+const COLUMNS: Record<string, string> = { sections: "title, idx, heading, path, level, chars, text, out_of_date" };
 
 interface Snapshot {
   files: Map<string, string>;
@@ -396,6 +397,15 @@ try {
     "a quest that 'may be used instead' is an alternative, not something this quest is required for");
   const intro = query<{ path: string }>("SELECT s.path FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid WHERE sections_fts MATCH 'tourist trap'");
   check(intro.length === 1 && intro[0].path === "Fastest experience > Levels 1–20: Questing", "full-text search finds the section and its heading path");
+  const stale = query<{ method: string }>("SELECT method FROM training_methods WHERE out_of_date = 1 ORDER BY method").map((m) => m.method).join(",");
+  check(stale === "Canifis,Falador,Seers' Village", `methods under an out-of-date notice are flagged, and only those (got ${stale})`);
+  check(query<{ out_of_date: string }>("SELECT out_of_date FROM pages WHERE title = 'Agility training'")[0]?.out_of_date === "Rooftop courses", "a page names its out-of-date sections");
+  check(query<{ out_of_date: string }>("SELECT out_of_date FROM pages WHERE title = 'Taverley Dungeon'")[0]?.out_of_date === "whole page"
+    && query("SELECT 1 FROM sections WHERE title = 'Taverley Dungeon' AND out_of_date = 0").length === 0, "a notice in the introduction covers the whole page");
+  check(query("SELECT 1 FROM pages WHERE out_of_date IS NOT NULL").length === 2, "pages without a notice aren't out of date");
+  const { readWiki } = await import("./local.js");
+  const rooftops = await readWiki("Agility training", { section: "Rooftop courses" });
+  check("parts" in rooftops && /^Out of date: the wiki warns .*Reason: Rates changed/m.test(rooftops.parts[0].content), "the notice is in the section's text");
 
   console.log("Round 1, from recent changes: edits, a folder move, a page move, a deletion, new and replaced redirects");
   // An edit that changes fields, drops and links.
@@ -465,6 +475,28 @@ try {
   check(!dbIsCurrent(), "a missing database isn't current");
   check((await wikiStatus()).needsDatabase, "the app says a missing database needs a full sync");
   check((await syncWiki()).mode === "full", "a sync rebuilds a missing database in full");
+
+  console.log("Obsolete money makers");
+  const { obsoleteReason } = await import("../osrs/moneyMakers.js");
+  const guide = (members: boolean, profit: number, hasInputs = false, recurring = false) => ({ members, profit, hasInputs, recurring });
+  const low = (g: ReturnType<typeof guide>) => /^low profit: /.test(obsoleteReason(g, false) ?? "");
+  check(low(guide(true, 100_000)) && obsoleteReason(guide(true, 100_001), false) === null, "members guides are obsolete at 100k/h or less");
+  check(low(guide(false, 20_000, true)) && obsoleteReason(guide(false, 20_000), false) === null, "free-to-play guides with inputs are obsolete at 20k/h or less");
+  check(low(guide(false, 15_000)), "any guide is obsolete at 15k/h or less");
+  check(obsoleteReason(guide(true, 5_000, false, true), false) === null && low(guide(true, 0, false, true)), "recurring guides are obsolete only without profit");
+  check(obsoleteReason(guide(true, 2_000_000), true) === "marked obsolete by the wiki's editors", "a profitable guide in the obsolete category (Exclude) is obsolete");
+  const { runInWorker } = await import("./query.js");
+  const mm = (page: string, obsolete: string | null) => ({
+    page, activity: page, category: "Skilling", members: true, intensity: null, profitPerHour: 500_000, recurring: false,
+    profitPerRun: null, runMinutes: null, recurrence: null, obsolete, skills: [], quests: [], otherRequirements: null,
+  });
+  const worker = async (sql: string) => {
+    const r = await runInWorker({ file: dbPath(), sql, moneyMakers: [mm("Money making guide/Good", null), mm("Money making guide/Old", "marked obsolete")], maxRows: 10 }, 20_000);
+    return "error" in r ? r.error : r.rows.map((row) => row.join(":")).join(",");
+  };
+  check(await worker("SELECT page FROM money_makers") === "Money making guide/Good", "money_makers leaves obsolete guides out");
+  check(await worker("SELECT page, obsolete_reason FROM money_makers UNION ALL SELECT page, obsolete_reason FROM obsolete_money_makers") === "Money making guide/Good:,Money making guide/Old:marked obsolete", "the two tables line up in a UNION");
+  check(await worker("SELECT page, obsolete_reason FROM obsolete_money_makers") === "Money making guide/Old:marked obsolete", "obsolete_money_makers has them, with the reason");
 
   console.log("Converter leftovers");
   const { convertWikitext } = await import("./wikitext.js");

@@ -4,7 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { dbPath } from "./db.js";
 import { INDEX_FILE, WIKI_DIR, type IndexEntry, type WikiIndex } from "./mirror.js";
-import { sectionsOf, type Section } from "./sections.js";
+import { noticeSections, outOfDateSections, ownText, sectionsOf, type Section } from "./sections.js";
+import { OUT_OF_DATE } from "./wikitext.js";
 
 /** Reading the local mirror made by `npm run wiki:sync`. */
 
@@ -151,6 +152,15 @@ function resolve(byKey: Map<string, IndexEntry>, page: string): IndexEntry | und
 /** "2,140" -> "2.1k", for the outline. */
 const size = (n: number) => (n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`);
 
+/**
+ * The out-of-date notice on the introduction or a section above s, which reading s alone wouldn't show
+ * (one in s or its subsections is in its text already), or undefined.
+ */
+function inheritedNotice(text: string, sections: Section[], s: Section): string | undefined {
+  const n = noticeSections(text, sections).find((n) => n.start < s.start && (n.index === 0 || s.start < n.end));
+  return n && new RegExp(`^${OUT_OF_DATE}.*$`, "m").exec(ownText(text, n))?.[0];
+}
+
 export interface ReadOptions {
   /** A section number or heading, or several; 0 is the introduction. */
   section?: string | number | (string | number)[];
@@ -168,8 +178,9 @@ export async function readWiki(page: string, { section, full, headerOnly }: Read
   }
   const text = await readFile(path.join(WIKI_DIR, entry.path), "utf8");
   const sections = sectionsOf(text);
+  const stale = outOfDateSections(text, sections);
   // Each heading with the size of what reading it returns, subsections included.
-  const outline = sections.slice(1).map((s) => `${s.index}: ${"  ".repeat(s.level - 2)}${s.heading} (${size(s.end - s.start)})`);
+  const outline = sections.slice(1).map((s) => `${s.index}: ${"  ".repeat(s.level - 2)}${s.heading} (${size(s.end - s.start)}${stale.has(s.index) ? ", out of date" : ""})`);
   const redirectedFrom = key(page) === key(entry.title) || key(page) === key(entry.path) ? undefined : page;
   const { title, url } = entry;
   const header = headerOf(text);
@@ -190,7 +201,7 @@ export async function readWiki(page: string, { section, full, headerOnly }: Read
     // A section's text includes its subsections, so asking for both returns it once.
     const parts = found
       .filter((s, i) => !found.some((o, j) => (o.start < s.start || (o.start === s.start && j < i)) && o.end >= s.end))
-      .map((s) => ({ section: s.path || s.heading, content: text.slice(s.start, s.end).trim() }));
+      .map((s) => ({ section: s.path || s.heading, content: text.slice(s.start, s.end).trim(), outOfDate: inheritedNotice(text, sections, s) }));
     if (!parts.length) return { found: true as const, title, url, error: `No section ${missing.map((m) => `"${m}"`).join(", ")}.`, sections: outline };
     // Share the limit between the sections asked for.
     const each = Math.floor(MAX_SECTIONS_CHARS / parts.length);
@@ -200,7 +211,7 @@ export async function readWiki(page: string, { section, full, headerOnly }: Read
       ...(missing.length ? { notFound: missing } : {}),
       truncated,
       ...(truncated ? { note: "Cut to fit. If you need the rest, read fewer sections at once, or their subsections (see the outline)." } : {}),
-      parts: parts.map((p) => ({ section: p.section, content: p.content.slice(0, each) })),
+      parts: parts.map((p) => ({ section: p.section, ...(p.outOfDate ? { outOfDate: p.outOfDate } : {}), content: p.content.slice(0, each) })),
     };
   }
 

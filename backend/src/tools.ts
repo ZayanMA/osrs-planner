@@ -77,8 +77,8 @@ const COMPACT_SCHEMA = SCHEMA
 const QUERY_EXTRA_TABLES =
   "With username: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), player_skills (skill, level), " +
   "player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
-  "Always: money_makers (page, url, activity, category, members, intensity, profit_per_hour, other_requirements) and " +
-  "money_maker_requirements (page, type: 'skill' | 'quest', name, level, optional: 1 if only recommended).";
+  "Always: money_makers (page, url, activity, category, members, intensity, profit_per_hour, other_requirements; recurring guides: see help), " +
+  "obsolete_money_makers (same columns; obsolete_reason says why), money_maker_requirements (page, type: 'skill' | 'quest', name, level, optional: 1 if only recommended).";
 
 const username = z.string().min(1).max(12).describe("The player's OSRS username (RSN)");
 
@@ -133,15 +133,17 @@ export const tools: PlannerTool[] = [
       "help: true (no sql) returns more notes on the tables, and example queries.\n" +
       `Tables:\n${COMPACT_SCHEMA}\n${QUERY_EXTRA_TABLES}\n` +
       "Notes: pages.folder is e.g. 'quests', 'quests/miniquests', 'bosses', 'items/equipment/ring'. pages.members is 1, 0 or null. pages.variant is null for the normal, current in-game page; add variant IS NULL to leave out LMS, beta, Leagues and other variants. " +
-      "fields holds each page's infobox fields (e.g. 'combat', 'hitpoints', 'slot', 'melee strength', 'ranged strength', 'prayer bonus', 'weight', 'high alch', 'release'; quests also have 'quest points reward', 'difficulty', 'length'), " +
-      "one row per version on multi-version pages (version is null otherwise); num is the first number in value, for sorting and comparing. " +
+      "out_of_date (pages, sections, training_methods) marks what the wiki warns may be outdated: say so if you use it. " +
+      "Never recommend obsolete_money_makers; look a method up in both tables (UNION ALL) and say if it's obsolete and why. " +
+      "fields holds each page's infobox fields (e.g. 'combat', 'slot', 'melee strength', 'high alch'; quests also 'quest points reward', 'difficulty'), " +
+      "one row per version on multi-version pages; num is the first number in value, for sorting and comparing. " +
       "Links point from source to target: 'Troll Stronghold' requires 'Death Plateau', and 'Death Plateau' required_for 'Troll Stronghold'. " +
       "links.kind is 'requires' (a quest's requirements: depth 1 for its own, 2+ for ones it inherits from those; also non-quest pages, so join pages to keep quests), " +
       "'required_for' (what needs a quest: quests, diaries, other content; join pages with folder LIKE 'quests%' to count only quests), " +
       "'alternative' (an either/or, not needed: e.g. 'The Fremennik Trials' alternative 'Horror from the Deep', which Rag and Bone Man II accepts instead), " +
       "'location' (where an NPC, monster or shop is) or 'mentions' (any other link in the page text); depth is only set on links from requirements. " +
-      "To suggest quests for a player, rank their unfinished quests (player_quests: quest, status 'completed' | 'in progress' | 'not started') by how many quests require them at depth 1, " +
-      "with columns listing each one's missing skills (group_concat over requirements and player_skills: skill, level) and unfinished depth 1 prerequisite quests, " +
+      "To suggest quests for a player, rank their unfinished quests by how many quests require them at depth 1, " +
+      "with columns listing each one's missing skills (group_concat over requirements and player_skills) and unfinished depth 1 prerequisite quests, " +
       "and only suggest quests the query checked, saying for each whether the player can start it. " +
       "requirements.type is 'skill' (name = skill), 'quest_points' or 'combat'; boostable is 1, 0 or null. drops.rate is the drop chance as a fraction (1 = always), version is the monster variant or drop table section. " +
       "aliases maps redirects and abbreviations (e.g. 'DS2') to titles.",
@@ -156,8 +158,13 @@ export const tools: PlannerTool[] = [
       "With username, the query can also use temporary tables for that player: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), " +
       "player_skills (skill, level), player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
       "Money making guides are tables too, with profit per hour calculated by the wiki from current prices, assuming efficient play: " +
-      "money_makers (page, url, activity, category, members, intensity, profit_per_hour, other_requirements: free text such as items or diaries) and " +
-      "money_maker_requirements (page, type: 'skill' | 'quest', name: a skill, 'Combat level' or a quest, level, optional: 1 if only recommended).\n" +
+      "money_makers (page, url, activity, category, members, intensity, profit_per_hour, recurring, profit_per_run, run_minutes, recurrence, other_requirements: free text such as items or diaries) and " +
+      "money_maker_requirements (page, type: 'skill' | 'quest', name: a skill, 'Combat level' or a quest, level, optional: 1 if only recommended). " +
+      "Recurring guides (farm runs, birdhouses: recurring = 1) have profit_per_run, run_minutes per run and recurrence (how often, e.g. '90 minutes') instead of profit_per_hour. " +
+      "money_makers holds only guides the wiki counts as worthwhile; the ones it counts as obsolete are in obsolete_money_makers, which has the same columns (so SELECT * from both UNION ALL lines up), with obsolete_reason: " +
+      "'low profit: ...' (below the wiki's thresholds at current prices) or 'marked obsolete by the wiki's editors'. Look a method up in both when the player asks about it by name.\n" +
+      "out_of_date: sections.out_of_date and training_methods.out_of_date are 1 under a notice the wiki puts on parts of pages an update may have made wrong " +
+      "(the notice is in the text, starting 'Out of date:'); pages.out_of_date is 'whole page', the paths of the sections with a notice, or null.\n" +
       "Examples:\n" +
       "SELECT f.title, f.value FROM fields f JOIN pages p USING (title) WHERE p.folder = 'items/equipment/ring' AND p.variant IS NULL AND f.field = 'melee strength' ORDER BY f.num DESC LIMIT 10\n" +
       "SELECT monster, version, quantity, rarity FROM drops WHERE item = 'Abyssal whip' ORDER BY rate DESC\n" +

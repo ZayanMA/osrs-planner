@@ -8,6 +8,11 @@ interface GuideJson {
   skill?: string;
   quest?: string;
   other?: string;
+  inputs?: { value: number; qty: number }[];
+  prices?: Record<string, unknown>;
+  /** Recurring guides only: minutes per run, and how often it can be done ("90 minutes"). */
+  time?: number | string;
+  recurrence?: string;
 }
 
 interface Requirement { name: string; level?: number; optional: boolean }
@@ -18,7 +23,15 @@ export interface MoneyMaker {
   category: string;
   members: boolean;
   intensity: string | null;
-  profitPerHour: number;
+  /** Null for recurring guides (farm runs, birdhouses...), whose profit is per run. */
+  profitPerHour: number | null;
+  recurring: boolean;
+  profitPerRun: number | null;
+  runMinutes: number | null;
+  /** How often a recurring guide can be done, as the wiki writes it ("90 minutes"). */
+  recurrence: string | null;
+  /** Why the wiki counts the guide as obsolete, or null if it's worthwhile. */
+  obsolete: string | null;
   skills: Requirement[];
   quests: Requirement[];
   otherRequirements: string | null;
@@ -69,20 +82,69 @@ function parseQuests(text: string | undefined): Requirement[] {
   return reqs;
 }
 
-/** Every money making guide on the wiki, with its profit per hour (calculated by the wiki from current prices) and requirements. */
+const OBSOLETE_CATEGORY = "Category:Obsolete money making guides";
+
+/**
+ * Why the wiki counts a guide as obsolete, or null. Obsolete guides still write bucket rows, so this applies
+ * the thresholds Module:Mmgtable uses to put a guide in Category:Obsolete money making guides to the profit
+ * we have, then falls back on the category itself, which also covers an editor's |Exclude = yes.
+ * Worded to make sense on its own, since the AI may read it in a misaligned UNION column.
+ */
+export function obsoleteReason(g: { members: boolean; recurring: boolean; profit: number; hasInputs: boolean }, inCategory: boolean): string | null {
+  const low = "low profit: under the wiki's minimum";
+  if (g.recurring && g.profit <= 0) return "low profit: no profit per run";
+  if (!g.recurring && g.members && g.profit <= 100_000) return `${low} of 100k/h for members guides`;
+  if (!g.recurring && g.hasInputs && g.profit <= 20_000) return `${low} of 20k/h for guides with costs`;
+  if (!g.recurring && g.profit <= 15_000) return `${low} of 15k/h`;
+  return inCategory ? "marked obsolete by the wiki's editors" : null;
+}
+
+/** Titles in the wiki's obsolete money making guides category. */
+async function obsoleteGuides(): Promise<Set<string>> {
+  const titles = new Set<string>();
+  let cont: Record<string, string> = {};
+  for (;;) {
+    const params = { action: "query", format: "json", list: "categorymembers", cmtitle: OBSOLETE_CATEGORY, cmnamespace: "0", cmlimit: "max", ...cont };
+    const data = await getJson<{ query: { categorymembers: { title: string }[] }; continue?: Record<string, string> }>(
+      `https://oldschool.runescape.wiki/api.php?${new URLSearchParams(params)}`);
+    for (const m of data.query.categorymembers) titles.add(m.title);
+    if (!data.continue) return titles;
+    cont = data.continue;
+  }
+}
+
+const positive = (v: unknown) => Number(v) > 0;
+
+/**
+ * Every money making guide on the wiki, with its profit (calculated by the wiki from current prices),
+ * requirements, and whether the wiki counts it as obsolete.
+ */
 export const loadMoneyMakers = cached(6 * HOUR, async (): Promise<MoneyMaker[]> => {
-  const query = "bucket('money_making_guide').select('page_name','value','json').limit(5000).run()";
+  const query = "bucket('money_making_guide').select('page_name','value','recurring','json').limit(5000).run()";
   const url = `https://oldschool.runescape.wiki/api.php?${new URLSearchParams({ action: "bucket", format: "json", query })}`;
-  const data = await getJson<{ bucket: { page_name: string; value: string; json: string }[] }>(url);
+  const [data, obsolete] = await Promise.all([
+    getJson<{ bucket: { page_name: string; value: string; recurring?: string; json: string }[] }>(url),
+    obsoleteGuides(),
+  ]);
   return data.bucket.map((row) => {
     const j = JSON.parse(row.json) as GuideJson;
+    const profit = Math.round(Number(row.value) || 0);
+    // The bucket API returns true as "" and leaves false out.
+    const recurring = row.recurring !== undefined;
+    const p = j.prices ?? {};
+    const hasInputs = [p.input, p.input_perhour, p.input_perkill].some(positive) || (j.inputs ?? []).some((i) => i.value * i.qty > 0);
     return {
       page: row.page_name,
       activity: plain(j.activity),
       category: j.category,
       members: j.members,
       intensity: j.intensity ?? null,
-      profitPerHour: Math.round(Number(row.value) || 0),
+      profitPerHour: recurring ? null : profit,
+      recurring,
+      profitPerRun: recurring ? profit : null,
+      runMinutes: recurring && positive(j.time) ? Number(j.time) : null,
+      recurrence: recurring ? j.recurrence ?? null : null,
+      obsolete: obsoleteReason({ members: j.members, recurring, profit, hasInputs }, obsolete.has(row.page_name)),
       skills: parseSkills(j.skill),
       quests: parseQuests(j.quest),
       otherRequirements: j.other ? plain(j.other) : null,

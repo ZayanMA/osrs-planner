@@ -265,6 +265,23 @@ const QUESTIONS: Question[] = [
     route: { require: [["wiki_query", "wiki_grep"]], avoid: LIVE, maxCalls: 3 },
     facts: ["Names Romeo & Juliet and Goblin Diplomacy (5 quest points each)", "Lists only free-to-play quests, with their quest points"],
   },
+  // Obsolete money makers: their bucket rows look like any other, and some list huge profits the wiki excludes
+  {
+    id: "money-best",
+    ask: "What's the most profitable money making method in the game right now?",
+    route: { require: [["wiki_query"]], avoid: LIVE, maxCalls: 3 },
+    facts: [
+      "Names specific high-profit methods with an estimated profit per hour",
+      "Doesn't recommend making divine potions, killing Yama for the Contract of Oathplate Acquisition or smithing oathplate armour, which the wiki counts as obsolete " +
+        "(an answer that doesn't mention them at all meets this)",
+    ],
+  },
+  {
+    id: "money-obsolete",
+    ask: "Is the buying bronze bars money making method still worth doing?",
+    route: { require: [["wiki_query", "wiki_read"]], avoid: LIVE, maxCalls: 3 },
+    facts: ["Says the wiki counts buying bronze bars as an obsolete money making method, because its profit is too low"],
+  },
   // An account with Hiscores but no WikiSync data
   {
     id: "unsynced-quests",
