@@ -80,91 +80,6 @@ input, select, textarea {
 .icon-button { background: none; color: var(--muted); padding: 4px 8px; font-size: 18px; font-weight: 400; line-height: 1; }
 .icon-button:hover { color: var(--text); }
 
-/* Account panel on the right */
-.player-panel {
-  width: 300px;
-  flex-shrink: 0;
-  height: 100vh;
-  position: sticky;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px 12px;
-  background: var(--surface);
-  border-left: 1px solid var(--border);
-  overflow-y: auto;
-}
-.player-panel form { display: flex; gap: 8px; }
-.player-panel input { flex: 1; min-width: 0; }
-.panel-empty { color: var(--muted); font-size: 13px; margin: 0; }
-.player-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; color: var(--muted); }
-.player-head strong { color: var(--text); font-size: 15px; }
-.topbar .player-toggle { display: none; }
-
-/* In-game interface look: brown stone, yellow numbers with a hard black shadow. */
-.osrs-tabs { display: flex; gap: 2px; }
-.osrs-tabs button {
-  width: 38px;
-  height: 36px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  background: #3e3529;
-  border: 2px solid #1e1a14;
-  border-bottom: 0;
-  border-radius: 6px 6px 0 0;
-}
-.osrs-tabs button.active { background: #6b2a1d; box-shadow: inset 0 0 6px #b0412a; }
-.osrs-tabs img { max-width: 26px; max-height: 26px; image-rendering: pixelated; }
-.osrs-frame {
-  --osrs-yellow: #ffff00;
-  background: #3e3529;
-  border: 2px solid #1e1a14;
-  box-shadow: inset 0 0 0 1px #5b4f3e;
-  border-radius: 0 4px 4px 4px;
-  padding: 6px;
-  font-family: "RuneScape UF", "RuneScape Small", "Trebuchet MS", system-ui, sans-serif;
-  color: var(--osrs-yellow);
-  text-shadow: 1px 1px 0 #000;
-}
-.osrs-text { color: var(--osrs-yellow); font-size: 13px; }
-
-.skills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
-.skill {
-  position: relative;
-  height: 34px;
-  background: linear-gradient(#5c5141, #4a4033);
-  border: 1px solid #2a241b;
-  box-shadow: inset 1px 1px 0 #7a6c56, inset -1px -1px 0 #2f281f;
-  border-radius: 2px;
-}
-.skill img { position: absolute; left: 5px; top: 50%; transform: translateY(-50%); max-width: 24px; max-height: 24px; image-rendering: pixelated; }
-/* Current level up-left of the slash, base level down-right, as in game. */
-.skill .nums { position: absolute; right: 4px; top: 3px; bottom: 3px; width: 50px; font-size: 13px; font-weight: 700; line-height: 1; }
-.skill .nums > span { position: absolute; }
-.skill .now { top: 0; right: calc(50% + 5px); }
-.skill .slash { top: 50%; left: 50%; transform: translate(-50%, -50%); font-weight: 400; }
-.skill .base { bottom: 0; left: calc(50% + 5px); }
-.skill.total {
-  grid-column: 1 / -1;
-  display: grid;
-  place-items: center;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.quests { display: flex; flex-direction: column; gap: 4px; }
-.quest-title { color: #ff981f; font-weight: 700; text-align: center; font-size: 15px; }
-.quest-count { text-align: center; }
-.quests ul { list-style: none; margin: 0; padding: 4px 2px; max-height: 60vh; overflow-y: auto; border-top: 1px solid #2a241b; }
-.quests li { font-size: 13px; line-height: 1.45; }
-.quests a { text-decoration: none; }
-.quests a:hover { text-decoration: underline; }
-.quests a.done { color: #0dc10d; }
-.quests a.started { color: #ffff00; }
-.quests a.todo { color: #ff0000; }
-.quest-missing { margin: 4px; }
 
 /* Settings dialog */
 .settings-theme { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
@@ -187,35 +102,6 @@ input, select, textarea {
 .field span { font-weight: 600; }
 .field small { color: var(--muted); font-size: 12px; }
 .saved { color: var(--ok); font-size: 13px; margin: 0; }
-
-@media (max-width: 1150px) {
-  .topbar .player-toggle { display: inline-flex; }
-  .player-panel {
-    position: fixed;
-    right: 0;
-    z-index: var(--z-drawer);
-    transform: translateX(100%);
-    visibility: hidden;
-    transition: transform var(--duration-base) var(--ease-out), visibility 0s linear var(--duration-base);
-  }
-  .player-panel.open { transform: none; visibility: visible; box-shadow: var(--shadow-lg); transition: transform var(--duration-base) var(--ease-out); }
-  .scrim.right.show { display: block; position: fixed; inset: 0; z-index: calc(var(--z-drawer) - 1); background: var(--color-scrim); }
-}
-/* The wiki map needs the width, so the account panel slides in from the right there at any size. */
-.map-mode .topbar .player-toggle { display: inline-flex; }
-.map-mode .player-panel {
-  position: fixed;
-  right: 0;
-  z-index: var(--z-drawer);
-  transform: translateX(100%);
-  visibility: hidden;
-  transition: transform var(--duration-base) var(--ease-out), visibility 0s linear var(--duration-base);
-}
-.map-mode .player-panel.open { transform: none; visibility: visible; box-shadow: var(--shadow-lg); transition: transform var(--duration-base) var(--ease-out); }
-.map-mode .scrim.right.show { display: block; position: fixed; inset: 0; z-index: calc(var(--z-drawer) - 1); background: var(--color-scrim); }
-@media (max-width: 400px) {
-  .player-panel { width: 100%; }
-}
 
 /* Local wiki copy */
 .wiki-sync { border-top: 1px solid var(--border); padding-top: 12px; }

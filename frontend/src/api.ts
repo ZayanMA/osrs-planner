@@ -9,6 +9,8 @@ export interface Player {
   totalLevel: number;
   sources: { hiscores: boolean; wikisync: boolean; wikisyncUpdated?: string };
   quests: { completed: string[]; inProgress: string[]; notStarted: string[] } | null;
+  /** Completed diary tiers by area, e.g. { Varrock: ["Easy"] }; null without WikiSync. */
+  diaries?: Record<string, string[]> | null;
 }
 
 export interface ChatTurn { role: "user" | "assistant"; content: string }

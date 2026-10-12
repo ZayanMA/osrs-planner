@@ -78,6 +78,8 @@ export default function App() {
   const [nameInput, setNameInput] = useState(prefs.username ?? "");
   const [player, setPlayer] = useState<Player | null>(null);
   const [playerError, setPlayerError] = useState<string | null>(null);
+  const [playerLoading, setPlayerLoading] = useState(false);
+  const [playerCheckedAt, setPlayerCheckedAt] = useState<number | null>(null);
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const activeRef = useRef<string | null>(null);
@@ -239,15 +241,21 @@ export default function App() {
     if (live && fromBottom < 250) endRef.current?.scrollIntoView({ behavior: "auto" });
   }, [live]);
 
-  async function loadPlayer(name: string) {
+  /** Looks the account up; true when it was found. */
+  async function loadPlayer(name: string): Promise<boolean> {
     setPlayerError(null);
+    setPlayerLoading(true);
     try {
       const p = await api.player(name.trim());
       setPlayer(p);
+      setPlayerCheckedAt(Date.now());
       savePrefs({ ...loadPrefs(), username: p.username });
+      return true;
     } catch (err) {
-      setPlayer(null);
       setPlayerError(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      setPlayerLoading(false);
     }
   }
 
@@ -427,11 +435,14 @@ export default function App() {
       <PlayerPanel
         nameInput={nameInput}
         onNameChange={setNameInput}
-        onLoad={(name) => {
-          loadPlayer(name);
-          setPlayerOpen(false);
+        onLoad={async (name) => {
+          // Keep the drawer open on a miss, so the error is seen.
+          if (await loadPlayer(name)) setPlayerOpen(false);
         }}
+        onRefresh={() => player && loadPlayer(player.username)}
         player={player}
+        checkedAt={playerCheckedAt}
+        loading={playerLoading}
         error={playerError}
         open={playerOpen}
         onClose={() => setPlayerOpen(false)}

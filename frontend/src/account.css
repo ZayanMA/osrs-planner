@@ -1,0 +1,126 @@
+/* The account panel on the right: name, skills, quests and diaries. Tokens only. */
+
+.player-panel {
+  width: var(--panel-width);
+  flex-shrink: 0;
+  height: 100vh;
+  position: sticky;
+  top: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  background: var(--color-surface);
+  border-left: 1px solid var(--color-border);
+  overflow-y: auto;
+}
+.pixel { font-family: var(--font-pixel); font-weight: var(--weight-regular); font-size: 1.25em; line-height: 1; font-variant-numeric: tabular-nums; }
+
+.account-top { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-sm); }
+.account-heading { margin: 0; font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.account-close { display: none; }
+
+.account-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
+.account-hint, .account-error { grid-column: 1 / -1; margin: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
+.account-error { display: flex; gap: var(--space-1); align-items: flex-start; color: var(--color-danger); }
+.account-error .icon { margin-top: 2px; }
+.account-form > .btn-ghost { grid-column: 1 / -1; justify-self: start; }
+
+.account-empty { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3); border: 1px dashed var(--color-border-strong); border-radius: var(--radius-lg); color: var(--color-text-muted); font-size: var(--text-sm); }
+.account-empty p { margin: 0; }
+
+.account-head { display: flex; align-items: center; gap: var(--space-2); }
+.account-avatar { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; background: var(--color-accent-soft); color: var(--color-accent); font-weight: var(--weight-bold); font-size: var(--text-sm); }
+.account-id { flex: 1; min-width: 0; }
+.account-name { font-weight: var(--weight-bold); font-size: var(--text-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-meta { font-size: var(--text-xs); color: var(--color-text-muted); }
+.account-meta .pixel { color: var(--color-text); font-size: 16px; }
+.account-sources { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.account-ago { margin-left: auto; font-size: var(--text-xs); color: var(--color-text-subtle); }
+.account-panel { display: flex; flex-direction: column; gap: var(--space-3); }
+.account-panel:focus-visible { outline-offset: 4px; }
+
+/* Skills: the in-game order, each tile in its skill's colour with a pixel-font level. */
+.skill-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); }
+.skill-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  height: 40px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--skill);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--skill) 9%, var(--color-surface));
+  overflow: hidden;
+}
+.skill-tile img { width: 20px; height: 20px; object-fit: contain; image-rendering: pixelated; }
+.skill-level { font-family: var(--font-pixel); font-size: 22px; line-height: 1; font-variant-numeric: tabular-nums; }
+.skill-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: color-mix(in srgb, var(--skill) 15%, transparent); }
+.skill-bar span { display: block; height: 100%; background: var(--skill); }
+.skill-total { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; height: 36px; padding: 0 var(--space-3); border-radius: var(--radius-sm); background: var(--color-surface-2); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.skill-total .pixel { font-size: 22px; }
+
+/* Quests and diaries */
+.at-a-glance { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.glance-row { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.glance-row .pixel { font-size: 19px; }
+.glance-meta { font-size: var(--text-xs); color: var(--color-text-muted); }
+.quest-tab, .diary-tab { display: flex; flex-direction: column; gap: var(--space-3); }
+.quest-tab .tabs { align-self: flex-start; }
+.quest-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; font-size: var(--text-sm); }
+.quest-list li { display: flex; align-items: center; gap: var(--space-2); padding: 5px 0; border-bottom: 1px solid var(--color-border); }
+.quest-list a { flex: 1; min-width: 0; color: var(--color-text); text-decoration: none; }
+.quest-list a:hover { color: var(--color-link); text-decoration: underline; }
+.quest-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--color-border-strong); }
+.quest-done .quest-dot { background: var(--color-ok); }
+.quest-done a { color: var(--color-text-muted); }
+.quest-started .quest-dot { background: var(--color-warn); }
+.quest-none { color: var(--color-text-muted); border: 0 !important; }
+
+.diary-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.diary-table th, .diary-table td { padding: 4px var(--space-1); border-bottom: 1px solid var(--color-border); }
+.diary-table thead th { font-size: var(--text-xs); color: var(--color-text-muted); font-weight: var(--weight-semibold); text-align: center; }
+.diary-table tbody th { text-align: left; font-weight: var(--weight-regular); }
+.diary-table tbody th a { color: var(--color-text); text-decoration: none; }
+.diary-table tbody th a:hover { color: var(--color-link); text-decoration: underline; }
+.diary-table td { width: 30px; text-align: center; }
+.diary-table td::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--color-border-strong); }
+.diary-table td.is-done::before { display: none; }
+.diary-table td.is-done { color: var(--color-ok); }
+.diary-table td.is-done .icon { display: inline-block; }
+
+/* The top bar's account button only shows when the panel is a drawer. */
+.topbar .player-toggle { display: none; }
+
+@media (max-width: 1150px) {
+  .topbar .player-toggle { display: inline-flex; }
+  .player-panel {
+    position: fixed;
+    right: 0;
+    z-index: var(--z-drawer);
+    width: min(var(--panel-width), 92vw);
+    transform: translateX(100%);
+    visibility: hidden;
+    transition: transform var(--duration-base) var(--ease-out), visibility 0s linear var(--duration-base);
+  }
+  .player-panel.open { transform: none; visibility: visible; box-shadow: var(--shadow-lg); transition: transform var(--duration-base) var(--ease-out); }
+  .scrim.right.show { display: block; position: fixed; inset: 0; z-index: calc(var(--z-drawer) - 1); background: var(--color-scrim); }
+  .account-close { display: inline-flex; }
+}
+/* The wiki map needs the width, so the account panel slides in from the right there at any size. */
+.map-mode .topbar .player-toggle { display: inline-flex; }
+.map-mode .player-panel {
+  position: fixed;
+  right: 0;
+  z-index: var(--z-drawer);
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform var(--duration-base) var(--ease-out), visibility 0s linear var(--duration-base);
+}
+.map-mode .player-panel.open { transform: none; visibility: visible; box-shadow: var(--shadow-lg); transition: transform var(--duration-base) var(--ease-out); }
+.map-mode .scrim.right.show { display: block; position: fixed; inset: 0; z-index: calc(var(--z-drawer) - 1); background: var(--color-scrim); }
+.map-mode .account-close { display: inline-flex; }
