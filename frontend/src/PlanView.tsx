@@ -1,5 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type Plan, type PlanCheck, type PlanStep } from "./api";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { api, type Plan, type PlanEdit, type PlanStep } from "./api";
+import { StepEditor, type StepDraft } from "./plan/StepEditor";
+import { StepRow } from "./plan/StepRow";
+import { groupNames, groupSteps, isAvailable, isDone, timeAgo, type Layout, type StepGroup } from "./plan/model";
+import "./plan/plan.css";
+import {
+  Button, Card, Collapsible, Input, Menu, ProgressBar, ProgressRing, SegmentedControl, Switch, cx, useConfirm, useToast,
+  type MenuItem,
+} from "./ui";
 
 interface Props {
   planId: string;
@@ -13,16 +21,28 @@ interface Props {
 const POLL_MS = 3 * 60_000;
 /** How long a step that just ticked itself stays highlighted. */
 const FRESH_MS = 2600;
+/** How many steps the Up next box shows. */
+const UP_NEXT = 3;
+const PREFS_KEY = "osrs-planner.plan-view";
 
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
-function describeCheck(c: PlanCheck): string {
-  switch (c.type) {
-    case "skill": return `${c.level} ${c.skill}`;
-    case "combat": return `Combat level ${c.level}`;
-    case "quest_points": return `${c.points} quest points`;
-    case "quest": return c.quest;
-    case "diary": return `${c.area} ${c.tier} diary`;
+interface Prefs { layout: Layout; hideDone: boolean }
+
+function loadPrefs(): Prefs {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>;
+    return { layout: p.layout === "order" ? "order" : "kind", hideDone: p.hideDone === true };
+  } catch {
+    return { layout: "kind", hideDone: false };
+  }
+}
+
+function savePrefs(p: Prefs) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(p));
+  } catch {
+    // Private mode or storage full: the choice just isn't remembered.
   }
 }
 
@@ -47,20 +67,78 @@ function useCountUp(value: number): number {
   return shown;
 }
 
+/** Re-renders every half minute so "checked 2 min ago" stays true. */
+function useNow(): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/** Whether a media query matches, following changes (the ring is smaller on phones). */
+function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia?.(query).matches ?? false);
+  useEffect(() => {
+    const list = window.matchMedia?.(query);
+    if (!list) return;
+    const onChange = () => setMatches(list.matches);
+    onChange();
+    list.addEventListener("change", onChange);
+    return () => list.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
+
+const dateFormat =new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+type Editing = { mode: "edit"; id: string } | { mode: "add"; groupKey: string; group?: string; after?: string } | null;
+
+const draftOf = (s?: PlanStep, group?: string): StepDraft => ({
+  text: s?.text ?? "",
+  method: s?.method ?? "",
+  group: s?.group ?? group ?? "",
+  notes: s?.notes ?? "",
+});
+
 export default function PlanView({ planId, onChanged, onDeleted, onDiscuss }: Props) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const now = useNow();
+  const narrow = useMedia("(max-width: 560px)");
   const [plan, setPlan] = useState<Plan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   // Steps that just ticked themselves, highlighted for a moment.
   const [fresh, setFresh] = useState<Set<string>>(new Set());
-  const [notice, setNotice] = useState<string | null>(null);
+  // The step a "Waiting on" link just jumped to.
+  const [flash, setFlash] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
+  const [prefs, setPrefs] = useState(loadPrefs);
+  // Groups the player opened or closed; others are open while they have steps left.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [editing, setEditing] = useState<Editing>(null);
   // Auto-done ids as of the last load, to spot steps that flip while the plan is open.
   const known = useRef<Set<string> | null>(null);
   const current = useRef(planId);
+  // A step to scroll to (and focus) once the render that opens its group is on screen.
+  const pendingJump = useRef<string | null>(null);
+  // A step whose checkbox should keep focus after a reorder moves it.
+  const pendingFocus = useRef<string | null>(null);
+
+  function updatePrefs(change: Partial<Prefs>) {
+    setPrefs((p) => {
+      const next = { ...p, ...change };
+      savePrefs(next);
+      return next;
+    });
+  }
 
   /** Shows a newly loaded copy of the plan, highlighting steps that ticked themselves since the last one. */
   function show(next: Plan, announce?: (count: number) => string) {
@@ -73,7 +151,7 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss }: Pr
     if (flipped.length) {
       setFresh(new Set(flipped));
       setTimeout(() => setFresh(new Set()), FRESH_MS);
-      if (announce) setNotice(announce(flipped.length));
+      if (announce) toast({ message: announce(flipped.length), tone: "ok" });
     }
     const seen = new Set(next.seenAutoDone);
     if (auto.length !== seen.size || auto.some((id) => !seen.has(id))) {
@@ -97,9 +175,10 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss }: Pr
     current.current = planId;
     known.current = null;
     setPlan(null);
-    setNotice(null);
     setRenaming(false);
     setEditingName(false);
+    setEditing(null);
+    setOpenGroups({});
     load();
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") load();
@@ -108,150 +187,412 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss }: Pr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planId]);
 
+  // After a render: finish a jump to a blocking step, or put focus back on a step that moved.
+  useEffect(() => {
+    const jump = pendingJump.current;
+    if (jump) {
+      pendingJump.current = null;
+      const el = document.getElementById(`step-${jump}`);
+      if (el) {
+        el.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+        el.querySelector<HTMLElement>(".step-check")?.focus({ preventScroll: true });
+        setFlash(jump);
+        setTimeout(() => setFlash((f) => (f === jump ? null : f)), 1600);
+      }
+    }
+    const focus = pendingFocus.current;
+    if (focus) {
+      pendingFocus.current = null;
+      document.querySelector<HTMLElement>(`#step-${CSS.escape(focus)} .step-check`)?.focus();
+    }
+  });
+
   const done = useCountUp(plan?.progress.done ?? 0);
+  const groups = useMemo(() => (plan ? groupSteps(plan.steps, prefs.layout) : []), [plan, prefs.layout]);
 
   if (!plan) {
-    return <main className="plan">{error ? <p className="error">{error}</p> : <p className="muted">Loading plan…</p>}</main>;
+    return (
+      <main className="plan-view">
+        {error ? <p className="plan-error" role="alert">{error}</p> : <p className="plan-loading">Loading plan…</p>}
+      </main>
+    );
+  }
+  const p = plan;
+
+  function fail(err: unknown) {
+    toast({ message: err instanceof Error ? err.message : String(err), tone: "danger" });
   }
 
-  async function act(change: Promise<Plan>, announce?: (count: number) => string) {
+  async function act(change: Promise<Plan>, announce?: (count: number) => string): Promise<boolean> {
     try {
       show(await change, announce);
       setError(null);
       onChanged();
+      return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      fail(err);
+      return false;
+    }
+  }
+
+  async function edit(change: PlanEdit, done?: string): Promise<boolean> {
+    try {
+      const next = await api.editPlan(p.id, change);
+      show(next);
+      onChanged();
+      if (next.warnings?.length) toast({ message: next.warnings.join(" "), tone: "neutral" });
+      else if (done) toast({ message: done, tone: "ok" });
+      return true;
+    } catch (err) {
+      fail(err);
+      return false;
     }
   }
 
   function tick(step: PlanStep, value: boolean) {
     // Show the tick straight away; the server's copy replaces it.
-    setPlan((p) => p && { ...p, steps: p.steps.map((s) => (s.id === step.id ? { ...s, done: value } : s)) });
-    act(api.tickStep(plan!.id, step.id, value));
+    setPlan((cur) => cur && { ...cur, steps: cur.steps.map((s) => (s.id === step.id ? { ...s, done: value } : s)) });
+    act(api.tickStep(p.id, step.id, value));
   }
 
   function rename(e?: FormEvent) {
     e?.preventDefault();
     setRenaming(false);
     const title = titleDraft.trim();
-    if (title && title !== plan!.title) act(api.updatePlan(plan!.id, { title }));
+    if (title && title !== p.title) act(api.updatePlan(p.id, { title }));
   }
 
   function changeName(e: FormEvent) {
     e.preventDefault();
     const username = nameDraft.trim();
     setEditingName(false);
-    if (!username || username === plan!.username) return;
-    setNotice(null);
-    act(api.updatePlan(plan!.id, { username }), (n) => `${n} step${n === 1 ? " is" : "s are"} already done on ${username}'s account.`);
+    if (!username || username === p.username) return;
+    act(api.updatePlan(p.id, { username }), (n) => `${plural(n, "step")} ${n === 1 ? "is" : "are"} already done on ${username}'s account.`);
   }
 
-  const byId = new Map(plan.steps.map((s) => [s.id, s]));
-  const pct = plan.progress.total ? (plan.progress.done / plan.progress.total) * 100 : 0;
-  const canCheck = plan.account?.found;
+  async function remove() {
+    const ok = await confirm({
+      title: "Delete this plan?",
+      body: `“${p.title}” and its ${plural(p.steps.length, "step")} will be deleted. This can't be undone.`,
+      confirmLabel: "Delete plan",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.deletePlan(p.id);
+      toast({ message: `Deleted “${p.title}”`, tone: "ok" });
+      onDeleted();
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  const byId = new Map(p.steps.map((s) => [s.id, s]));
+  const groupOf = new Map(groups.flatMap((g) => g.steps.map((s) => [s.id, g.key] as const)));
+  const available = p.steps.filter(isAvailable);
+  const complete = p.progress.total > 0 && p.progress.done === p.progress.total;
+  const canCheck = !!p.account?.found;
+  const isOpen = (g: StepGroup) => openGroups[g.key] ?? g.done < g.total;
+
+  function jump(id: string) {
+    const key = groupOf.get(id);
+    if (key) setOpenGroups((o) => ({ ...o, [key]: true }));
+    pendingJump.current = id;
+    // Opening the group re-renders; if it was open already, force the render that runs the jump.
+    setFlash(null);
+  }
+
+  function move(step: PlanStep, by: -1 | 1) {
+    const ids = p.steps.map((s) => s.id);
+    const at = ids.indexOf(step.id);
+    const to = at + by;
+    if (to < 0 || to >= ids.length) return;
+    [ids[at], ids[to]] = [ids[to], ids[at]];
+    pendingFocus.current = step.id;
+    setPlan((cur) => cur && { ...cur, steps: ids.map((id) => byId.get(id)!) });
+    edit({ order: ids });
+  }
+
+  async function removeStep(step: PlanStep) {
+    const ok = await confirm({ title: "Remove this step?", body: `“${step.text}” will be taken off the plan.`, confirmLabel: "Remove step", danger: true });
+    if (ok) edit({ remove: [step.id] }, "Step removed");
+  }
+
+  async function saveStep(step: PlanStep, d: StepDraft) {
+    const ok = await edit({ edit: [{ id: step.id, text: d.text, method: d.method || null, group: d.group || null, notes: d.notes || null }] }, "Step saved");
+    if (ok) {
+      setEditing(null);
+      pendingFocus.current = step.id;
+    }
+  }
+
+  async function addStep(d: StepDraft, after?: string) {
+    const ok = await edit({ add: [{ text: d.text, method: d.method || undefined, group: d.group || undefined, notes: d.notes || undefined, after }] }, "Step added");
+    if (ok) setEditing(null);
+  }
+
+  function stepActions(step: PlanStep): MenuItem[] {
+    const index = p.steps.indexOf(step);
+    const items: MenuItem[] = [{ label: "Edit step", icon: "pencil", onSelect: () => setEditing({ mode: "edit", id: step.id }) }];
+    if (prefs.layout === "order") {
+      items.push(
+        { label: "Move up", icon: "arrowUp", onSelect: () => move(step, -1), disabled: index <= 0 },
+        { label: "Move down", icon: "chevronDown", onSelect: () => move(step, 1), disabled: index >= p.steps.length - 1 },
+      );
+    }
+    items.push({ label: "Remove step", icon: "trash", danger: true, onSelect: () => removeStep(step) });
+    return items;
+  }
+
+  /** Alt+Up / Alt+Down move a step while the plan is shown in order. */
+  function reorderKeys(step: PlanStep) {
+    if (prefs.layout !== "order") return undefined;
+    return (e: KeyboardEvent<HTMLLIElement>) => {
+      if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+      e.preventDefault();
+      move(step, e.key === "ArrowUp" ? -1 : 1);
+    };
+  }
+
+  function addButton(g: StepGroup) {
+    const phase = g.key.startsWith("phase:") && g.title !== "Other steps" ? g.title : undefined;
+    // New steps go after the group's last step in plan order, so a phase stays together.
+    const last = [...p.steps].reverse().find((s) => groupOf.get(s.id) === g.key);
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="plus"
+        className="plan-add-step"
+        onClick={() => setEditing({ mode: "add", groupKey: g.key, group: phase, after: g.key === "order" ? undefined : last?.id })}
+      >
+        Add a step{phase ? ` to ${phase}` : ""}
+      </Button>
+    );
+  }
+
+  const names = groupNames(p.steps);
+  const editorFor = (step?: PlanStep, group?: string) => ({
+    showMethod: step ? step.check?.type === "skill" || !!step.method : false,
+    showGroup: !step?.check,
+    groupOptions: names,
+    initial: draftOf(step, group),
+  });
+
+  const showAddForm = (key: string) => editing?.mode === "add" && editing.groupKey === key;
+  const addForm = (key: string) =>
+    editing?.mode === "add" && editing.groupKey === key ? (
+      <StepEditor
+        heading="Add a step"
+        saveLabel="Add step"
+        {...editorFor(undefined, editing.group)}
+        onSave={(d) => addStep(d, editing.after)}
+        onCancel={() => setEditing(null)}
+      />
+    ) : null;
+
+  const next = available.slice(0, UP_NEXT);
+  const checkedAt = p.account?.checkedAt;
+  const syncedAt = p.account?.syncedAt;
 
   return (
-    <main className="plan">
-      <header className="plan-head">
-        {renaming ? (
-          <form onSubmit={rename}>
-            <input autoFocus value={titleDraft} maxLength={80} aria-label="Plan title" onChange={(e) => setTitleDraft(e.target.value)} onBlur={() => rename()}
-              onKeyDown={(e) => e.key === "Escape" && setRenaming(false)} />
-          </form>
-        ) : (
-          <h2 onDoubleClick={() => (setTitleDraft(plan.title), setRenaming(true))}>{plan.title}</h2>
-        )}
-        {plan.goal.trim().toLowerCase() !== plan.title.trim().toLowerCase() && <p className="plan-goal">{plan.goal}</p>}
-
-        <div className="plan-account">
-          {editingName ? (
-            <form onSubmit={changeName}>
-              <input autoFocus value={nameDraft} maxLength={12} placeholder="RuneScape name" aria-label="Account to track" onChange={(e) => setNameDraft(e.target.value)}
-                onKeyDown={(e) => e.key === "Escape" && setEditingName(false)} />
-              <button type="submit">Track</button>
-              <button type="button" className="secondary" onClick={() => setEditingName(false)}>Cancel</button>
+    <main className="plan-view">
+      <Card as="section" padding="lg" className="plan-head" aria-labelledby="plan-title">
+        <div className="plan-head-top">
+          <div className="plan-eyebrow">Plan · made {dateFormat.format(new Date(p.createdAt))}</div>
+          {renaming ? (
+            <form className="plan-inline-form" onSubmit={rename}>
+              <Input
+                autoFocus
+                value={titleDraft}
+                maxLength={80}
+                aria-label="Plan title"
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={() => rename()}
+                onKeyDown={(e) => e.key === "Escape" && setRenaming(false)}
+              />
             </form>
           ) : (
-            <>
-              <span>
-                {plan.username ? <>Tracking <strong>{plan.username}</strong></> : "Not tracking an account"}
-                {plan.account && !plan.account.found && <span className="warn-text"> · {plan.account.error}</span>}
-                {plan.account?.found && !plan.account.wikisync && <span className="warn-text"> · no WikiSync data, so quests and diaries are ticked by hand</span>}
-              </span>
-              <button className="link-button" onClick={() => (setNameDraft(plan.username ?? ""), setEditingName(true))}>Change</button>
-            </>
+            <h2 id="plan-title" className="plan-title" onDoubleClick={() => (setTitleDraft(p.title), setRenaming(true))}>{p.title}</h2>
           )}
+          {p.goal.trim().toLowerCase() !== p.title.trim().toLowerCase() && <p className="plan-goal">{p.goal}</p>}
         </div>
 
-        <div className="plan-progress" aria-label={`${plan.progress.done} of ${plan.progress.total} steps done`}>
-          <div className="bar"><div style={{ width: `${pct}%` }} /></div>
-          <span className="count">{done} / {plan.progress.total}</span>
-        </div>
+        <div className="plan-head-bottom">
+          {editingName ? (
+            <form className="plan-inline-form" onSubmit={changeName}>
+              <Input
+                autoFocus
+                size="sm"
+                value={nameDraft}
+                maxLength={12}
+                placeholder="RuneScape name"
+                aria-label="Account to track"
+                onChange={(e) => setNameDraft(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && setEditingName(false)}
+              />
+              <Button type="submit" size="sm" variant="primary">Track</Button>
+              <Button size="sm" onClick={() => setEditingName(false)}>Cancel</Button>
+            </form>
+          ) : (
+            <div className="plan-account">
+              {p.username ? (
+                <span className="plan-account-chip">
+                  <span className={cx("plan-account-dot", canCheck ? "is-ok" : "is-warn")} aria-hidden />
+                  {p.username}
+                </span>
+              ) : (
+                <span>Not tracking an account</span>
+              )}
+              {checkedAt && (
+                <span title={`Levels fetched ${timeFormat.format(new Date(checkedAt))}`}>Checked {timeAgo(checkedAt, now)}</span>
+              )}
+              {syncedAt && (
+                <span title={`WikiSync data from ${timeFormat.format(new Date(syncedAt))}`}>WikiSync {timeAgo(syncedAt, now)}</span>
+              )}
+              <Button variant="ghost" size="sm" className="plan-account-change" onClick={() => (setNameDraft(p.username ?? ""), setEditingName(true))}>
+                {p.username ? "Change" : "Track an account"}
+              </Button>
+            </div>
+          )}
+          {p.account && !p.account.found && <p className="plan-warn">{p.account.error}</p>}
+          {p.account?.found && !p.account.wikisync && (
+            <p className="plan-warn">No WikiSync data for this account, so quests and diaries are ticked by hand.</p>
+          )}
 
-        <div className="plan-actions">
-          <button className="secondary" onClick={() => load()} disabled={refreshing}>{refreshing ? "Checking…" : "Refresh from account"}</button>
-          <button className="secondary" onClick={() => onDiscuss(plan)}>Discuss in chat</button>
-          <button className="secondary" onClick={() => (setTitleDraft(plan.title), setRenaming(true))}>Rename</button>
-          <button
-            className="secondary danger"
-            onClick={async () => {
-              if (!window.confirm(`Delete the plan "${plan.title}"? This can't be undone.`)) return;
-              try {
-                await api.deletePlan(plan.id);
-                onDeleted();
-              } catch (err) {
-                setError(err instanceof Error ? err.message : String(err));
-              }
-            }}
-          >
-            Delete
-          </button>
+          <div className="plan-actions">
+            <Button variant="primary" icon="chat" onClick={() => onDiscuss(p)}>Discuss in chat</Button>
+            <Button icon="refresh" loading={refreshing} onClick={() => load((n) => `${plural(n, "step")} ticked ${n === 1 ? "itself" : "themselves"} from your account.`)}>
+              {refreshing ? "Checking…" : "Refresh from account"}
+            </Button>
+            <Menu
+              label="More plan actions"
+              items={[
+                { label: "Rename", icon: "pencil", onSelect: () => (setTitleDraft(p.title), setRenaming(true)) },
+                { label: "Change account", icon: "user", onSelect: () => (setNameDraft(p.username ?? ""), setEditingName(true)) },
+                { label: "Add a step", icon: "plus", onSelect: () => setEditing({ mode: "add", groupKey: "end" }) },
+                { label: "Delete plan", icon: "trash", danger: true, onSelect: remove },
+              ]}
+            />
+          </div>
         </div>
-      </header>
+        <ProgressRing
+          className="plan-ring"
+          value={p.progress.done}
+          max={Math.max(1, p.progress.total)}
+          size={narrow ? 72 : 112}
+          thickness={narrow ? 7 : 10}
+          tone={complete ? "ok" : "accent"}
+          label="Plan progress"
+          valueText={`${p.progress.done} of ${plural(p.progress.total, "step")} done`}
+        >
+          <span className="plan-ring-count num">{done}/{p.progress.total}</span>
+          <span className="plan-ring-caption">steps done</span>
+        </ProgressRing>
+      </Card>
 
-      {notice && (
-        <p className="notice plan-notice">
-          <span>{notice}</span>
-          <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => setNotice(null)}>✕</button>
-        </p>
+      {error && <p className="plan-error" role="alert">{error}</p>}
+
+      <div className="plan-toolbar">
+        <SegmentedControl
+          label="Show steps"
+          size="sm"
+          value={prefs.layout}
+          onChange={(layout) => updatePrefs({ layout })}
+          items={[{ id: "kind", label: "By kind" }, { id: "order", label: "In order" }]}
+        />
+        <Switch label="Hide done steps" checked={prefs.hideDone} onChange={(hideDone) => updatePrefs({ hideDone })} />
+        <span className="plan-toolbar-count" aria-live="polite">
+          {complete ? "Every step is done" : `${plural(available.length, "step")} you can do now`}
+        </span>
+      </div>
+
+      {!complete && (
+        <Card as="section" tone="accent" padding="md" className="plan-next" aria-labelledby="plan-next-title">
+          <h3 id="plan-next-title" className="plan-next-title">Up next</h3>
+          {next.length ? (
+            <ul className="plan-next-list">
+              {next.map((s) => (
+                <StepRow key={s.id} step={s} byId={byId} canCheck={canCheck} onTick={tick} onJump={jump} variant="next" fresh={fresh.has(s.id)} />
+              ))}
+            </ul>
+          ) : (
+            <p className="plan-next-empty">Every step left is waiting on another one. Check the blocked steps below for what they need.</p>
+          )}
+          {available.length > next.length && (
+            <p className="plan-next-more">and {plural(available.length - next.length, "more step")} you can do now, listed below.</p>
+          )}
+        </Card>
       )}
-      {error && <p className="error">{error}</p>}
 
-      <ol className="plan-steps">
-        {plan.steps.map((s) => {
-          const ticked = s.done || s.autoDone;
-          const blocked = !ticked && s.blockedBy.length > 0;
-          const cls = ["plan-step", ticked && "done", blocked && "blocked", fresh.has(s.id) && "fresh"].filter(Boolean).join(" ");
+      <div className="plan-groups">
+        {groups.map((g) => {
+          const shown = prefs.hideDone ? g.steps.filter((s) => !isDone(s)) : g.steps;
+          const hiddenDone = g.steps.length - shown.length;
+          const phase = g.key.startsWith("phase:") || g.key === "order";
           return (
-            <li key={s.id} className={cls}>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={ticked}
-                  disabled={s.autoDone}
-                  onChange={(e) => tick(s, e.target.checked)}
-                  aria-describedby={`why-${s.id}`}
-                />
-                <span className="text">{s.text}</span>
-              </label>
-              <div className="meta" id={`why-${s.id}`}>
-                {s.autoDone && <span className="tag ok">✓ Done on your account</span>}
-                {s.check && !s.autoDone && s.checkStatus === "unmet" && <span className="tag">Checks {describeCheck(s.check)} on your account</span>}
-                {s.check && s.checkStatus === "unknown" && canCheck && <span className="tag warn">{s.checkNote ?? "Can't check: tick by hand"}</span>}
-                {blocked && <span className="tag blocked">Blocked by {s.blockedBy.map((id) => byId.get(id)?.text ?? id).join(", ")}</span>}
-              </div>
-              {s.notes && <p className="notes">{s.notes}</p>}
-              {!!s.sources?.length && (
-                <ul className="step-sources">
-                  {s.sources.map((src) => (
-                    <li key={src.url}><a href={src.url} target="_blank" rel="noopener noreferrer">{src.title}</a></li>
-                  ))}
+            <Collapsible
+              key={g.key}
+              id={`group-${g.key.replace(/[^\w-]/g, "-")}`}
+              headingLevel={3}
+              title={g.title}
+              meta={<span aria-label={`${g.done} of ${g.total} done`}>{g.done} / {g.total}</span>}
+              aside={<ProgressBar value={g.done} max={g.total} size="xs" tone="ok" label={`${g.title} progress`} valueText={`${g.done} of ${g.total} done`} />}
+              open={isOpen(g)}
+              onOpenChange={(open) => setOpenGroups((o) => ({ ...o, [g.key]: open }))}
+              className="plan-group"
+            >
+              {shown.length > 0 && (
+                <ul className="plan-steps">
+                  {shown.map((s) =>
+                    editing?.mode === "edit" && editing.id === s.id ? (
+                      <li key={s.id} id={`step-${s.id}`} className="step step-editing">
+                        <StepEditor
+                          heading="Edit step"
+                          saveLabel="Save"
+                          {...editorFor(s)}
+                          onSave={(d) => saveStep(s, d)}
+                          onCancel={() => {
+                            setEditing(null);
+                            pendingFocus.current = s.id;
+                          }}
+                        />
+                      </li>
+                    ) : (
+                      <StepRow
+                        key={s.id}
+                        step={s}
+                        byId={byId}
+                        canCheck={canCheck}
+                        onTick={tick}
+                        onJump={jump}
+                        fresh={fresh.has(s.id)}
+                        flash={flash === s.id}
+                        actions={stepActions(s)}
+                        onKeyDown={reorderKeys(s)}
+                      />
+                    ),
+                  )}
                 </ul>
               )}
-            </li>
+              {hiddenDone > 0 && (
+                <p className="plan-group-note">
+                  {shown.length ? `${plural(hiddenDone, "done step")} hidden.` : `All ${plural(hiddenDone, "step")} done.`}
+                </p>
+              )}
+              {addForm(g.key)}
+              {phase && !showAddForm(g.key) && <div className="plan-group-foot">{addButton(g)}</div>}
+            </Collapsible>
           );
         })}
-      </ol>
+        {editing?.mode === "add" && editing.groupKey === "end" ? (
+          <Card padding="none" className="plan-add-card">{addForm("end")}</Card>
+        ) : (
+          prefs.layout === "kind" && (
+            <Button icon="plus" className="plan-add-end" onClick={() => setEditing({ mode: "add", groupKey: "end" })}>Add a step</Button>
+          )
+        )}
+      </div>
     </main>
   );
 }

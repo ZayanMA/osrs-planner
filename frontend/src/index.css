@@ -385,56 +385,7 @@ button.secondary { background: var(--surface-2); color: var(--text); }
 .plan-done-notice span, .plan-notice span { flex: 1; }
 .plan-done-notice button:not(.icon-button) { padding: 4px 10px; font-size: 13px; }
 
-/* A plan */
-.plan { flex: 1; display: flex; flex-direction: column; gap: 12px; }
-.plan-head { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
-.plan-head h2 { margin: 0; font-size: 20px; }
-.plan-head form { display: flex; gap: 8px; flex-wrap: wrap; }
-.plan-head form input { flex: 1; min-width: 0; }
-.plan-goal { margin: 0; color: var(--muted); }
-.plan-account { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; }
-.warn-text { color: var(--warn); }
-.plan-account .link-button { background: none; color: var(--accent); padding: 0; font-weight: 600; font-size: 13px; text-decoration: underline; }
-.plan-progress { display: flex; align-items: center; gap: 10px; }
-.plan-progress .bar { flex: 1; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
-.plan-progress .bar div { height: 100%; background: var(--ok); transition: width 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.plan-progress .count { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 4.5em; text-align: right; }
-.plan-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.plan-actions button { padding: 6px 12px; font-size: 13px; }
-button.danger { color: var(--danger); }
-
-.plan-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.plan-step { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
-.plan-step .check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
-.plan-step .check input { margin: 3px 0 0; width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--ok); padding: 0; }
-.plan-step .check input:disabled { cursor: default; }
-.plan-step .text { font-weight: 600; }
-.plan-step.done .text { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--border); }
-.plan-step.blocked { opacity: 0.6; }
-.plan-step .meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0 28px; }
-.plan-step .meta:empty { display: none; }
-.tag { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--surface-2); color: var(--muted); }
-.tag.ok { color: var(--ok); }
-.tag.warn { color: var(--warn); }
-.tag.blocked { color: var(--danger); }
-.plan-step .notes { margin: 6px 0 0 28px; font-size: 14px; white-space: pre-wrap; }
-.step-sources { list-style: none; margin: 4px 0 0 28px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
-.step-sources a { color: var(--accent); }
-
-/* A step that just ticked itself: the box pops, the card glows. */
-.plan-step.fresh { animation: step-glow 2.4s ease-out; }
-.plan-step.fresh .check input { animation: step-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
-@keyframes step-glow {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); background: color-mix(in srgb, var(--ok) 18%, var(--surface)); }
-  40% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--ok) 0%, transparent); }
-  100% { box-shadow: none; background: var(--surface); }
-}
-@keyframes step-pop { 0% { transform: scale(0.4); } 100% { transform: scale(1); } }
-@media (prefers-reduced-motion: reduce) {
-  .plan-step.fresh, .plan-step.fresh .check input { animation: none; }
-  .plan-step.fresh { background: color-mix(in srgb, var(--ok) 15%, var(--surface)); border-color: var(--ok); }
-  .plan-progress .bar div, .mini-bar span { transition: none; }
-}
+/* The plan view's styles are in plan/plan.css. */
 
 /* Wiki map. Categorical colours for the 8 folder groups (map/palette.ts), validated for both themes. */
 :root {
