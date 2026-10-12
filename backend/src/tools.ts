@@ -77,8 +77,8 @@ const COMPACT_SCHEMA = SCHEMA
 const QUERY_EXTRA_TABLES =
   "With username: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), player_skills (skill, level), " +
   "player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
-  "Always: money_makers (page, url, activity, category, members, intensity, profit_per_hour, other_requirements; recurring guides: see help), " +
-  "obsolete_money_makers (same columns; obsolete_reason says why), money_maker_requirements (page, type: 'skill' | 'quest', name, level, optional: 1 if only recommended).";
+  "Always: money_makers (page, url, activity, category, members, intensity, profit_per_hour, requirements: e.g. 'Hunter 57, Magic 54 (optional)', other_requirements, " +
+  "missing: with username, the levels and quests the player lacks, null if none; more in help), obsolete_money_makers (same columns; obsolete_reason says why).";
 
 const username = z.string().min(1).max(12).describe("The player's OSRS username (RSN)");
 
@@ -92,6 +92,41 @@ const notFound = (name: string): ToolOutcome => ({
   label: `Looked up ${name}`,
   detail: "Player not found",
 });
+
+/**
+ * What a wiki_query reads, by the tables it names, most specific first: shown in the chat instead of a bare
+ * "queried the database", and rows names what each result row is.
+ */
+const QUERY_TOPICS: { tables: string[]; topic: string; rows?: string; secondary?: boolean }[] = [
+  // Before obsolete_money_makers, so a query looking a method up in both reads as money making guides.
+  { tables: ["money_makers", "money_maker_requirements"], topic: "money making guides", rows: "guide" },
+  { tables: ["obsolete_money_makers"], topic: "obsolete money making guides", rows: "guide" },
+  { tables: ["training_methods"], topic: "training methods", rows: "method" },
+  { tables: ["quest_order"], topic: "the optimal quest order", rows: "quest" },
+  { tables: ["drops"], topic: "drop tables", rows: "drop" },
+  { tables: ["sections", "sections_fts"], topic: "wiki page text", rows: "section" },
+  { tables: ["requirements", "links"], topic: "quest requirements and unlocks" },
+  { tables: ["fields"], topic: "wiki stats" },
+  // Usually joined in for another table's sake, so only named when nothing else is.
+  { tables: ["player_quests", "player_diaries"], topic: "quest and diary progress", secondary: true },
+  { tables: ["pages", "aliases", "categories"], topic: "wiki pages", rows: "page", secondary: true },
+];
+
+/** The topics of the tables a query reads (the names after FROM and JOIN), most specific first. */
+export function queryTopics(sql: string) {
+  const tables = new Set([...sql.matchAll(/\b(?:from|join)\s+(\w+)/gi)].map((m) => m[1].toLowerCase()));
+  const used = QUERY_TOPICS.filter((t) => t.tables.some((name) => tables.has(name)));
+  const main = used.filter((t) => !t.secondary);
+  return main.length ? main : used.slice(0, 1);
+}
+
+/** e.g. "Searched money making guides for Zezima", "Searched drop tables and wiki stats". */
+export function queryLabel(sql: string, username?: string): string {
+  const topics = queryTopics(sql).map((t) => t.topic);
+  // A method looked up in both money making tables is one search of the guides.
+  const shown = topics[0] === "money making guides" ? topics.filter((t) => t !== "obsolete money making guides") : topics;
+  return `Searched ${shown.length ? shown.slice(0, 2).join(" and ") : "the wiki database"}${username ? ` for ${username}` : ""}`;
+}
 
 /** Which part of a page wiki_read returned, for its label: " (Rewards)", " (outline)", "" for the whole page. */
 function readPart(data: Extract<Awaited<ReturnType<typeof readWiki>>, { found: true }>, headerOnly?: boolean): string {
@@ -125,19 +160,20 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "wiki_query",
     description:
-      "Run one read-only SQLite SELECT against a database built from the local OSRS Wiki copy. Returns columns and rows (at most 200 rows / ~10k characters; 'more' says if there were more). " +
-      "Covers quest requirements and unlocks, item and monster stats, drops, page sections (full-text), training methods with XP/h, the optimal quest order " +
-      "and money makers with profit per hour; with username, the player's levels, quests and diaries. " +
-      "Pages are nodes and links typed edges, so chains can be followed WITH RECURSIVE. Text comparisons on titles, fields and categories ignore case. Select pages.url for any page you cite. " +
+      "Run one read-only SQLite SELECT against a database built from the local OSRS Wiki copy. Returns at most 200 rows / ~10k characters ('more' if there were more). " +
+      "Covers quests, items, monsters, drops, page text, training methods, the optimal quest order and money makers; with username, the player's account. " +
+      "Pages are nodes and links typed edges, so chains can be followed WITH RECURSIVE. Comparisons on titles and names ignore case. Select pages.url for any page you cite. " +
       "sections_fts MATCH finds which section of which page covers something, without reading whole pages. " +
-      "help: true (no sql) returns more notes on the tables, and example queries.\n" +
+      "help: true (no sql) returns more notes and example queries.\n" +
       `Tables:\n${COMPACT_SCHEMA}\n${QUERY_EXTRA_TABLES}\n` +
       "Notes: pages.folder is e.g. 'quests', 'quests/miniquests', 'bosses', 'items/equipment/ring'. pages.members is 1, 0 or null. pages.variant is null for the normal, current in-game page; add variant IS NULL to leave out LMS, beta, Leagues and other variants. " +
       "out_of_date (pages, sections, training_methods) marks what the wiki warns may be outdated: say so if you use it. " +
       "Never recommend obsolete_money_makers; look a method up in both tables (UNION ALL) and say if it's obsolete and why. " +
+      "For a player's money makers, take money_makers WHERE missing IS NULL by profit (LIMIT 40) and favour ones using their best skills; " +
+      "'Combat/High' guides need strong combat stats and gear even when requirements lists none. " +
       "fields holds each page's infobox fields (e.g. 'combat', 'slot', 'melee strength', 'high alch'; quests also 'quest points reward', 'difficulty'), " +
-      "one row per version on multi-version pages; num is the first number in value, for sorting and comparing. " +
-      "Links point from source to target: 'Troll Stronghold' requires 'Death Plateau', and 'Death Plateau' required_for 'Troll Stronghold'. " +
+      "one row per version on multi-version pages; num is the first number in value. " +
+      "Links point from source to target ('Troll Stronghold' requires 'Death Plateau'). " +
       "links.kind is 'requires' (a quest's requirements: depth 1 for its own, 2+ for ones it inherits from those; also non-quest pages, so join pages to keep quests), " +
       "'required_for' (what needs a quest: quests, diaries, other content; join pages with folder LIKE 'quests%' to count only quests), " +
       "'alternative' (an either/or, not needed: e.g. 'The Fremennik Trials' alternative 'Horror from the Deep', which Rag and Bone Man II accepts instead), " +
@@ -145,7 +181,7 @@ export const tools: PlannerTool[] = [
       "To suggest quests for a player, rank their unfinished quests by how many quests require them at depth 1, " +
       "with columns listing each one's missing skills (group_concat over requirements and player_skills) and unfinished depth 1 prerequisite quests, " +
       "and only suggest quests the query checked, saying for each whether the player can start it. " +
-      "requirements.type is 'skill' (name = skill), 'quest_points' or 'combat'; boostable is 1, 0 or null. drops.rate is the drop chance as a fraction (1 = always), version is the monster variant or drop table section. " +
+      "requirements.type is 'skill', 'quest_points' or 'combat'; boostable is 1, 0 or null. drops.rate is the drop chance as a fraction (1 = always), version is the monster variant or drop table section. " +
       "aliases maps redirects and abbreviations (e.g. 'DS2') to titles.",
     help:
       "sections holds every page's text split at its headings: idx is the wiki_read section number (0 is the introduction), path the headings above it and its own ('Rewards > Experience'), " +
@@ -158,8 +194,11 @@ export const tools: PlannerTool[] = [
       "With username, the query can also use temporary tables for that player: player (username, combat_level, total_level, quest_data: 0 if WikiSync has no quest data), " +
       "player_skills (skill, level), player_quests (quest, status: 'completed' | 'in progress' | 'not started'), player_diaries (area, tier) for completed tiers.\n" +
       "Money making guides are tables too, with profit per hour calculated by the wiki from current prices, assuming efficient play: " +
-      "money_makers (page, url, activity, category, members, intensity, profit_per_hour, recurring, profit_per_run, run_minutes, recurrence, other_requirements: free text such as items or diaries) and " +
-      "money_maker_requirements (page, type: 'skill' | 'quest', name: a skill, 'Combat level' or a quest, level, optional: 1 if only recommended). " +
+      "money_makers (page, url, activity, category, members, intensity, profit_per_hour, recurring, profit_per_run, run_minutes, recurrence, " +
+      "requirements: skill levels and quests as one line, other_requirements: free text such as items or diaries, " +
+      "missing: with username, the required levels and quests the player doesn't have, null if they meet them all; quests are only checked with WikiSync data, otherwise listed as 'quest progress unknown') and " +
+      "money_maker_requirements (page, type: 'skill' | 'quest', name: a skill, 'Combat level' or a quest, level, optional: 1 if only recommended), the same requirements a row each. " +
+      "A guide's quest field sometimes links items or places too, which appear as quest requirements; missing leaves out names that aren't quests. " +
       "Recurring guides (farm runs, birdhouses: recurring = 1) have profit_per_run, run_minutes per run and recurrence (how often, e.g. '90 minutes') instead of profit_per_hour. " +
       "money_makers holds only guides the wiki counts as worthwhile; the ones it counts as obsolete are in obsolete_money_makers, which has the same columns (so SELECT * from both UNION ALL lines up), with obsolete_reason: " +
       "'low profit: ...' (below the wiki's thresholds at current prices) or 'marked obsolete by the wiki's editors'. Look a method up in both when the player asks about it by name.\n" +
@@ -200,8 +239,8 @@ export const tools: PlannerTool[] = [
       const data = await queryWikiDb(sql, player ?? undefined);
       return {
         data,
-        label: `Queried the wiki database${player ? ` with ${player.username}'s account` : ""}`,
-        detail: "error" in data ? data.error : `${data.rowCount}${data.more ? "+" : ""} row${data.rowCount === 1 ? "" : "s"}`,
+        label: queryLabel(sql, player?.username),
+        detail: "error" in data ? data.error : `${data.rowCount}${data.more ? "+" : ""} ${queryTopics(sql)[0]?.rows ?? "row"}${data.rowCount === 1 ? "" : "s"}`,
         sources: player ? [hiscoresSource(player.username)] : [],
       };
     },
