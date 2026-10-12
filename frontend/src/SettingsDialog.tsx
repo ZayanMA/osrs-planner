@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type ModelSettings, type Settings } from "./api";
-import { Dialog, ThemeSwitch } from "./ui";
+import "./settings.css";
+import { Dialog, Field, Icon, Select, ThemeSwitch, useToast } from "./ui";
 import { WikiSyncSection, type useWikiStatus } from "./WikiSync";
 
 interface Props {
@@ -13,18 +14,17 @@ interface Props {
 export default function SettingsDialog({ wiki, onClose, onSaved }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const toast = useToast();
 
   useEffect(() => {
     api.settings().then(setSettings).catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, []);
 
-  async function change(patch: Partial<ModelSettings>) {
+  async function change(patch: Partial<ModelSettings>, label: string) {
     setError(null);
-    setSaved(false);
     try {
       setSettings(await api.updateSettings(patch));
-      setSaved(true);
+      toast({ message: `${label} saved. New messages use it.`, tone: "ok" });
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -33,40 +33,45 @@ export default function SettingsDialog({ wiki, onClose, onSaved }: Props) {
 
   return (
     <Dialog open onClose={onClose} title="Settings" className="settings-dialog">
-        <div className="settings-theme">
-          <span className="settings-theme-label">Theme</span>
+      <section className="settings-section" aria-labelledby="settings-look">
+        <h3 id="settings-look" className="settings-heading">Appearance</h3>
+        <div className="settings-row">
+          <span className="settings-row-label">Theme</span>
           <ThemeSwitch />
         </div>
-        {!settings && !error && <p className="muted">Loading…</p>}
+      </section>
+
+      <section className="settings-section" aria-labelledby="settings-ai">
+        <h3 id="settings-ai" className="settings-heading">AI models</h3>
+        {!settings && !error && <p className="settings-muted">Loading…</p>}
         {settings && (
           <>
-            <label className="field">
-              <span>Model for Claude Code (your subscription)</span>
-              <ModelSelect value={settings.claudeCodeModel} options={settings.options.claudeCode} onChange={(id) => change({ claudeCodeModel: id })} />
-              <small>Smaller models use less of your plan's usage limits.</small>
-            </label>
-            <label className="field">
-              <span>Model for the Anthropic API key</span>
-              <ModelSelect value={settings.anthropicModel} options={settings.options.anthropic} onChange={(id) => change({ anthropicModel: id })} />
-              <small>Billed per token to your API account.</small>
-            </label>
+            <Field label="With your Claude subscription (Claude Code)" hint="Smaller models use less of your plan's usage limits.">
+              <ModelSelect value={settings.claudeCodeModel} options={settings.options.claudeCode} onChange={(id) => change({ claudeCodeModel: id }, "Claude Code model")} />
+            </Field>
+            <Field label="With an Anthropic API key" hint="Billed per token to your API account.">
+              <ModelSelect value={settings.anthropicModel} options={settings.options.anthropic} onChange={(id) => change({ anthropicModel: id }, "API model")} />
+            </Field>
           </>
         )}
-        {error && <p className="error">{error}</p>}
-        {saved && <p className="saved">Saved. New messages use this model.</p>}
-        <WikiSyncSection {...wiki} />
+        {error && (
+          <p className="settings-error" role="alert"><Icon name="alert" size={14} />Couldn't load or save the settings: {error}</p>
+        )}
+      </section>
+
+      <WikiSyncSection {...wiki} />
     </Dialog>
   );
 }
 
-function ModelSelect({ value, options, onChange }: { value: string; options: Settings["options"]["claudeCode"]; onChange: (id: string) => void }) {
+function ModelSelect({ value, options, onChange, ...rest }: { value: string; options: Settings["options"]["claudeCode"]; onChange: (id: string) => void; id?: string; "aria-describedby"?: string; invalid?: boolean }) {
   // A model set through .env may not be one of the listed options; keep it selectable.
   const list = options.some((o) => o.id === value) ? options : [{ id: value, label: `${value} (from .env)` }, ...options];
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)}>
+    <Select value={value} onChange={(e) => onChange(e.target.value)} {...rest}>
       {list.map((o) => (
         <option key={o.id} value={o.id}>{o.label}</option>
       ))}
-    </select>
+    </Select>
   );
 }
