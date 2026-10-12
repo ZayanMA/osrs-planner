@@ -5,6 +5,34 @@ import Overview from "./Overview";
 import PageSearch from "./PageSearch";
 import { EDGE_KINDS, GROUPS, type GroupId } from "./palette";
 import QuestTree from "./QuestTree";
+import "./map.css";
+
+/** One line per view for a first visit, until dismissed. */
+const INTRO: Record<"overview" | "explore" | "quests", string> = {
+  overview: "Overview: what's in your wiki copy and how its topics link. Click a folder to look inside, or a grid cell for example links.",
+  explore: "Explore: the pages linked to one page. Click a dot to see its details; double-click it to add its own links.",
+  quests: "Quest tree: every quest and the quests it needs. Load your name to see what's done and what you can start next.",
+};
+const INTRO_KEY = "osrs-planner:map-intro-seen";
+
+function useIntro(): [boolean, () => void] {
+  const [seen, setSeen] = useState(() => {
+    try {
+      return localStorage.getItem(INTRO_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const dismiss = () => {
+    setSeen(true);
+    try {
+      localStorage.setItem(INTRO_KEY, "1");
+    } catch {
+      // Private mode: it'll show again next time.
+    }
+  };
+  return [!seen, dismiss];
+}
 
 type Tab = "overview" | "explore" | "quests";
 
@@ -61,6 +89,7 @@ export default function WikiMapView({ wiki, player, onOpenSettings }: Props) {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   // Explore's last graph, so switching tabs and back doesn't lose it.
   const [lastExplore, setLastExplore] = useState<ExploreState | null>(route.explore);
+  const [showIntro, dismissIntro] = useIntro();
 
   useEffect(() => {
     const onHash = () => {
@@ -127,6 +156,15 @@ export default function WikiMapView({ wiki, player, onOpenSettings }: Props) {
         </div>
         <PageSearch onPick={(title) => (route.tab === "quests" ? questTree(title) : explore(title))} placeholder={route.tab === "quests" ? "Find a quest…" : "Find a page, e.g. Dragon Slayer II"} />
       </div>
+
+      {showIntro && (
+        <div className="map-intro" role="note">
+          <ul>
+            {tabs.map((t) => <li key={t.id} className={route.tab === t.id ? "current" : ""}>{INTRO[t.id]}</li>)}
+          </ul>
+          <button className="chip" onClick={dismissIntro}>Got it</button>
+        </div>
+      )}
 
       {route.tab === "overview" && <Overview onExplore={explore} />}
       {route.tab === "explore" && (route.explore ? (

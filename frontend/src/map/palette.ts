@@ -78,6 +78,14 @@ export function useColors(): Colors {
   return colors;
 }
 
+/** A colour at some opacity, for canvas and WebGL drawing; colours that aren't hex come back unchanged. */
+export function withAlpha(color: string, alpha: number): string {
+  let hex = color.trim();
+  if (/^#[0-9a-f]{3}$/i.test(hex)) hex = `#${[...hex.slice(1)].map((c) => c + c).join("")}`;
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return color;
+  return `${hex}${Math.round(Math.min(Math.max(alpha, 0), 1) * 255).toString(16).padStart(2, "0")}`;
+}
+
 export function edgeColor(kind: EdgeKind, c: Colors): string {
   const tone = EDGE_STYLES[kind].color;
   return tone === "strong" ? c.text : tone === "accent" ? c.accent : tone === "muted" ? c.muted : c.faint;

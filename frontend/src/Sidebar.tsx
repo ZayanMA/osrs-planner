@@ -108,7 +108,6 @@ export default function Sidebar({ chats, activeId, plans, activePlanId, onSelect
               <button type="button" className={`side-item side-link${mapOpen ? " is-active" : ""}`} aria-current={mapOpen ? "page" : undefined} onClick={onOpenMap}>
                 <Icon name="graph" size={16} />
                 <span className="side-item-title">Wiki map</span>
-                <span className="side-wip">Work in progress</span>
               </button>
             </li>
           </ul>
