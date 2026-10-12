@@ -15,6 +15,8 @@
   border-left: 1px solid var(--color-border);
   overflow-y: auto;
 }
+/* Without this, children with their own overflow (the tab strip) get squeezed to zero height by a long tab. */
+.player-panel > * { flex-shrink: 0; }
 .pixel { font-family: var(--font-pixel); font-weight: var(--weight-regular); font-size: 1.25em; line-height: 1; font-variant-numeric: tabular-nums; }
 
 .account-top { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-sm); }
