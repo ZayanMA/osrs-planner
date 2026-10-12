@@ -32,6 +32,10 @@ export interface PlanStep {
   id: string;
   text: string;
   notes?: string;
+  /** For skill steps: the suggested training method, shown next to the level bar. */
+  method?: string;
+  /** The heading the step is listed under when it has no check (checked steps group by kind), e.g. "Gear and supplies". */
+  group?: string;
   sources?: Source[];
   check?: Check;
   /** Ticked by hand. */
@@ -65,12 +69,23 @@ export interface StepView extends PlanStep {
   autoDone: boolean;
   /** Ids of steps this one depends on that aren't done yet. */
   blockedBy: string[];
+  /** For skill, combat and quest point checks: the account's value now and the value the step needs. */
+  current?: number;
+  target?: number;
+  /** For quest checks with WikiSync data. */
+  questStatus?: QuestStatus;
 }
+
+export type QuestStatus = "completed" | "in_progress" | "not_started";
 
 export interface AccountState {
   found: boolean;
   wikisync: boolean;
   error?: string;
+  /** When the account's levels were last fetched (the server keeps them for a few minutes). */
+  checkedAt?: string;
+  /** When the player last synced WikiSync in game, if they use it. */
+  syncedAt?: string;
 }
 
 export interface PlanView extends Omit<Plan, "steps"> {
@@ -139,6 +154,13 @@ export const StepInput = z.object({
   id: z.string().regex(STEP_ID).optional().describe("Short id unique in the plan, e.g. 'ds2' or 'ranged-70', for dependsOn"),
   text: z.string().trim().min(1).max(200).describe("What to do, e.g. 'Complete Dragon Slayer II' or 'Reach 70 Ranged'"),
   notes: z.string().max(2000).optional().describe("How to do it: catches, a suggested training method"),
+  method: z.string().trim().max(120).optional().describe("Skill steps: the training method in a few words, e.g. 'Canifis rooftops'"),
+  group: z
+    .string()
+    .trim()
+    .max(40)
+    .optional()
+    .describe("Steps without a check: a short phase heading to list them under, e.g. 'Gear and supplies' or 'The kill'"),
   sources: z.array(z.object({ title: z.string(), url: z.string().url() })).max(6).optional().describe("Wiki links from tool results"),
   check: Check.optional().describe("Set when the account can show the step is done; leave out for items, POH setup and the like"),
   dependsOn: z.array(z.string()).max(20).optional().describe("Ids of steps that must be done first"),
@@ -206,7 +228,17 @@ function buildSteps(inputs: StepInput[], existing: PlanStep[] = []): { steps: Pl
       while (taken.has(id));
     }
     taken.add(id);
-    return { id, text: input.text, notes: input.notes, sources: input.sources, check: input.check, dependsOn: input.dependsOn, done: false };
+    return {
+      id,
+      text: input.text,
+      notes: input.notes || undefined,
+      method: input.method || undefined,
+      group: input.group || undefined,
+      sources: input.sources,
+      check: input.check,
+      dependsOn: input.dependsOn,
+      done: false,
+    };
   });
   return { steps, warnings };
 }
@@ -249,6 +281,8 @@ export const StepEdit = z.object({
   id: z.string(),
   text: z.string().trim().min(1).max(200).optional(),
   notes: z.string().max(2000).nullable().optional(),
+  method: z.string().trim().max(120).nullable().optional(),
+  group: z.string().trim().max(40).nullable().optional(),
   sources: StepInput.shape.sources,
   check: Check.nullable().optional().describe("null removes the check"),
   dependsOn: z.array(z.string()).max(20).optional(),
@@ -284,8 +318,13 @@ export async function editPlan(plan: Plan, edit: PlanEdit): Promise<string[]> {
       continue;
     }
     if (e.text !== undefined) step.text = e.text;
-    if (e.notes === null) delete step.notes;
+    // null or an empty string clears an optional text field.
+    if (e.notes === null || e.notes === "") delete step.notes;
     else if (e.notes !== undefined) step.notes = e.notes;
+    if (e.method === null || e.method === "") delete step.method;
+    else if (e.method !== undefined) step.method = e.method;
+    if (e.group === null || e.group === "") delete step.group;
+    else if (e.group !== undefined) step.group = e.group;
     if (e.sources !== undefined) step.sources = e.sources;
     if (e.check === null) delete step.check;
     else if (e.check !== undefined) step.check = e.check;
@@ -337,22 +376,35 @@ interface Account {
   player: Player | null;
   error?: string;
   qp?: Promise<number | null>;
+  checkedAt?: string;
+}
+
+interface Evaluation {
+  status: CheckStatus;
+  note?: string;
+  current?: number;
+  target?: number;
+  questStatus?: QuestStatus;
 }
 
 const loose = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
 
-async function evaluate(check: Check, account: Account): Promise<{ status: CheckStatus; note?: string }> {
+async function evaluate(check: Check, account: Account): Promise<Evaluation> {
   const { player } = account;
   if (!player) return { status: "unknown", note: account.error ?? "No account to check against" };
   switch (check.type) {
-    case "skill":
-      return { status: (player.levels[check.skill] ?? 1) >= check.level ? "met" : "unmet" };
+    case "skill": {
+      const current = player.levels[check.skill] ?? 1;
+      return { status: current >= check.level ? "met" : "unmet", current, target: check.level };
+    }
     case "combat":
-      return { status: player.combatLevel >= check.level ? "met" : "unmet" };
+      return { status: player.combatLevel >= check.level ? "met" : "unmet", current: player.combatLevel, target: check.level };
     case "quest": {
       if (!player.quests) return { status: "unknown", note: "No WikiSync quest data: tick by hand" };
       const name = check.quest.toLowerCase();
-      return { status: player.quests.completed.some((q) => q.toLowerCase() === name) ? "met" : "unmet" };
+      const has = (list: string[]) => list.some((q) => q.toLowerCase() === name);
+      if (has(player.quests.completed)) return { status: "met", questStatus: "completed" };
+      return { status: "unmet", questStatus: has(player.quests.inProgress) ? "in_progress" : "not_started" };
     }
     case "diary": {
       if (!player.diaries) return { status: "unknown", note: "No WikiSync diary data: tick by hand" };
@@ -365,16 +417,31 @@ async function evaluate(check: Check, account: Account): Promise<{ status: Check
       account.qp ??= questPoints(player);
       const qp = await account.qp;
       if (qp === null) return { status: "unknown", note: "Couldn't count quest points without the wiki database" };
-      return { status: qp >= check.points ? "met" : "unmet", note: `${qp} quest points` };
+      return { status: qp >= check.points ? "met" : "unmet", note: `${qp} quest points`, current: qp, target: check.points };
     }
   }
+}
+
+/**
+ * When each account was last fetched. getPlayer keeps results for 5 minutes, so a load inside that window
+ * reuses the earlier time; this follows that cache closely enough to say "checked 3 min ago".
+ */
+const fetchedAt = new Map<string, number>();
+const PLAYER_CACHE_MS = 5 * 60_000;
+
+function checkedTime(username: string): string {
+  const key = username.trim().toLowerCase();
+  const now = Date.now();
+  const at = fetchedAt.get(key);
+  if (at === undefined || now - at >= PLAYER_CACHE_MS) fetchedAt.set(key, now);
+  return new Date(fetchedAt.get(key)!).toISOString();
 }
 
 async function loadAccount(username: string | undefined): Promise<Account> {
   if (!username) return { player: null, error: "The plan doesn't track an account" };
   try {
     const player = await getPlayer(username);
-    return player ? { player } : { player: null, error: `"${username}" isn't on the Hiscores or WikiSync` };
+    return player ? { player, checkedAt: checkedTime(username) } :{ player: null, error: `"${username}" isn't on the Hiscores or WikiSync` };
   } catch (err) {
     return { player: null, error: `Couldn't load ${username}: ${err instanceof Error ? err.message : String(err)}` };
   }
@@ -390,6 +457,9 @@ export async function viewPlan(plan: Plan, account?: Account): Promise<PlanView>
     checkNote: evaluated[i]?.note,
     autoDone: evaluated[i]?.status === "met",
     blockedBy: [],
+    current: evaluated[i]?.current,
+    target: evaluated[i]?.target,
+    questStatus: evaluated[i]?.questStatus,
   }));
   const done = new Set(steps.filter((s) => s.done || s.autoDone).map((s) => s.id));
   for (const s of steps) if (!done.has(s.id)) s.blockedBy = (s.dependsOn ?? []).filter((d) => !done.has(d));
@@ -398,7 +468,15 @@ export async function viewPlan(plan: Plan, account?: Account): Promise<PlanView>
     ...plan,
     steps,
     progress: { done: done.size, total: steps.length },
-    account: plan.username ? { found: !!account.player, wikisync: !!account.player?.quests, error: account.error } : null,
+    account: plan.username
+      ? {
+          found: !!account.player,
+          wikisync: !!account.player?.quests,
+          error: account.error,
+          checkedAt: account.checkedAt,
+          syncedAt: account.player?.sources.wikisyncUpdated,
+        }
+      : null,
     newAutoDone: steps.filter((s) => s.autoDone && !seen.has(s.id)).map((s) => ({ id: s.id, text: s.text })),
   };
 }

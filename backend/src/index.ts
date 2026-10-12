@@ -5,7 +5,7 @@ import { z } from "zod";
 import { config, type ProviderId } from "./config.js";
 import { createChat, deleteChat, getChat, listChats, saveChat, titleFrom } from "./chats.js";
 import { getPlayer } from "./osrs/player.js";
-import { deletePlan, getPlan, isStepId, listPlanViews, markSeen, savePlan, summarise, viewPlan } from "./plans.js";
+import { deletePlan, editPlan, getPlan, isStepId, listPlanViews, markSeen, PlanEdit, savePlan, summarise, viewPlan } from "./plans.js";
 import { providers } from "./providers/index.js";
 import { getSettings, MODEL_OPTIONS, SettingsPatch, updateSettings } from "./settings.js";
 import { EDGE_KINDS, hubPages, MAX_NODES, questTree, searchTitles, subgraph, wikiMap } from "./wiki/graph.js";
@@ -167,6 +167,17 @@ app.patch("/api/plans/:id/steps/:stepId", async (req, res) => {
   plan.updatedAt = new Date().toISOString();
   await savePlan(plan);
   res.json(await viewPlan(plan));
+});
+
+/** Edits made by hand in the plan view: add, edit, remove and reorder steps. Same shape as the model's update_plan. */
+app.post("/api/plans/:id/edit", async (req, res) => {
+  const body = PlanEdit.safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: body.error.issues[0]?.message ?? "Invalid edit" });
+  const plan = await getPlan(req.params.id);
+  if (!plan) return res.status(404).json({ error: "Plan not found" });
+  const warnings = await editPlan(plan, body.data);
+  await savePlan(plan);
+  res.json({ ...(await viewPlan(plan)), warnings });
 });
 
 /** The player has seen these auto-done steps, so they stop counting as news. */

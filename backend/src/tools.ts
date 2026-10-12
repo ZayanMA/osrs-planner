@@ -344,7 +344,7 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "update_plan",
     description:
-      "Change a saved plan when the player asks: rename it, add steps (after a step id, or at the end), edit steps (text, notes, sources, check, dependsOn, done), remove steps, or reorder them " +
+      "Change a saved plan when the player asks: rename it, add steps (after a step id, or at the end), edit steps (text, notes, method, group, sources, check, dependsOn, done), remove steps, or reorder them " +
       "(order: every step id). Steps are as in create_plan. Read the plan with get_plan first so you have its step ids.",
     schema: z.object({ id: z.string().describe("Plan id"), ...PlanEdit.shape }),
     writes: true,
@@ -382,6 +382,8 @@ function planForModel(v: PlanView) {
       id: s.id,
       text: s.text,
       notes: s.notes,
+      method: s.method,
+      group: s.group,
       check: s.check,
       dependsOn: s.dependsOn,
       status: s.autoDone ? "auto" : s.done ? "done" : s.blockedBy.length ? "blocked" : "todo",
