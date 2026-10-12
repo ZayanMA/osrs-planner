@@ -1,11 +1,16 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { api, type ChatSummary, type Message, type Plan, type PlanSummary, type Player, type ProviderId, type ProviderInfo, type Source, type ToolStep } from "./api";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { api, type ChatSummary, type Message, type Plan, type PlanSummary, type Player, type ProviderId, type ProviderInfo, type ToolStep } from "./api";
+import "./chat/chat.css";
+import { Composer } from "./chat/Composer";
+import { EmptyChat } from "./chat/EmptyChat";
+import { Markdown } from "./chat/Markdown";
+import { Sources } from "./chat/Sources";
+import { ToolTrace } from "./chat/ToolTrace";
 import PlanView from "./PlanView";
 import PlayerPanel from "./PlayerPanel";
 import SettingsDialog from "./SettingsDialog";
 import Sidebar from "./Sidebar";
+import { Button, Icon, IconButton, Select } from "./ui";
 import { describeOutOfDate, SyncIndicator, useWikiStatus, wikiNeedsSync } from "./WikiSync";
 
 // The map and its graph libraries load only when it's opened, so they don't slow the chat down.
@@ -31,95 +36,37 @@ function savePrefs(prefs: { username?: string; provider?: ProviderId }) {
   }
 }
 
-const SUGGESTIONS = [
-  "What's the best money maker I can do right now?",
-  "I'm bored of grinding. What's something fun I could work towards?",
-  "Which quests would unlock the most for my account?",
-];
-
-const STEP_ICONS: Record<string, string> = {
-  get_player: "👤",
-  find_money_makers: "💰",
-  wiki_search: "🔎",
-  wiki_page: "📖",
-  wiki_list: "🗂️",
-  wiki_find: "🔎",
-  wiki_grep: "🔍",
-  wiki_read: "📖",
-  ge_price: "📈",
-  create_plan: "📋",
-  list_plans: "📋",
-  get_plan: "📋",
-  update_plan: "📋",
-};
-
 /** Plans open at #plan/<id>; tool results hand the AI these links too. */
 const PLAN_HASH = /^#plan\/([0-9a-f-]{36})$/;
 const planFromHash = () => PLAN_HASH.exec(window.location.hash)?.[1] ?? null;
 
-function ExternalLink(props: ComponentProps<"a">) {
-  // In-app links (a plan) open here; everything else in a new tab.
-  if (props.href?.startsWith("#")) return <a {...props} />;
-  return <a {...props} target="_blank" rel="noopener noreferrer" />;
-}
-
-function Steps({ steps, live }: { steps: ToolStep[]; live?: boolean }) {
-  const things = `${steps.length} thing${steps.length === 1 ? "" : "s"}`;
+/** One assistant reply: what it checked, the answer, then its sources. */
+function Reply({ content, steps, live, error }: { content: string; steps?: ToolStep[]; live?: boolean; error?: boolean }) {
+  if (error) {
+    return (
+      <div className="msg msg-error" role="alert">
+        <Icon name="alert" size={16} />
+        <div>
+          <strong>That didn't work.</strong>
+          <p>{content}</p>
+        </div>
+      </div>
+    );
+  }
   return (
-    <details className="steps" open>
-      <summary>{live ? `Checked ${things} so far…` : `Checked ${things} before answering`}</summary>
-      <ol>
-        {steps.map((s, i) => (
-          <li key={i} className={s.ok ? "" : "failed"}>
-            <span className="icon" aria-hidden>{s.ok ? STEP_ICONS[s.name] ?? "•" : "⚠️"}</span>
-            <div>
-              <div className="label">
-                {s.plan ? (
-                  <a href={`#plan/${s.plan.id}`}>{s.label}</a>
-                ) : s.sources[0] ? (
-                  <ExternalLink href={s.sources[0].url}>{s.label}</ExternalLink>
-                ) : (
-                  s.label
-                )}
-              </div>
-              {s.detail && <div className="detail">{s.detail}</div>}
-            </div>
-          </li>
-        ))}
-      </ol>
-    </details>
-  );
-}
-
-/** Sources the reply links to, then everything else the tools looked at. */
-function Sources({ steps, reply }: { steps: ToolStep[]; reply: string }) {
-  const unique = new Map<string, Source>();
-  for (const s of steps.flatMap((step) => step.sources)) unique.set(s.url, s);
-  const all = [...unique.values()];
-  if (!all.length) return null;
-  const cited = all.filter((s) => reply.includes(s.url));
-  const other = all.filter((s) => !reply.includes(s.url));
-  const list = (items: Source[]) => (
-    <ol>
-      {items.map((s) => (
-        <li key={s.url}><ExternalLink href={s.url}>{s.title}</ExternalLink></li>
-      ))}
-    </ol>
-  );
-  return (
-    <div className="sources">
-      {cited.length > 0 && (
-        <>
-          <h4>Sources</h4>
-          {list(cited)}
-        </>
+    <div className={`msg msg-assistant${live ? " is-live" : ""}`}>
+      {!!steps?.length && <ToolTrace steps={steps} live={live} />}
+      {content ? (
+        <div className="answer"><Markdown>{content}</Markdown></div>
+      ) : (
+        live && (
+          <p className="thinking">
+            <span className="spinner" aria-hidden />
+            {steps?.length ? "Working it out…" : "Checking your account and the wiki…"}
+          </p>
+        )
       )}
-      {other.length > 0 && (
-        <details>
-          <summary>{cited.length ? "Also looked at" : "Data used"} ({other.length})</summary>
-          {list(other)}
-        </details>
-      )}
+      {!live && !!steps?.length && <Sources steps={steps} reply={content} />}
     </div>
   );
 }
@@ -342,6 +289,7 @@ export default function App() {
   }
 
   const active = providers.find((p) => p.id === provider);
+  const chatTitle = chats.find((c) => c.id === activeId)?.title;
 
   return (
     <div className={`layout${mapOpen ? " map-mode" : ""}`}>
@@ -367,12 +315,12 @@ export default function App() {
       {mapOpen ? (
         <div className="app app-wide">
           <header className="topbar">
-            <button className="menu" aria-label="Show chats" onClick={() => setSidebarOpen(true)}>☰</button>
-            <h1>Wiki map</h1>
+            <IconButton className="topbar-menu" icon="menu" label="Show chats" onClick={() => setSidebarOpen(true)} />
+            <div className="topbar-title"><h1>Wiki map</h1></div>
             <SyncIndicator status={wiki.status} onOpen={() => setSettingsOpen(true)} />
-            <button className="player-toggle" aria-label="Show your account" onClick={() => setPlayerOpen(true)}>
+            <Button className="player-toggle" size="sm" icon="user" aria-label="Show your account" onClick={() => setPlayerOpen(true)}>
               {player ? player.username : "Load name"}
-            </button>
+            </Button>
           </header>
           <Suspense fallback={<p className="muted map-message">Loading the map…</p>}>
             <WikiMapView wiki={wiki.status} player={player} onOpenSettings={() => setSettingsOpen(true)} />
@@ -381,12 +329,15 @@ export default function App() {
       ) : (
       <div className="app">
         <header className="topbar">
-          <button className="menu" aria-label="Show chats" onClick={() => setSidebarOpen(true)}>☰</button>
-          <h1>OSRS Planner</h1>
+          <IconButton className="topbar-menu" icon="menu" label="Show chats" onClick={() => setSidebarOpen(true)} />
+          <div className="topbar-title">
+            <h1>{planId ? "Plan" : chatTitle ?? "New chat"}</h1>
+          </div>
           <SyncIndicator status={wiki.status} onOpen={() => setSettingsOpen(true)} />
           <label className="provider">
-            <span>AI</span>
-            <select
+            <span className="sr-only">AI</span>
+            <Select
+              size="sm"
               value={provider ?? ""}
               onChange={(e) => {
                 const id = e.target.value as ProviderId;
@@ -399,31 +350,41 @@ export default function App() {
                   {p.label}{p.ready ? "" : " (not set up)"}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
-          <button className="player-toggle" aria-label="Show your account" onClick={() => setPlayerOpen(true)}>
+          <Button className="player-toggle" size="sm" icon="user" aria-label="Show your account" onClick={() => setPlayerOpen(true)}>
             {player ? player.username : "Load name"}
-          </button>
+          </Button>
         </header>
-        {active && !active.ready && <p className="notice">{active.detail}</p>}
-        {wikiNeedsSync(wiki.status) && wikiDismissed !== wikiSyncKey && (
-          <p className="notice wiki-notice">
-            <span>{describeOutOfDate(wiki.status!)}</span>
-            <button onClick={() => wiki.sync()}>{wiki.status!.partial ? "Resume" : "Sync now"}</button>
-            <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => setWikiDismissed(wikiSyncKey)}>✕</button>
-          </p>
-        )}
 
-        {planNotices.map((p) => (
-          <p key={p.id} className="notice plan-done-notice" role="status">
-            <span>
-              <strong>{p.title}</strong>: {p.newAutoDone.length} step{p.newAutoDone.length === 1 ? "" : "s"} done since your last visit
-              ({p.newAutoDone.map((s) => s.text).join(", ")})
-            </span>
-            <button onClick={() => openPlan(p.id)}>Open</button>
-            <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => setPlanNotices((n) => n.filter((x) => x.id !== p.id))}>✕</button>
-          </p>
-        ))}
+        <div className="banners">
+          {active && !active.ready && (
+            <div className="banner banner-warn" role="status">
+              <Icon name="alert" size={16} />
+              <span className="banner-text">{active.detail}</span>
+              <Button size="sm" onClick={() => setSettingsOpen(true)}>Settings</Button>
+            </div>
+          )}
+          {wikiNeedsSync(wiki.status) && wikiDismissed !== wikiSyncKey && (
+            <div className="banner banner-warn" role="status">
+              <Icon name="refresh" size={16} />
+              <span className="banner-text">{describeOutOfDate(wiki.status!)}</span>
+              <Button size="sm" variant="primary" onClick={() => wiki.sync()}>{wiki.status!.partial ? "Resume" : "Sync now"}</Button>
+              <IconButton icon="x" size="sm" label="Dismiss" onClick={() => setWikiDismissed(wikiSyncKey)} />
+            </div>
+          )}
+          {planNotices.map((p) => (
+            <div key={p.id} className="banner banner-ok" role="status">
+              <Icon name="check" size={16} />
+              <span className="banner-text">
+                <strong>{p.title}</strong>: {p.newAutoDone.length} step{p.newAutoDone.length === 1 ? "" : "s"} done since your last visit
+                ({p.newAutoDone.map((s) => s.text).join(", ")})
+              </span>
+              <Button size="sm" onClick={() => openPlan(p.id)}>Open plan</Button>
+              <IconButton icon="x" size="sm" label="Dismiss" onClick={() => setPlanNotices((n) => n.filter((x) => x.id !== p.id))} />
+            </div>
+          ))}
+        </div>
 
         {planId ? (
           <PlanView
@@ -437,62 +398,28 @@ export default function App() {
           />
         ) : (
           <>
-            <main className="chat">
+            <main className="chat" aria-label="Conversation">
               {messages.length === 0 && (
-                <div className="empty">
-                  <p>Ask anything about your account.</p>
-                  <div className="suggestions">
-                    {SUGGESTIONS.map((s) => (
-                      <button key={s} onClick={() => send(s)} disabled={!provider || busy}>{s}</button>
-                    ))}
-                  </div>
-                </div>
+                <EmptyChat username={player?.username} canSend={!!provider && !busy} onPick={(p) => send(p)} onOpenAccount={() => setPlayerOpen(true)} />
               )}
-              {messages.map((m, i) => (
-                <div key={i} className={`msg ${m.role}${m.error ? " error" : ""}`}>
-                  {!!m.steps?.length && <Steps steps={m.steps} />}
-                  {m.role === "assistant" && !m.error ? (
-                    <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ExternalLink }}>{m.content}</ReactMarkdown>
-                  ) : (
-                    <p>{m.content}</p>
-                  )}
-                  {!!m.steps?.length && <Sources steps={m.steps} reply={m.content} />}
-                </div>
-              ))}
-              {pendingId !== null && pendingId === activeId && live && (
-                <div className="msg assistant live">
-                  {live.steps.length > 0 && <Steps steps={live.steps} live />}
-                  {live.text ? (
-                    <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ExternalLink }}>{live.text}</ReactMarkdown>
-                  ) : (
-                    <p className="thinking">{live.steps.length ? "Working it out…" : "Checking your account and the wiki…"}</p>
-                  )}
-                </div>
+              {messages.map((m, i) =>
+                m.role === "user" ? (
+                  <div key={i} className="msg msg-user">{m.content}</div>
+                ) : (
+                  <Reply key={i} content={m.content} steps={m.steps} error={m.error} />
+                ),
               )}
+              {pendingId !== null && pendingId === activeId && live && <Reply content={live.text} steps={live.steps} live />}
               <div ref={endRef} />
             </main>
-      
-            <form
-              className="composer"
-              onSubmit={(e) => {
-                e.preventDefault();
-                send(draft);
-              }}
-            >
-              <textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    send(draft);
-                  }
-                }}
-                placeholder={player ? `Ask about ${player.username}…` : "Load your name in the account panel, then ask away…"}
-                rows={2}
-              />
-              <button type="submit" disabled={!draft.trim() || busy || !provider}>Send</button>
-            </form>
+
+            <Composer
+              value={draft}
+              onChange={setDraft}
+              onSend={() => send(draft)}
+              placeholder={player ? `Ask about ${player.username}…` : "Ask about money makers, quests, skills…"}
+              disabledReason={!provider ? "Pick an AI that's set up to send messages." : busy ? "Waiting for the reply…" : undefined}
+            />
           </>
         )}
       </div>

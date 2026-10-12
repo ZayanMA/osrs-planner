@@ -9,6 +9,8 @@ body {
   font: var(--weight-regular) var(--text-base) / var(--leading) var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
+/* The hidden attribute wins over any display set by a class. */
+[hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 :focus:not(:focus-visible) { outline: none; }
 ::selection { background: var(--color-accent-soft); }
