@@ -1,0 +1,237 @@
+/* The plan view (#20). Tokens only (styles/tokens.css); shared components bring their own styles (ui/ui.css). */
+
+.plan-view { flex: 1; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.plan-loading { margin: 0; color: var(--color-text-muted); }
+.plan-error { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--color-danger-soft); color: var(--color-danger); font-size: var(--text-md); }
+
+/* ---------- Header ---------- */
+/* Ring to the right of everything on wide screens; beside just the title on phones. */
+.plan-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "top ring" "bottom ring";
+  align-items: center;
+  gap: var(--space-1) var(--space-6);
+}
+.plan-head-top { grid-area: top; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); align-self: end; }
+.plan-head-bottom { grid-area: bottom; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); align-self: start; }
+.plan-ring { grid-area: ring; }
+.plan-eyebrow { font-size: var(--text-xs); color: var(--color-text-muted); }
+.plan-title {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+.plan-goal { margin: 0; color: var(--color-text-muted); }
+.plan-inline-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.plan-inline-form .control { flex: 1 1 12rem; min-width: 0; }
+.plan-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+.plan-account-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-0) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+.plan-account-dot { width: 6px; height: 6px; border-radius: 50%; }
+.plan-account-dot.is-ok { background: var(--color-ok); }
+.plan-account-dot.is-warn { background: var(--color-warn); }
+.plan-account-change { color: var(--color-link); }
+.plan-warn { margin: 0; font-size: var(--text-sm); color: var(--color-warn); }
+.plan-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+
+.plan-ring .ring-label { display: flex; flex-direction: column; align-items: center; }
+.plan-ring-count { font-size: var(--text-xl); font-weight: var(--weight-medium); }
+.plan-ring-caption { font-size: var(--text-2xs); color: var(--color-text-muted); }
+
+/* ---------- Toolbar ---------- */
+.plan-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.plan-toolbar-count { margin-left: auto; font-size: var(--text-sm); color: var(--color-text-muted); }
+
+/* ---------- Up next ---------- */
+.plan-next { display: flex; flex-direction: column; gap: var(--space-3); }
+.plan-next-title { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); color: var(--color-accent); }
+.plan-next-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.plan-next-empty, .plan-next-more { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
+
+/* ---------- Groups ---------- */
+.plan-groups { display: flex; flex-direction: column; gap: var(--space-3); }
+.plan-group .collapsible-heading { font-size: var(--text-base); }
+.plan-group .collapsible-meta { white-space: nowrap; }
+/* Let a step's menu hang below the card; round the last row's highlight instead of clipping. */
+.plan-group.collapsible-card { overflow: visible; }
+.plan-group > .collapsible-body > :last-child,
+.plan-group > .collapsible-body > .plan-steps:last-child > :last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.plan-steps { list-style: none; margin: 0; padding: 0; container-type: inline-size; }
+.plan-group-note { margin: 0; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--color-border); font-size: var(--text-sm); color: var(--color-text-muted); }
+.plan-steps:empty { display: none; }
+.plan-group-foot { padding: var(--space-1) var(--space-2); border-top: 1px solid var(--color-border); }
+.plan-add-step { color: var(--color-text-muted); }
+.plan-add-end { align-self: flex-start; }
+.plan-add-card { overflow: hidden; }
+
+/* ---------- A step ---------- */
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4);
+  transition: background var(--duration-base), box-shadow var(--duration-base);
+}
+.step-row + .step-row, .step-row + .step-editing, .step-editing + .step-row { border-top: 1px solid var(--color-border); }
+.step:focus { outline: none; }
+.step-row.is-blocked > .step-body, .step-row.is-blocked > .step-check-wrap { opacity: 0.6; }
+.step-row.is-blocked:focus-within > .step-body, .step-row.is-blocked:hover > .step-body { opacity: 1; }
+
+.step-next { padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); grid-template-columns: auto minmax(0, 1fr); }
+
+/* Checkbox: a real input, so Space ticks it and it's in the tab order. */
+.step-check-wrap { position: relative; display: grid; place-items: center; width: var(--space-5); height: var(--space-5); margin-top: var(--space-0); }
+.step-check {
+  appearance: none;
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background var(--duration-fast), border-color var(--duration-fast);
+}
+
+.step-check:hover:not(:disabled) { border-color: var(--color-accent); }
+.step-check:checked { background: var(--color-ok); border-color: var(--color-ok); }
+.step-check-tick { position: absolute; color: var(--color-surface); pointer-events: none; }
+.step-check:disabled { cursor: default; }
+.step-check:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.is-blocked .step-check:not(:checked) { border-style: dashed; }
+.step-check-lock { position: absolute; color: var(--color-text-muted); pointer-events: none; }
+
+/*
+ * The body is a grid so a skill step can sit on one line on wide screens (title, bar, value, method)
+ * and stack on narrow ones. Areas that a step doesn't use just collapse.
+ */
+.step-body {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title aside"
+    "bar bar"
+    "how how"
+    "extra extra";
+  align-items: center;
+  /* Rows a step doesn't use would still add a gap, so spacing comes from margins instead. */
+  column-gap: var(--space-3);
+}
+.step-bar, .step-how, .step-extra { margin-top: var(--space-1); }
+.step-title { grid-area: title; min-width: 0; font-weight: var(--weight-medium); color: var(--color-text); overflow-wrap: anywhere; }
+.step-next .step-title { font-weight: var(--weight-semibold); }
+a.step-title { text-decoration: none; }
+a.step-title:hover { color: var(--color-link); text-decoration: underline; }
+.step-title-icon { display: inline-block; margin-left: var(--space-1); vertical-align: -1px; color: var(--color-text-subtle); }
+.step-bar { grid-area: bar; }
+.step-aside { grid-area: aside; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1) var(--space-2); }
+.step-aside:empty { display: none; }
+.step-value { font-size: var(--text-sm); color: var(--color-text); white-space: nowrap; }
+.step-how { grid-area: how; min-width: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
+.step-extra { grid-area: extra; display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-1); }
+.step-notes { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); white-space: pre-wrap; }
+.step-sources { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-sm); }
+.step-sources a { color: var(--color-link); }
+
+.is-done .step-title { color: var(--color-text-muted); text-decoration: line-through; text-decoration-color: var(--color-border-strong); }
+.is-done .step-value { color: var(--color-text-muted); }
+
+/* "Waiting on" links that jump to the blocking step. */
+.step-blockers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); font-size: var(--text-xs); }
+.step-blockers-label { margin-right: var(--space-1); color: var(--color-text-muted); }
+.step-blocker, .step-blocker-more {
+  min-height: calc(var(--space-6) + var(--space-0));
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+.step-blocker:hover { border-color: var(--color-accent); color: var(--color-link); }
+.step-blocker-more { border-color: transparent; background: none; color: var(--color-text-muted); }
+.step-blocker-more:hover { color: var(--color-text); }
+
+.step-menu { align-self: start; }
+
+/* Wide groups: a step with a bar reads across one line, like the in-game skill guide. */
+@container (min-width: 40rem) {
+  .step-row.has-bar .step-body {
+    grid-template-columns: minmax(8rem, 11rem) minmax(4rem, 1fr) auto minmax(0, 12rem);
+    grid-template-areas:
+      "title bar aside how"
+      "extra extra extra extra";
+  }
+  .step-row.has-bar .step-bar, .step-row.has-bar .step-how { margin-top: 0; }
+  .step-row.has-bar .step-how { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* Phone: everything stacks; tags sit under the title. */
+@container (max-width: 26rem) {
+  .step-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "title" "aside" "bar" "how" "extra";
+  }
+  .step-aside { justify-content: flex-start; margin-top: var(--space-1); }
+}
+
+/* Jumped to from a "Waiting on" link. */
+.step.is-flash { background: var(--color-accent-soft); box-shadow: inset 2px 0 0 var(--color-accent); }
+
+/* Ticked itself just now: the box pops and the row glows. */
+.step.is-fresh { animation: step-glow 2.4s var(--ease-out); }
+.step.is-fresh .step-check-tick { animation: step-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes step-glow {
+  0% { background: var(--color-ok-soft); box-shadow: inset 2px 0 0 var(--color-ok); }
+  100% { background: transparent; box-shadow: none; }
+}
+@keyframes step-pop { 0% { transform: scale(0.4); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .step.is-fresh { background: var(--color-ok-soft); }
+}
+
+/* ---------- Editor ---------- */
+.step-editing { display: block; padding: 0; }
+.step-editor { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--color-bg); }
+.plan-group .step-editor { border-top: 1px solid var(--color-border); }
+.plan-steps .step-editor { border-top: 0; }
+.step-editor-heading { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); }
+.step-editor-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-3); }
+.step-editor-row:not(:has(.ui-field)) { display: none; }
+.step-editor-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+
+@media (max-width: 560px) {
+  .plan-head { grid-template-areas: "top ring" "bottom bottom"; gap: var(--space-2) var(--space-3); }
+  .plan-head-top, .plan-ring { align-self: start; }
+  .plan-title { font-size: var(--text-xl); }
+  .plan-ring-count { font-size: var(--text-md); }
+  .plan-ring-caption { display: none; }
+  .plan-group .collapsible-aside { width: var(--space-10); }
+  .plan-toolbar-count { margin-left: 0; width: 100%; }
+}

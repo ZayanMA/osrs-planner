@@ -36,6 +36,10 @@ export interface PlanStep {
   id: string;
   text: string;
   notes?: string;
+  /** Skill steps: the suggested training method. */
+  method?: string;
+  /** Unchecked steps: the heading they're listed under. */
+  group?: string;
   sources?: Source[];
   check?: PlanCheck;
   done: boolean;
@@ -44,6 +48,19 @@ export interface PlanStep {
   checkNote?: string;
   autoDone: boolean;
   blockedBy: string[];
+  /** Skill, combat and quest point checks: the account's value and the step's target. */
+  current?: number;
+  target?: number;
+  questStatus?: "completed" | "in_progress" | "not_started";
+}
+
+/** A hand edit to a plan: the same shape the model's update_plan takes. */
+export interface PlanEdit {
+  add?: { text: string; notes?: string; method?: string; group?: string; after?: string }[];
+  edit?: { id: string; text?: string; notes?: string | null; method?: string | null; group?: string | null; done?: boolean }[];
+  remove?: string[];
+  /** Every step id in the new order. */
+  order?: string[];
 }
 
 export interface PlanSummary {
@@ -54,7 +71,7 @@ export interface PlanSummary {
   createdAt: string;
   updatedAt: string;
   progress: { done: number; total: number };
-  account: { found: boolean; wikisync: boolean; error?: string } | null;
+  account: { found: boolean; wikisync: boolean; error?: string; checkedAt?: string; syncedAt?: string } | null;
   newAutoDone: { id: string; text: string }[];
 }
 
@@ -163,7 +180,8 @@ export const api = {
   plan: (id: string) => request<Plan>(`/api/plans/${id}`),
   updatePlan: (id: string, patch: { title?: string; username?: string }) => request<Plan>(`/api/plans/${id}`, json("PATCH", patch)),
   tickStep: (id: string, stepId: string, done: boolean) => request<Plan>(`/api/plans/${id}/steps/${encodeURIComponent(stepId)}`, json("PATCH", { done })),
-  markPlanSeen: (id: string, steps: string[]) => request<unknown>(`/api/plans/${id}/seen`, json("POST", { steps })),
+  editPlan: (id: string, edit: PlanEdit) => request<Plan & { warnings: string[] }>(`/api/plans/${id}/edit`, json("POST", edit)),
+  markPlanSeen:(id: string, steps: string[]) => request<unknown>(`/api/plans/${id}/seen`, json("POST", { steps })),
   deletePlan: (id: string) => request<unknown>(`/api/plans/${id}`, { method: "DELETE" }),
   wiki: () => request<WikiStatus>("/api/wiki"),
   syncWiki: (full = false) => request<WikiStatus>("/api/wiki/sync", json("POST", { full })),

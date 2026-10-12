@@ -9,6 +9,7 @@ export { Icon, type IconName } from "./Icon";
 export { Menu, type MenuItem } from "./Menu";
 export { ProgressBar, ProgressRing } from "./Progress";
 export { SKILLS, skillColor, skillIcon, type SkillName } from "./skills";
+export { Switch } from "./Switch";
 export { SegmentedControl, tabPanelProps, Tabs, type TabItem } from "./Tabs";
 export { Badge, Tag, type Tone } from "./Tag";
 export { applyTheme, readTheme, ThemeSwitch, useTheme, type ThemeChoice } from "./theme";
