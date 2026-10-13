@@ -10,6 +10,8 @@ interface Props {
   activePlanId: string | null;
   onSelectPlan: (id: string) => void;
   mapOpen: boolean;
+  questOpen: boolean;
+  onOpenQuest: () => void;
   open: boolean;
   onOpenMap: () => void;
   onSelect: (id: string) => void;
@@ -58,7 +60,7 @@ function PlanItem({ plan, active, onSelect }: { plan: PlanSummary; active: boole
   );
 }
 
-export default function Sidebar({ chats, activeId, plans, activePlanId, onSelectPlan, mapOpen, open, onOpenMap, onSelect, onNew, onRename, onDelete, onClose, onOpenSettings }: Props) {
+export default function Sidebar({ chats, activeId, plans, activePlanId, onSelectPlan, mapOpen, questOpen, onOpenQuest, open, onOpenMap, onSelect, onNew, onRename, onDelete, onClose, onOpenSettings }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const confirm = useConfirm();
@@ -108,6 +110,12 @@ export default function Sidebar({ chats, activeId, plans, activePlanId, onSelect
               <button type="button" className={`side-item side-link${mapOpen ? " is-active" : ""}`} aria-current={mapOpen ? "page" : undefined} onClick={onOpenMap}>
                 <Icon name="graph" size={16} />
                 <span className="side-item-title">Wiki map</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" className={`side-item side-link${questOpen ? " is-active" : ""}`} aria-current={questOpen ? "page" : undefined} onClick={onOpenQuest}>
+                <Icon name="book" size={16} />
+                <span className="side-item-title">Quest guide</span>
               </button>
             </li>
           </ul>

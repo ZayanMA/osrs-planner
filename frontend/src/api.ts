@@ -166,6 +166,50 @@ export interface WikiMap {
 }
 export interface GraphQuery { focus: string; depth: number; kinds: EdgeKind[]; folders: string[]; limit: number }
 
+/** A quick guide's step, from the wiki copy's steps.json, with its pages sorted and its location looked up. */
+export interface QuestStep {
+  id: string;
+  text: string;
+  links: string[];
+  /** Dialogue options in order; key is what to press ("✓" accepts the quest, "~" is any option). */
+  chat: { key: string; text: string }[];
+  images: { file: string; path: string; caption: string }[];
+  details: string[];
+  done: boolean;
+  npcs: string[];
+  items: string[];
+  location?: { title: string; x: number; y: number; plane: number; mapId?: number };
+}
+
+export interface QuestStage {
+  heading: string;
+  path: string;
+  itemsRequired: string[];
+  recommended: string[];
+  notes: string[];
+  images: { file: string; path: string; caption: string }[];
+  steps: QuestStep[];
+}
+
+export interface QuestGuide {
+  quest: string;
+  guide: string;
+  url: string;
+  questUrl?: string;
+  /** The quest page's Details section, as markdown. */
+  details?: string;
+  stages: QuestStage[];
+  total: number;
+}
+
+export interface QuestTracking {
+  username: string;
+  active: string | null;
+  quests: Record<string, { done: string[]; startedAt: string; updatedAt: string }>;
+  /** The active quest's guide, ticked as far as the player has got. */
+  guide: QuestGuide | null;
+}
+
 /** An API error, with the server's code when it gave one (e.g. "no-db"). */
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) {
@@ -205,6 +249,12 @@ export const api = {
   editPlan: (id: string, edit: PlanEdit) => request<Plan & { warnings: string[] }>(`/api/plans/${id}/edit`, json("POST", edit)),
   markPlanSeen:(id: string, steps: string[]) => request<unknown>(`/api/plans/${id}/seen`, json("POST", { steps })),
   deletePlan: (id: string) => request<unknown>(`/api/plans/${id}`, { method: "DELETE" }),
+  questGuide: (quest: string) => request<QuestGuide>(`/api/quest-guide/${encodeURIComponent(quest)}`),
+  questImage: (quest: string, path: string) => `/api/quest-guide/${encodeURIComponent(quest)}/images/${encodeURIComponent(path.replace(/^images\//, ""))}`,
+  questTracking: (username: string) => request<QuestTracking>(`/api/quests/${encodeURIComponent(username)}`),
+  setActiveQuest: (username: string, quest: string | null) => request<unknown>(`/api/quests/${encodeURIComponent(username)}/active`, json("PUT", { quest })),
+  tickQuestSteps: (username: string, quest: string, steps: string[], done: boolean) =>
+    request<unknown>(`/api/quests/${encodeURIComponent(username)}/steps`, json("POST", { quest, steps, done })),
   wiki: () => request<WikiStatus>("/api/wiki"),
   syncWiki: (full = false) => request<WikiStatus>("/api/wiki/sync", json("POST", { full })),
   send: sendMessage,
