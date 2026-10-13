@@ -8,6 +8,7 @@ import { Sources } from "./chat/Sources";
 import { ToolTrace } from "./chat/ToolTrace";
 import PlanView from "./PlanView";
 import PlayerPanel from "./PlayerPanel";
+import QuestGuideView from "./quest/QuestGuideView";
 import SettingsDialog from "./SettingsDialog";
 import Sidebar from "./Sidebar";
 import { Button, Icon, IconButton, Select } from "./ui";
@@ -39,6 +40,18 @@ function savePrefs(prefs: { username?: string; provider?: ProviderId }) {
 /** Plans open at #plan/<id>; tool results hand the AI these links too. */
 const PLAN_HASH = /^#plan\/([0-9a-f-]{36})$/;
 const planFromHash = () => PLAN_HASH.exec(window.location.hash)?.[1] ?? null;
+
+/** The quest guide opens at #quest (the tracked quest) or #quest/<name> (any quest's guide). */
+const QUEST_HASH = /^#quest(?:\/(.+))?$/;
+const questFromHash = (): { quest: string | null } | null => {
+  const m = QUEST_HASH.exec(window.location.hash);
+  if (!m) return null;
+  try {
+    return { quest: m[1] ? decodeURIComponent(m[1]) : null };
+  } catch {
+    return { quest: null };
+  }
+};
 
 /** One assistant reply: what it checked, the answer, then its sources. */
 function Reply({ content, steps, live, error }: { content: string; steps?: ToolStep[]; live?: boolean; error?: boolean }) {
@@ -94,6 +107,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [plans, setPlans] = useState<PlanSummary[]>([]);
   const [planId, setPlanId] = useState<string | null>(planFromHash);
+  const [questView, setQuestView] = useState(questFromHash);
   // Plans with steps that ticked themselves since the player last looked, announced when the app opens.
   const [planNotices, setPlanNotices] = useState<PlanSummary[]>([]);
   const [mapOpen, setMapOpen] = useState(isMapHash);
@@ -120,7 +134,10 @@ export default function App() {
       const open = planFromHash();
       setPlanNotices(list.filter((p) => p.newAutoDone.length && p.id !== open));
     });
-    const onHash = () => setPlanId(planFromHash());
+    const onHash = () => {
+      setPlanId(planFromHash());
+      setQuestView(questFromHash());
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -178,6 +195,24 @@ export default function App() {
     setPlanId(null);
   }
 
+  function openQuest(quest: string | null) {
+    setSidebarOpen(false);
+    closeMap();
+    window.location.hash = quest ? `quest/${encodeURIComponent(quest)}` : "quest";
+  }
+
+  function closeQuest() {
+    if (!questFromHash()) return;
+    history.pushState(null, "", window.location.pathname + window.location.search);
+    setQuestView(null);
+  }
+
+  /** Starts a new chat with a question ready to send, from the quest guide. */
+  function askInChat(text: string) {
+    newChat();
+    setDraft(text);
+  }
+
   function discussPlan(plan: Plan) {
     if (plan.chatId && chats.some((c) => c.id === plan.chatId)) return selectChat(plan.chatId);
     newChat();
@@ -187,6 +222,7 @@ export default function App() {
   async function selectChat(id: string) {
     setSidebarOpen(false);
     closePlan();
+    closeQuest();
     closeMap();
     if (id === activeRef.current) return;
     setActive(id);
@@ -207,6 +243,7 @@ export default function App() {
   function newChat() {
     setSidebarOpen(false);
     closePlan();
+    closeQuest();
     closeMap();
     setActive(null);
     setMessages([]);
@@ -316,12 +353,14 @@ export default function App() {
     <div className={`layout${mapOpen ? " map-mode" : ""}`}>
       <Sidebar
         chats={chats}
-        activeId={planId || mapOpen ? null : activeId}
+        activeId={planId || mapOpen || questView ? null : activeId}
         plans={plans}
         activePlanId={planId}
         onSelectPlan={openPlan}
         mapOpen={mapOpen}
         onOpenMap={openMap}
+        questOpen={!!questView && !planId}
+        onOpenQuest={() => openQuest(null)}
         open={sidebarOpen}
         onSelect={selectChat}
         onNew={newChat}
@@ -352,7 +391,7 @@ export default function App() {
         <header className="topbar">
           <IconButton className="topbar-menu" icon="menu" label="Show chats" onClick={() => setSidebarOpen(true)} />
           <div className="topbar-title">
-            <h1>{planId ? "Plan" : chatTitle ?? "New chat"}</h1>
+            <h1>{planId ? "Plan" : questView ? "Quest guide" : chatTitle ?? "New chat"}</h1>
           </div>
           <SyncIndicator status={wiki.status} onOpen={() => setSettingsOpen(true)} />
           <label className="provider">
@@ -416,6 +455,14 @@ export default function App() {
               refreshPlans();
             }}
             onDiscuss={discussPlan}
+          />
+        ) : questView ? (
+          <QuestGuideView
+            quest={questView.quest}
+            player={player}
+            onOpenAccount={() => setPlayerOpen(true)}
+            onOpenQuest={openQuest}
+            onAsk={askInChat}
           />
         ) : (
           <>

@@ -147,9 +147,10 @@ app.get("/api/quest-guide/:quest/images/:file", async (req, res) => {
 });
 
 app.get("/api/quests/:username", async (req, res) => {
-  const [tracking, progress] = await Promise.all([getTracking(req.params.username), questProgress(req.params.username)]);
+  // No account lookup here: the app has the player already, and the guide view should open without waiting on the Hiscores.
+  const tracking = await getTracking(req.params.username);
   const guide = tracking.active ? await questGuide(tracking.active, new Set(tracking.quests[tracking.active]?.done ?? [])) : null;
-  res.json({ ...tracking, progress, guide });
+  res.json({ ...tracking, guide });
 });
 
 const sendQuestError = (res: express.Response, err: unknown) => {

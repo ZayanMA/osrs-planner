@@ -1,0 +1,109 @@
+/* The quest guide view (#38). Tokens only (styles/tokens.css); the step checkbox comes from plan/plan.css. */
+
+.quest-view {
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-width);
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: var(--space-6) var(--space-6) var(--space-10);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* ---------- Header ---------- */
+.quest-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(8rem, 12rem);
+  align-items: end;
+  gap: var(--space-2) var(--space-6);
+}
+.quest-head > .plan-actions, .quest-head > .quest-hint, .quest-head > .quest-banner { grid-column: 1 / -1; margin-top: 0; }
+.quest-head-main { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.quest-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); font-size: var(--text-sm); }
+.quest-meta a { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-link); }
+.quest-progress { display: flex; flex-direction: column; gap: var(--space-1); }
+.quest-count { align-self: flex-end; font-size: var(--text-sm); color: var(--color-text-muted); }
+.quest-hint { margin: 0; font-size: var(--text-sm); }
+.quest-hint .btn { vertical-align: middle; }
+
+/* ---------- Empty state and quest picker ---------- */
+.quest-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--color-text-muted);
+}
+.quest-empty h2 { margin: 0; font-size: var(--text-xl); color: var(--color-text); }
+.quest-empty p { margin: 0; }
+.quest-pick { display: flex; flex-wrap: wrap; gap: var(--space-2); width: 100%; max-width: 28rem; }
+.quest-pick .control { flex: 1 1 12rem; min-width: 0; }
+.quest-switch h3 { margin: 0 0 var(--space-2); font-size: var(--text-md); }
+
+/* ---------- Stages ---------- */
+.quest-stage > .collapsible-body, .quest-details > .collapsible-body { padding: 0 var(--space-4) var(--space-3); }
+.quest-stage.has-current { border-color: var(--color-accent); }
+.quest-stage.is-done { opacity: 0.85; }
+.quest-items { display: flex; flex-direction: column; gap: var(--space-2); margin: 0 0 var(--space-3); }
+.quest-items > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
+.quest-items dt { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--color-text-muted); min-width: 7rem; }
+.quest-items dd { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.quest-note { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--color-warn-soft); font-size: var(--text-sm); }
+.quest-note p { margin: 0; }
+
+.quest-images { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-2) 0 var(--space-3); }
+.quest-images figure { margin: 0; max-width: min(100%, 22rem); }
+.quest-images img { display: block; max-width: 100%; height: auto; border-radius: var(--radius-md); border: 1px solid var(--color-border); background: var(--color-surface-2); }
+.quest-images figcaption { margin-top: var(--space-1); font-size: var(--text-xs); color: var(--color-text-muted); }
+
+/* ---------- Steps ---------- */
+.quest-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.quest-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2);
+  border-radius: var(--radius-md);
+  scroll-margin: 96px;
+}
+.quest-step + .quest-step { border-top: 1px solid var(--color-border); }
+.quest-step.is-current { background: var(--color-accent-soft); border-top-color: transparent; box-shadow: inset 3px 0 0 var(--color-accent); }
+.quest-step.is-current + .quest-step { border-top-color: transparent; }
+.quest-step.is-done .quest-step-text { color: var(--color-text-muted); text-decoration: line-through; text-decoration-color: var(--color-border-strong); }
+.quest-step-body { min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.quest-now { font-size: var(--text-2xs); font-weight: var(--weight-semibold); text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-accent); }
+.quest-step-text { display: flex; gap: var(--space-1); font-size: var(--text-md); line-height: var(--leading); }
+.quest-step-text p { margin: 0; }
+.quest-step-num { flex-shrink: 0; color: var(--color-text-subtle); }
+.quest-step.is-done .quest-chat, .quest-step.is-done .quest-sub { display: none; }
+
+.quest-chat { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); counter-reset: none; }
+.quest-chat li { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); }
+.quest-chat kbd {
+  flex-shrink: 0;
+  min-width: 1.5em;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+.quest-sub { margin: 0; padding-left: var(--space-4); font-size: var(--text-sm); color: var(--color-text-muted); }
+.quest-sub p { margin: 0; }
+
+.quest-step-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-xs); }
+.quest-step-meta a { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-link); }
+
+@media (max-width: 640px) {
+  .quest-view { padding: var(--space-4) var(--space-4) var(--space-8); }
+  .quest-head { grid-template-columns: minmax(0, 1fr); }
+  .quest-items dt { min-width: 0; width: 100%; }
+}
