@@ -2,7 +2,7 @@ import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { config, type ProviderId } from "./config.js";
+import { config, envFile, type ProviderId } from "./config.js";
 import { createChat, deleteChat, getChat, listChats, saveChat, titleFrom } from "./chats.js";
 import { getPlayer } from "./osrs/player.js";
 import { watchQuestExport } from "./osrs/questExport.js";
@@ -466,13 +466,31 @@ app.use(express.static(dist));
 app.get(/^(?!\/api).*/, (_req, res, next) => res.sendFile(path.join(dist, "index.html"), (err) => err && next()));
 
 // Express 5 passes listen errors (like the port being taken) to this callback rather than throwing.
-app.listen(config.port, config.host, (err) => {
+const server = app.listen(config.port, config.host, (err) => {
   if (err) {
     console.error(`Couldn't listen on ${config.host}:${config.port}: ${err.message}`);
-    if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") console.error("Is the app already running? Stop it, or set another PORT in backend/.env.");
+    if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") console.error(`Is the app already running? Stop it, or set another PORT in ${config.settingsLocation} (${envFile}).`);
     process.exit(1);
   }
   console.log(`osrs-planner listening on http://${config.host}:${config.port}`);
   // The wiki map's overview takes a few seconds to count; do it now rather than on its first visit.
   warmWikiMap();
 });
+
+/**
+ * Stops taking requests and exits. Open event streams would keep the server alive, so they're closed too.
+ * Child processes (wiki queries, Claude Code) go with it; an interrupted wiki sync carries on next time.
+ */
+function shutdown() {
+  server.close(() => process.exit(0));
+  server.closeAllConnections();
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);
+// Started by the desktop app with an IPC channel: it asks us to stop with a message, and if the app
+// itself dies the channel closes, so the server never outlives it.
+if (process.send) {
+  process.on("message", (m) => m === "shutdown" && shutdown());
+  process.once("disconnect", shutdown);
+}
