@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { config } from "./config.js";
 import { getPlayer, type Player } from "./osrs/player.js";
-import { checkLabel, evaluateCheck, type Check } from "./plans.js";
+import { checkLabel, evaluateCheck, getPlan, listPlans, savePlan, type Check, type Plan, type PlanStep } from "./plans.js";
 import { dbPath, type PlacePoint } from "./wiki/db.js";
 import { findPage, readWiki } from "./wiki/local.js";
 import { PLACES_FILE, QUEST_FILES, WIKI_DIR } from "./wiki/mirror.js";
@@ -390,9 +390,10 @@ export async function tickSteps(username: string, quest: string, steps: string[]
   const ids = new Set(guide.stages.flatMap((s) => s.steps.map((st) => st.id)));
   const unknown = steps.filter((s) => !ids.has(s));
   if (unknown.length) throw new QuestError(`${guide.quest}'s guide has no step ${unknown.join(", ")}; its steps are 1 to ${guide.total}.`);
-  return update(username, (t) => {
+  const finished = await update(username, (t) => {
     const at = now();
     const q = (t.quests[guide.quest] ??= { done: [], startedAt: at, updatedAt: at });
+    const before = q.done.length === ids.size;
     const set = new Set(q.done);
     for (const s of steps) {
       if (done) set.add(s);
@@ -402,9 +403,162 @@ export async function tickSteps(username: string, quest: string, steps: string[]
     q.done = [...ids].filter((id) => set.has(id));
     q.updatedAt = at;
     if (done && !t.tracked.some((x) => x.quest === guide.quest)) t.tracked.push({ quest: guide.quest, addedAt: at });
-    return guide.quest;
+    const after = q.done.length === ids.size;
+    return before === after ? null : after;
   });
+  // Ticking the last step finishes the quest, so its plan steps are done too; unticking one takes that back.
+  if (finished !== null) await syncPlanSteps(username, guide.quest, finished);
+  return guide.quest;
 }
+
+// --- Plans --------------------------------------------------------------------------------------
+
+/** Ticks (or unticks) the quest's step in each of the player's plans. */
+async function syncPlanSteps(username: string, quest: string, done: boolean): Promise<void> {
+  for (const plan of await listPlans()) {
+    if (!plan.username || loose(plan.username) !== loose(username)) continue;
+    const steps = plan.steps.filter((s) => s.check?.type === "quest" && key(s.check.quest) === key(quest) && s.done !== done);
+    if (!steps.length) continue;
+    for (const s of steps) s.done = done;
+    plan.updatedAt = now();
+    await savePlan(plan);
+  }
+}
+
+/** Each plan step's done, to compare after a change. */
+export const doneSteps = (plan: Plan) => new Map(plan.steps.map((s) => [s.id, s.done]));
+
+/**
+ * Follows plan steps ticked or unticked by hand into the guide: a quest step ticked in a plan ticks every
+ * step of the quest's guide, and unticking it unticks the guide's last step, so the quest isn't finished.
+ * `before` is each step's done before the change (from doneSteps); the plan must be saved already.
+ */
+export async function planStepsChanged(plan: Plan, before: Map<string, boolean>): Promise<void> {
+  if (!plan.username) return;
+  for (const step of plan.steps.filter((s) => before.has(s.id) && before.get(s.id) !== s.done)) {
+    if (step.check?.type !== "quest") continue;
+    const guide = await questGuide(step.check.quest);
+    if (!guide) continue;
+    const ids = guide.stages.flatMap((s) => s.steps.map((st) => st.id));
+    const done = new Set((await getTracking(plan.username)).quests[guide.quest]?.done ?? []);
+    if (step.done && ids.some((id) => !done.has(id))) await tickSteps(plan.username, guide.quest, ids, true);
+    else if (!step.done && ids.length && ids.every((id) => done.has(id))) await tickSteps(plan.username, guide.quest, [ids[ids.length - 1]], false);
+  }
+}
+
+export interface PlanGroupResult {
+  group: QuestGroup;
+  /** Quests now tracked in it, by sub-group name (the group's own name when it has no sub-groups). */
+  stages: { name: string; conditions: string[]; quests: string[] }[];
+  /** Quest steps left out, and why. */
+  skipped: { quest: string; reason: string }[];
+}
+
+/**
+ * Tracks a plan's quests as one group named after the plan, with a sub-group per stage: quests behind a
+ * level (or other non-quest check) the account doesn't meet yet go in a later sub-group that waits for it.
+ * What a quest waits for comes from its dependsOn (followed through other steps); in a plan without any,
+ * from the checked steps listed before it. Quests the account has completed, and ones without a quick
+ * guide, are left out. Making the group again replaces the plan's earlier group.
+ */
+export async function groupFromPlan(username: string, plan: Plan, player?: Player | null): Promise<PlanGroupResult> {
+  const account = player !== undefined ? player : await lookUp(username);
+  const byId = new Map(plan.steps.map((s) => [s.id, s]));
+  const isQuest = (s: PlanStep) => s.check?.type === "quest";
+  const gate = (s: PlanStep) => !!s.check && !isQuest(s);
+  const useDeps = plan.steps.some((s) => isQuest(s) && s.dependsOn?.length);
+
+  // The non-quest checks the account doesn't meet yet, by step id.
+  const unmetIds = new Set<string>();
+  for (const s of plan.steps.filter(gate)) if (s.check && (await evaluateCheck(s.check, account)).status !== "met") unmetIds.add(s.id);
+
+  const gatesOf = (step: PlanStep, index: number): string[] => {
+    if (!useDeps) return plan.steps.slice(0, index).filter((s) => unmetIds.has(s.id)).map((s) => s.id);
+    const seen = new Set<string>();
+    const walk = (id: string) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      for (const d of byId.get(id)?.dependsOn ?? []) walk(d);
+    };
+    for (const d of step.dependsOn ?? []) walk(d);
+    return [...seen].filter((id) => unmetIds.has(id));
+  };
+
+  const skipped: PlanGroupResult["skipped"] = [];
+  const stages: { gates: string[]; quests: { title: string; step: string }[] }[] = [];
+  const covered = new Set<string>();
+  for (const [index, step] of plan.steps.entries()) {
+    if (step.check?.type !== "quest") continue;
+    const quest = step.check.quest;
+    if (questStatus(account, quest) === "completed") {
+      skipped.push({ quest, reason: "completed on the account" });
+      continue;
+    }
+    const found = await locateGuide(quest);
+    if (!found) {
+      skipped.push({ quest, reason: "no quick guide in the local wiki copy" });
+      continue;
+    }
+    const fresh = gatesOf(step, index).filter((id) => !covered.has(id));
+    if (!stages.length || fresh.length) stages.push({ gates: fresh, quests: [] });
+    for (const id of fresh) covered.add(id);
+    stages[stages.length - 1].quests.push({ title: found.title, step: step.id });
+  }
+  if (!stages.length) throw new QuestError(`"${plan.title}" has no quests to track${skipped.length ? `: ${skipped.map((s) => `${s.quest} (${s.reason})`).join(", ")}` : ""}.`);
+
+  const conditionsOf = (gates: string[]) => gates.flatMap((id) => byId.get(id)?.check ?? []);
+  const stageName = (gates: string[], i: number) => (gates.length ? `After ${conditionsOf(gates).map(checkLabel).join(", ")}` : i === 0 ? "First" : `Stage ${i + 1}`);
+  const result = await update(username, (t) => {
+    // A group made from this plan before is replaced; its quests are tracked again below.
+    const old = new Set(t.groups.filter((g) => g.plan === plan.id).flatMap((g) => [g.id, ...t.groups.filter((s) => s.parent === g.id).map((s) => s.id)]));
+    t.groups = t.groups.filter((g) => !old.has(g.id));
+    const single = stages.length === 1;
+    const group: QuestGroup = {
+      id: randomUUID().slice(0, 8), name: plan.title, plan: plan.id,
+      ...(single && stages[0].gates.length ? { conditions: conditionsOf(stages[0].gates) } : {}),
+    };
+    t.groups.push(group);
+    const at = now();
+    for (const [i, stage] of stages.entries()) {
+      let home = group.id;
+      if (!single) {
+        const sub: QuestGroup = { id: randomUUID().slice(0, 8), name: stageName(stage.gates, i), parent: group.id, plan: plan.id, ...(stage.gates.length ? { conditions: conditionsOf(stage.gates) } : {}) };
+        t.groups.push(sub);
+        home = sub.id;
+      }
+      for (const q of stage.quests) {
+        const entry = t.tracked.find((x) => x.quest === q.title);
+        const linked = { group: home, plan: { id: plan.id, step: q.step } };
+        if (entry) Object.assign(entry, linked);
+        else t.tracked.push({ quest: q.title, addedAt: at, ...linked });
+        t.quests[q.title] ??= { done: [], startedAt: at, updatedAt: at };
+      }
+    }
+    return group;
+  });
+  return {
+    group: result,
+    stages: stages.map((s, i) => ({ name: stages.length === 1 ? plan.title : stageName(s.gates, i), conditions: conditionsOf(s.gates).map(checkLabel), quests: s.quests.map((q) => q.title) })),
+    skipped,
+  };
+}
+
+/** Titles of the quests (and miniquests) the wiki copy has a quick guide for. */
+export function guideTitles(): string[] {
+  if (!existsSync(dbPath())) return [];
+  const mtime = statSync(dbPath()).mtimeMs;
+  if (guideTitlesCache?.mtime === mtime) return guideTitlesCache.titles;
+  const db = new DatabaseSync(dbPath(), { readOnly: true });
+  try {
+    const rows = db.prepare("SELECT title FROM pages WHERE title LIKE '%/Quick guide' ORDER BY title").all() as { title: string }[];
+    guideTitlesCache = { mtime, titles: rows.map((r) => r.title.replace(/\/Quick guide$/, "")) };
+  } finally {
+    db.close();
+  }
+  return guideTitlesCache.titles;
+}
+
+let guideTitlesCache: { mtime: number; titles: string[] } | undefined;
 
 // --- Progress -----------------------------------------------------------------------------------
 
@@ -441,6 +595,8 @@ export interface TrackedQuestView extends TrackedQuest {
   status: QuestStatus | null;
   /** Every step ticked, or the account shows it completed. */
   finished: boolean;
+  /** The title of the plan that added it, while that plan exists. */
+  planTitle?: string;
 }
 
 export interface TrackingOverview {
@@ -467,6 +623,11 @@ async function unmet(conditions: Check[], player: Player | null): Promise<string
 async function load(username: string, player: Player | null): Promise<Loaded> {
   const t = await getTracking(username);
   const guides = new Map<string, GuideView>();
+  const planTitles = new Map<string, string>();
+  for (const id of new Set(t.tracked.flatMap((q) => (q.plan ? [q.plan.id] : [])))) {
+    const plan = await getPlan(id).catch(() => null);
+    if (plan) planTitles.set(id, plan.title);
+  }
   const quests = (await Promise.all(t.tracked.map(async (q): Promise<TrackedQuestView | null> => {
     const guide = await questGuide(q.quest, new Set(t.quests[q.quest]?.done ?? []));
     if (!guide) return null; // The guide went from the wiki copy; the quest stays in the file in case it comes back.
@@ -479,6 +640,7 @@ async function load(username: string, player: Player | null): Promise<Loaded> {
       ...q, done, total: guide.total, status,
       current: step ? { id: step.id, text: step.text, ...(step.location ? { location: step.location } : {}) } : null,
       finished: status === "completed" || (guide.total > 0 && done === guide.total),
+      ...(q.plan && planTitles.has(q.plan.id) ? { planTitle: planTitles.get(q.plan.id) } : {}),
     };
   }))).filter((q): q is TrackedQuestView => q !== null);
 

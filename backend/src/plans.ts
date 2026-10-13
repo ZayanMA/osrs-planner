@@ -107,7 +107,8 @@ function fileFor(id: string): string {
   return path.join(dir, `${id}.json`);
 }
 
-async function listStored(): Promise<Plan[]> {
+/** Every saved plan as stored, most recently changed first. */
+export async function listPlans(): Promise<Plan[]> {
   await mkdir(dir, { recursive: true });
   const files = (await readdir(dir)).filter((f) => f.endsWith(".json"));
   const plans = await Promise.all(
@@ -498,7 +499,7 @@ export async function viewPlan(plan: Plan, account?: Account): Promise<PlanView>
 }
 
 export async function listPlanViews(): Promise<PlanView[]> {
-  const plans = await listStored();
+  const plans = await listPlans();
   // One account load per username, however many plans track it.
   const accounts = new Map<string, Promise<Account>>();
   return Promise.all(
