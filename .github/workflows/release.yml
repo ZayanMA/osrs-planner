@@ -31,9 +31,9 @@ jobs:
             name: linux
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
 
@@ -51,9 +51,24 @@ jobs:
       # (including the Agent SDK's Claude Code for this OS and CPU), then packages the app.
       - name: Build the packages
         working-directory: desktop
+        # macOS builds are ad-hoc signed (no certificate), which Apple Silicon needs to run them at all.
+        # electron-builder skips signing on pull requests unless told otherwise; ad-hoc signing needs no secrets.
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
         run: npm run dist
 
-      - uses: actions/upload-artifact@v5
+      # Runs the packaged backend with the app's own binary and checks it serves the UI and API,
+      # saves data where it should, starts the bundled Claude Code and stops when asked.
+      - name: Smoke test the package
+        working-directory: desktop
+        run: node scripts/smoke.mjs
+
+      - name: Check the macOS signature
+        if: runner.os == 'macOS'
+        working-directory: desktop/release
+        run: codesign --verify --deep --strict --verbose=2 mac*/*.app
+
+      - uses: actions/upload-artifact@v7
         with:
           name: osrs-planner-${{ matrix.name }}
           if-no-files-found: error
@@ -68,7 +83,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

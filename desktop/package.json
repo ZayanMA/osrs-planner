@@ -11,7 +11,8 @@
     "stage": "node scripts/stage.mjs",
     "start": "electron .",
     "dist": "node scripts/stage.mjs && electron-builder --publish never",
-    "dist:dir": "node scripts/stage.mjs && electron-builder --dir --publish never"
+    "dist:dir": "node scripts/stage.mjs && electron-builder --dir --publish never",
+    "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
     "dotenv": "18.0.7"

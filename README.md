@@ -208,6 +208,7 @@ From `desktop/`:
 | `npm ci` | Installs Electron and electron-builder. |
 | `npm start` | Opens the app using the repo's built `backend/dist` and `frontend/dist` (run `npm run setup` first). |
 | `npm run dist` | Builds the frontend and backend, stages them in `desktop/stage/` with the backend's production dependencies, and packages an installer for the current OS into `desktop/release/`. |
+| `npm run smoke` | Checks the package from `npm run dist` without opening a window: runs its backend with the packaged binary, checks the UI, API and data folder, runs the bundled Claude Code and stops the backend. CI runs it on every OS. |
 
 Packages can only be built for the OS (and CPU) you're on, because npm installs the Claude Code binary for that platform only. The [Release workflow](.github/workflows/release.yml) builds Windows, macOS and Linux packages when a `v*` tag is pushed and attaches them to a draft release, taking the app's version from the tag (`v0.2.0` → 0.2.0). It also builds (without releasing) on pull requests that change `desktop/` or the workflow.
 
