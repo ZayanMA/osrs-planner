@@ -259,7 +259,7 @@ function GroupBox({ group: g, done, total, menu, sub, children }: { group: Quest
             {g.state === "open" && !!g.conditions?.length && <Tag tone="ok" variant="outline">Open</Tag>}
           </span>
         }
-        open={open ?? g.state !== "done"}
+        open={open ?? false}
         onOpenChange={setOpen}
       >
         {children}
