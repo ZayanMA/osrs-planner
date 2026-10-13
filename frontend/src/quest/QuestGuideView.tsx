@@ -302,7 +302,7 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
             title={stage.heading}
             headingLevel={3}
             meta={stage.steps.length ? `${stage.steps.filter((s) => s.done).length} / ${stage.steps.length}` : undefined}
-            defaultOpen={!stageDone || hasCurrent}
+            defaultOpen={hasCurrent || (!stageDone && guide.stages.length <= 3)}
             className={cx("quest-stage", hasCurrent && "has-current", stageDone && "is-done")}
           >
             {(stage.itemsRequired.length > 0 || stage.recommended.length > 0) && (
