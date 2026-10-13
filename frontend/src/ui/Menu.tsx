@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { IconButton } from "./Button";
 import { Icon, type IconName } from "./Icon";
 import { cx } from "./cx";
@@ -22,6 +22,11 @@ interface MenuProps {
   align?: "start" | "end";
   size?: "sm" | "md";
   triggerVariant?: "ghost" | "secondary";
+  /**
+   * Text to show as the trigger instead of an icon button, e.g. a quest's name in a sentence: it reads
+   * like a link, and right-clicking it opens the menu too. `label` is then the menu's name.
+   */
+  trigger?: ReactNode;
   className?: string;
 }
 
@@ -29,10 +34,10 @@ interface MenuProps {
  * An overflow menu: a button that opens a list of actions. Arrow keys, Home/End move, Enter or Space
  * picks, Esc or a click outside closes and focus returns to the button.
  */
-export function Menu({ items, label, icon = "more", align = "end", size = "md", triggerVariant = "secondary", className }: MenuProps) {
+export function Menu({ items, label, icon = "more", align = "end", size = "md", triggerVariant = "secondary", trigger: text, className }: MenuProps) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -68,27 +73,41 @@ export function Menu({ items, label, icon = "more", align = "end", size = "md", 
     } else if (e.key === "Tab") close(false);
   }
 
+  const Box = text !== undefined ? "span" : "div";
+  const triggerProps = {
+    "aria-haspopup": "menu" as const,
+    "aria-expanded": open,
+    "aria-controls": open ? `${id}-menu` : undefined,
+    onClick: () => setOpen((o) => !o),
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key === "ArrowDown" && !open) {
+        e.preventDefault();
+        setOpen(true);
+      }
+    },
+  };
+
   return (
-    <div className={cx("menu-ui", className)} ref={root}>
-      <IconButton
-        ref={trigger}
-        icon={icon}
-        label={label}
-        size={size}
-        variant={triggerVariant}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? `${id}-menu` : undefined}
-        onClick={() => setOpen((o) => !o)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown" && !open) {
+    // Spans when inline, so a quest's name can sit in a heading or a sentence.
+    <Box className={cx("menu-ui", text !== undefined && "menu-inline", className)} ref={(el: HTMLElement | null) => { root.current = el; }}>
+      {text !== undefined ? (
+        <button
+          ref={trigger}
+          type="button"
+          className="menu-text-trigger"
+          {...triggerProps}
+          onContextMenu={(e) => {
             e.preventDefault();
             setOpen(true);
-          }
-        }}
-      />
+          }}
+        >
+          {text}
+        </button>
+      ) : (
+        <IconButton ref={trigger} icon={icon} label={label} size={size} variant={triggerVariant} {...triggerProps} />
+      )}
       {open && (
-        <div role="menu" id={`${id}-menu`} aria-label={label} className={cx("menu-list", `menu-${align}`)} onKeyDown={onKeyDown}>
+        <Box role="menu" id={`${id}-menu`} aria-label={label} className={cx("menu-list", `menu-${align}`)} onKeyDown={onKeyDown}>
           {items.map((item, i) => (
             <button
               key={item.label}
@@ -107,8 +126,8 @@ export function Menu({ items, label, icon = "more", align = "end", size = "md", 
               {item.label}
             </button>
           ))}
-        </div>
+        </Box>
       )}
-    </div>
+    </Box>
   );
 }

@@ -147,6 +147,9 @@
 .step-next .step-title { font-weight: var(--weight-semibold); }
 a.step-title { text-decoration: none; }
 a.step-title:hover { color: var(--color-link); text-decoration: underline; }
+/* A quest step's title opens the quest menu (Open guide, Track, wiki page). */
+.step-title .menu-text-trigger { color: inherit; text-decoration: inherit; }
+.step-title .menu-text-trigger:hover { color: var(--color-link); }
 .step-title-icon { display: inline-block; margin-left: var(--space-1); vertical-align: -1px; color: var(--color-text-subtle); }
 .step-bar { grid-area: bar; }
 .step-aside { grid-area: aside; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1) var(--space-2); }

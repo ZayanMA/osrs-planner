@@ -83,6 +83,7 @@
 }
 .quest-card-main:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; border-radius: var(--radius-xs); }
 .quest-card-name { font-weight: var(--weight-semibold); }
+.quest-card-plan { font-size: var(--text-xs); color: var(--color-accent); }
 .quest-card-step {
   font-size: var(--text-sm);
   color: var(--color-text-muted);

@@ -1,6 +1,8 @@
 import { Children, isValidElement, type ComponentProps, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { QuestLink } from "../quest/QuestLink";
+import { useOptionalTracking } from "../quest/tracking";
 import { formatGp } from "../ui";
 
 interface MdNode {
@@ -56,9 +58,24 @@ function remarkAmounts() {
 /** react-markdown hands each component its syntax-tree `node`; it must not reach the DOM. */
 type WithNode<T extends "a" | "td" | "table"> = ComponentProps<T> & { node?: unknown };
 
+/** A wiki page's title from its url, e.g. "Dragon Slayer I" from https://oldschool.runescape.wiki/w/Dragon_Slayer_I. */
+function wikiTitle(href: string | undefined): string | null {
+  const m = href && /^https:\/\/oldschool\.runescape\.wiki\/w\/([^#?]+)/.exec(href);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]).replace(/_/g, " ").replace(/\/Quick guide$/, "");
+  } catch {
+    return null;
+  }
+}
+
 function ExternalLink({ node: _node, ...props }: WithNode<"a">) {
+  const tracking = useOptionalTracking();
   // In-app links (a plan) open here; everything else in a new tab.
   if (props.href?.startsWith("#")) return <a {...props} />;
+  // A link to a quest with a guide opens the quest menu: Open guide, Track, Open wiki page.
+  const quest = wikiTitle(props.href);
+  if (quest && tracking?.knownGuide(quest)) return <QuestLink quest={quest} href={props.href}>{props.children}</QuestLink>;
   return <a {...props} target="_blank" rel="noopener noreferrer" />;
 }
 

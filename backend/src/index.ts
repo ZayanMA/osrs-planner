@@ -9,7 +9,7 @@ import { watchQuestExport } from "./osrs/questExport.js";
 import { Check, deletePlan, editPlan, getPlan, isStepId, listPlanViews, markSeen, PlanEdit, savePlan, summarise, viewPlan } from "./plans.js";
 import { providers } from "./providers/index.js";
 import {
-  createGroup, isGroupId, moveGroup, moveQuest, playerGuide, QuestError, questGuide, questImage, removeGroup, tickSteps, trackingOverview, trackQuest, untrackQuest,
+  createGroup, doneSteps, groupFromPlan, guideTitles, isGroupId, moveGroup, moveQuest, planStepsChanged, playerGuide, QuestError, questGuide, questImage, removeGroup, tickSteps, trackingOverview, trackQuest, untrackQuest,
   updateGroup,
 } from "./quests.js";
 import { getSettings, MODEL_OPTIONS, SettingsPatch, updateSettings } from "./settings.js";
@@ -137,6 +137,11 @@ app.get("/api/player/:username/quests/live", (req, res) => {
 });
 
 // Quest guides from the local wiki copy, and quest tracking: the quests being done, their groups and steps ticked by hand.
+/** The quests with a quick guide, so the app can offer "Open guide" wherever one is named. */
+app.get("/api/quest-guides", (_req, res) => {
+  res.json(guideTitles());
+});
+
 app.get("/api/quest-guide/:quest", async (req, res) => {
   // With a username: ticked as far as that player has got.
   const username = typeof req.query.username === "string" && req.query.username ? req.query.username : null;
@@ -281,9 +286,12 @@ app.patch("/api/plans/:id/steps/:stepId", async (req, res) => {
   if (!plan) return res.status(404).json({ error: "Plan not found" });
   const step = isStepId(req.params.stepId) && plan.steps.find((s) => s.id === req.params.stepId);
   if (!step) return res.status(404).json({ error: "Step not found" });
+  const before = doneSteps(plan);
   step.done = body.data.done;
   plan.updatedAt = new Date().toISOString();
   await savePlan(plan);
+  // A quest step ticked here finishes the quest in the guide too.
+  await planStepsChanged(plan, before);
   res.json(await viewPlan(plan));
 });
 
@@ -293,9 +301,24 @@ app.post("/api/plans/:id/edit", async (req, res) => {
   if (!body.success) return res.status(400).json({ error: body.error.issues[0]?.message ?? "Invalid edit" });
   const plan = await getPlan(req.params.id);
   if (!plan) return res.status(404).json({ error: "Plan not found" });
+  const before = doneSteps(plan);
   const warnings = await editPlan(plan, body.data);
   await savePlan(plan);
+  await planStepsChanged(plan, before);
   res.json({ ...(await viewPlan(plan)), warnings });
+});
+
+/** Tracks the plan's quests in the quest guide, as a group named after the plan with a sub-group per stage. */
+app.post("/api/plans/:id/track-quests", async (req, res) => {
+  const plan = await getPlan(req.params.id);
+  if (!plan) return res.status(404).json({ error: "Plan not found" });
+  if (!plan.username) return res.status(400).json({ error: "The plan doesn't track an account, so there's nobody to track its quests for." });
+  try {
+    res.json(await groupFromPlan(plan.username, plan));
+  } catch (err) {
+    if (err instanceof QuestError) return res.status(400).json({ error: err.message });
+    throw err;
+  }
 });
 
 /** The player has seen these auto-done steps, so they stop counting as news. */

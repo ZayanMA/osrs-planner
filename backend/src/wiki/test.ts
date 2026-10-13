@@ -596,6 +596,66 @@ try {
   check(ticked.ok && (await quests.getTracking("Multi")).quests["Dragon Slayer I"].done.join() === "1,2,3,4", "track_quest ticks steps off");
   await runTool("track_quest", { quest: "Rune Mysteries", untrack: true }, { username: "Multi" });
   check((await quests.getTracking("Multi")).tracked.map((q) => q.quest).join() === "Dragon Slayer I", "track_quest stops tracking a quest");
+
+  console.log("Plans and quest groups");
+  const plans = await import("../plans.js");
+  const { plan } = await plans.createPlan({
+    title: "Towards Vorkath", goal: "Vorkath", username: "Planner",
+    steps: [
+      { id: "rm", text: "Complete Rune Mysteries", check: { type: "quest", quest: "Rune Mysteries" } },
+      { id: "def", text: "Reach 20 Defence", check: { type: "skill", skill: "Defence", level: 20 } },
+      { id: "att", text: "Reach 60 Attack", check: { type: "skill", skill: "Attack", level: 60 } },
+      { id: "ds1", text: "Complete Dragon Slayer I", check: { type: "quest", quest: "DS1" } },
+      { id: "cook", text: "Complete Cook's Assistant", check: { type: "quest", quest: "Cook's Assistant" } },
+    ],
+  });
+  const planner = asAccount({ Attack: 52, Defence: 30 });
+  const made = await quests.groupFromPlan("Planner", plan, planner);
+  check(made.stages.map((s) => `${s.name}: ${s.quests}`).join(" | ") === "First: Rune Mysteries | After 60 Attack: Dragon Slayer I",
+    `a plan's quests split into sub-groups at a level the account doesn't have (got ${JSON.stringify(made.stages)})`);
+  check(made.stages[1]?.conditions.join() === "60 Attack" && made.stages[1].quests.join() === "Dragon Slayer I" && made.skipped.some((s) => s.quest === "Cook's Assistant"),
+    `a met level doesn't split it, and a quest without a guide is left out (got ${JSON.stringify(made)})`);
+  view = await quests.trackingOverview("Planner", { player: planner });
+  const top = view.groups.find((g) => !g.parent);
+  const subs = view.groups.filter((g) => g.parent === top?.id);
+  check(top?.name === "Towards Vorkath" && top.plan === plan.id && subs.map((g) => `${g.name}:${g.state}`).join() === "First:open,After 60 Attack:waiting"
+    && subs[1].waitingFor.join() === "60 Attack (you have 52)", `the group is named after the plan and its later sub-group waits, with the reason (got ${JSON.stringify(view.groups)})`);
+  check(view.quests.every((q) => q.planTitle === "Towards Vorkath" && q.plan?.id === plan.id), "each quest says which plan it came from");
+  await quests.groupFromPlan("Planner", plan, planner);
+  check((await quests.getTracking("Planner")).groups.length === 3, "making the group again replaces it rather than adding another");
+  // A plan whose quests depend on a level step go by dependsOn instead of order.
+  const deps = (await plans.createPlan({
+    title: "By dependency", goal: "x", username: "Planner",
+    steps: [
+      { id: "att", text: "Reach 60 Attack", check: { type: "skill", skill: "Attack", level: 60 } },
+      { id: "ds1", text: "Complete Dragon Slayer I", check: { type: "quest", quest: "Dragon Slayer I" }, dependsOn: ["att"] },
+      { id: "rm", text: "Complete Rune Mysteries", check: { type: "quest", quest: "Rune Mysteries" } },
+    ],
+  })).plan;
+  const byDeps = await quests.groupFromPlan("Planner", deps, planner);
+  check(byDeps.stages.map((s) => `${s.name}=${s.quests}`).join("|") === "First=Rune Mysteries|After 60 Attack=Dragon Slayer I", `dependsOn decides what waits, and a quest needing nothing goes first even when listed later (got ${JSON.stringify(byDeps.stages)})`);
+
+  // Finishing the quest in the guide ticks the plan step, and the other way round.
+  const dsSteps = ["1", "2", "3", "4", "5"];
+  await quests.tickSteps("Planner", "DS1", dsSteps, true);
+  check((await plans.getPlan(plan.id))!.steps.find((s) => s.id === "ds1")?.done === true, "ticking a quest's last step in the guide ticks its plan step");
+  await quests.tickSteps("Planner", "DS1", ["5"], false);
+  check((await plans.getPlan(plan.id))!.steps.find((s) => s.id === "ds1")?.done === false, "unticking a step takes the plan step back");
+  const edited = (await plans.getPlan(plan.id))!;
+  const before = quests.doneSteps(edited);
+  edited.steps.find((s) => s.id === "rm")!.done = true;
+  await plans.savePlan(edited);
+  await quests.planStepsChanged(edited, before);
+  check((await quests.getTracking("Planner")).quests["Rune Mysteries"].done.join() === "1,2,3", "ticking a quest step in the plan ticks every step of its guide");
+  const again = (await plans.getPlan(plan.id))!;
+  const before2 = quests.doneSteps(again);
+  again.steps.find((s) => s.id === "rm")!.done = false;
+  await plans.savePlan(again);
+  await quests.planStepsChanged(again, before2);
+  check((await quests.getTracking("Planner")).quests["Rune Mysteries"].done.join() === "1,2" && (await plans.getPlan(plan.id))!.steps.find((s) => s.id === "rm")?.done === false,
+    "unticking it in the plan unticks the guide's last step, and leaves the plan step unticked");
+  const viaTool = JSON.parse((await runTool("update_plan", { id: plan.id, edit: [{ id: "ds1", done: true }] }, { username: "Planner" })).output);
+  check(!viaTool.error && (await quests.getTracking("Planner")).quests["Dragon Slayer I"].done.length === 5, "update_plan ticking a quest step finishes it in the guide");
   const asPlayer = (completed: string[] | null) => ({ quests: completed && { completed, inProgress: [], notStarted: [] } }) as Player;
   check(quests.questStatus(asPlayer(["Dragon slayer I"]), "Dragon Slayer I") === "completed" && quests.questStatus(asPlayer(null), "Dragon Slayer I") === null,
     "the account's quest data says whether the quest is done");

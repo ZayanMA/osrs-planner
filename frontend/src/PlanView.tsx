@@ -4,6 +4,7 @@ import { StepEditor, type StepDraft } from "./plan/StepEditor";
 import { StepRow } from "./plan/StepRow";
 import { groupNames, groupSteps, isAvailable, isDone, timeAgo, type Layout, type StepGroup } from "./plan/model";
 import "./plan/plan.css";
+import { useOptionalTracking } from "./quest/tracking";
 import {
   Button, Card, Collapsible, Input, Menu, ProgressBar, ProgressRing, SegmentedControl, Switch, cx, useConfirm, useToast,
   type MenuItem,
@@ -15,6 +16,8 @@ interface Props {
   onChanged: () => void;
   onDeleted: () => void;
   onDiscuss: (plan: Plan) => void;
+  /** Opens a quest's guide, or the tracked quests with null. */
+  onOpenQuest: (quest: string | null) => void;
 }
 
 /** Player data is cached for 5 minutes on the server, so checking more often than this finds nothing new. */
@@ -104,8 +107,9 @@ const draftOf = (s?: PlanStep, group?: string): StepDraft => ({
   notes: s?.notes ?? "",
 });
 
-export default function PlanView({ planId, onChanged, onDeleted, onDiscuss }: Props) {
+export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOpenQuest }: Props) {
   const toast = useToast();
+  const tracking = useOptionalTracking();
   const confirm = useConfirm();
   const now = useNow();
   const narrow = useMedia("(max-width: 560px)");
@@ -313,6 +317,20 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss }: Pr
     edit({ order: ids });
   }
 
+  /** Tracks the plan's quests in the quest guide as a group, then shows them there. */
+  async function trackQuests() {
+    try {
+      const made = await api.trackPlanQuests(p.id);
+      tracking?.reload();
+      const n = made.stages.reduce((sum, s) => sum + s.quests.length, 0);
+      const left = made.skipped.length ? `; left out ${made.skipped.map((s) => `${s.quest} (${s.reason})`).join(", ")}` : "";
+      toast({ tone: "ok", message: `Tracking ${plural(n, "quest")} in “${made.group.name}”${made.stages.length > 1 ? ` in ${made.stages.length} stages` : ""}${left}` });
+      onOpenQuest(null);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
   async function removeStep(step: PlanStep) {
     const ok = await confirm({ title: "Remove this step?", body: `“${step.text}” will be taken off the plan.`, confirmLabel: "Remove step", danger: true });
     if (ok) edit({ remove: [step.id] }, "Step removed");
@@ -334,6 +352,8 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss }: Pr
   function stepActions(step: PlanStep): MenuItem[] {
     const index = p.steps.indexOf(step);
     const items: MenuItem[] = [{ label: "Edit step", icon: "pencil", onSelect: () => setEditing({ mode: "edit", id: step.id }) }];
+    const c = step.check;
+    if (c?.type === "quest" && (tracking?.hasGuide(c.quest) ?? true)) items.unshift({ label: "Open guide", icon: "book", onSelect: () => onOpenQuest(c.quest) });
     if (prefs.layout === "order") {
       items.push(
         { label: "Move up", icon: "arrowUp", onSelect: () => move(step, -1), disabled: index <= 0 },
@@ -392,6 +412,7 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss }: Pr
     ) : null;
 
   const next = available.slice(0, UP_NEXT);
+  const hasQuests = p.steps.some((s) => s.check?.type === "quest" && !s.autoDone);
   const checkedAt = p.account?.checkedAt;
   const syncedAt = p.account?.syncedAt;
 
@@ -462,6 +483,7 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss }: Pr
 
           <div className="plan-actions">
             <Button variant="primary" icon="chat" onClick={() => onDiscuss(p)}>Discuss in chat</Button>
+            {hasQuests && p.username && <Button icon="listChecks" onClick={trackQuests}>Track these quests</Button>}
             <Button icon="refresh" loading={refreshing} onClick={() => load((n) => `${plural(n, "step")} ticked ${n === 1 ? "itself" : "themselves"} from your account.`)}>
               {refreshing ? "Checking…" : "Refresh from account"}
             </Button>

@@ -5,7 +5,8 @@ import "../plan/plan.css";
 import { Button, Card, Collapsible, Icon, Input, ProgressBar, Tag, cx, useToast } from "../ui";
 import { groupLabel, loose, STATUS_TAG, statusOf, wikiLink } from "./model";
 import "./quest.css";
-import TrackedQuests, { type TrackingActions } from "./TrackedQuests";
+import TrackedQuests from "./TrackedQuests";
+import { useTracking, type TrackingActions } from "./tracking";
 
 interface Props {
   /** The quest whose guide is open (#quest/<name>); null for the landing page with the tracked quests (#quest). */
@@ -21,51 +22,7 @@ interface Props {
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQuest, onAsk }: Props) {
-  const toast = useToast();
-  const username = player?.username;
-  const [overview, setOverview] = useState<TrackingOverview | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  // The tracked quests, again whenever the account changes (a quest finished in game can open a group).
-  useEffect(() => {
-    if (!username) return setOverview(null);
-    let stale = false;
-    setLoading(true);
-    api.questTracking(username)
-      .then((o) => !stale && setOverview(o))
-      .catch((err) => !stale && toast({ tone: "danger", message: `Couldn't load your tracked quests: ${errorText(err)}` }))
-      .finally(() => !stale && setLoading(false));
-    return () => {
-      stale = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [username, player]);
-
-  /** Applies a change on the server and shows the overview it answers with. */
-  async function change(run: (name: string) => Promise<TrackingOverview>, done?: string): Promise<boolean> {
-    if (!username) {
-      onOpenAccount();
-      return false;
-    }
-    try {
-      setOverview(await run(username));
-      if (done) toast({ tone: "ok", message: done });
-      return true;
-    } catch (err) {
-      toast({ tone: "danger", message: `Couldn't save that: ${errorText(err)}` });
-      return false;
-    }
-  }
-
-  const actions: TrackingActions = {
-    track: async (q, opts) => void (await change((u) => api.trackQuest(u, q, opts), opts ? undefined : `Tracking ${q}`)),
-    untrack: async (q) => void (await change((u) => api.untrackQuest(u, q))),
-    moveQuest: async (q, by) => void (await change((u) => api.moveTrackedQuest(u, q, by))),
-    createGroup: async (g) => void (await change((u) => api.createQuestGroup(u, g))),
-    updateGroup: async (id, c) => void (await change((u) => api.updateQuestGroup(u, id, c))),
-    removeGroup: async (id, untrack) => void (await change((u) => api.removeQuestGroup(u, id, untrack))),
-    moveGroup: async (id, by) => void (await change((u) => api.moveQuestGroup(u, id, by))),
-  };
+  const { username, overview, loading, actions, setOverview } = useTracking();
 
   const questNames = useMemo(() => {
     const q = player?.quests;
@@ -229,6 +186,7 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
             {!status && username && <Tag variant="outline">No quest data for {username}</Tag>}
             <a href={guide.url} target="_blank" rel="noopener noreferrer">Quick guide<Icon name="external" size={12} /></a>
             {guide.questUrl && <a href={guide.questUrl} target="_blank" rel="noopener noreferrer">Quest page<Icon name="external" size={12} /></a>}
+            {tracked?.plan && tracked.planTitle && <a href={`#plan/${tracked.plan.id}`}><Icon name="listChecks" size={12} />From your plan “{tracked.planTitle}”</a>}
           </div>
         </div>
         <div className="quest-progress">

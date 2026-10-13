@@ -2,8 +2,8 @@ import { z } from "zod";
 import { getPlayer } from "./osrs/player.js";
 import { readWikiPage, searchWiki, wikiUrl } from "./osrs/wiki.js";
 import { lookupPrice } from "./osrs/prices.js";
-import { createGroup, getTracking, QuestError, questGuide, questProgress, tickSteps, trackQuest, untrackQuest, updateGroup } from "./quests.js";
-import { Check, createPlan, editPlan, getPlan, listPlanViews, PlanEdit, savePlan, StepInput, viewPlan, type PlanView } from "./plans.js";
+import { createGroup, doneSteps, getTracking, groupFromPlan, planStepsChanged, QuestError, questGuide, questProgress, tickSteps, trackQuest, untrackQuest, updateGroup } from "./quests.js";
+import { Check, createPlan, editPlan, getPlan, listPlanViews, PlanEdit, savePlan, StepInput, viewPlan, type Plan, type PlanView } from "./plans.js";
 import { SCHEMA } from "./wiki/db.js";
 import { mirrorAvailable, readWiki } from "./wiki/local.js";
 import { databaseAvailable, queryWikiDb } from "./wiki/query.js";
@@ -466,19 +466,21 @@ export const tools: PlannerTool[] = [
       "so you can leave out what the account already has. One step per thing to do: a quest, one skill level target ('Reach 70 Ranged', with a training method in notes), a diary tier, an item to get. " +
       "Give a step a check when the account can show it's done (skill, quest, diary, combat, quest_points): those steps tick themselves. Leave check out for items, POH setup and other things only the player can tick. " +
       "Use exact wiki quest titles in quest checks. Order steps so prerequisites come first (quest_order helps for quests) and set dependsOn to the ids of steps that must be done first. " +
-      "Check list_plans first so you don't make a duplicate. Returns the plan with each step's status and a link to it in the app; link to the plan in your reply.",
+      "Check list_plans first so you don't make a duplicate. When the plan is mostly quests, trackQuests: true also tracks them in the app's quest guide as a group named after the plan, " +
+      "split into sub-groups where a level step comes first (by dependsOn, or listed before them). Returns the plan with each step's status and a link to it in the app; link to the plan in your reply.",
     schema: z.object({
       title: z.string().trim().min(1).max(80).describe("Short name, e.g. 'Unlock Vorkath'"),
       goal: z.string().trim().min(1).max(500).describe("What the player asked for"),
       steps: z.array(StepInput).min(1).max(80),
       username: username.optional().describe("The account to track; defaults to the player's"),
+      trackQuests: z.boolean().optional().describe("Also track the plan's quests in the quest guide, as a group"),
     }),
     writes: true,
-    run: async ({ title, goal, steps, username }, ctx) => {
+    run: async ({ title, goal, steps, username, trackQuests }, ctx) => {
       const { plan, warnings } = await createPlan({ title, goal, steps, username: username ?? ctx.username, chatId: ctx.chatId });
       const view = await viewPlan(plan);
       return {
-        data: { ...planForModel(view), warnings: warnings.length ? warnings : undefined },
+        data: { ...planForModel(view), warnings: warnings.length ? warnings : undefined, ...(trackQuests ? { questGroup: await trackPlanQuests(plan) } : {}) },
         label: `Saved plan: ${plan.title}`,
         detail: progressDetail(view),
         plan: { id: plan.id, title: plan.title },
@@ -520,17 +522,20 @@ export const tools: PlannerTool[] = [
     name: "update_plan",
     description:
       "Change a saved plan when the player asks: rename it, add steps (after a step id, or at the end), edit steps (text, notes, method, group, sources, check, dependsOn, done), remove steps, or reorder them " +
-      "(order: every step id). Steps are as in create_plan. Read the plan with get_plan first so you have its step ids.",
-    schema: z.object({ id: z.string().describe("Plan id"), ...PlanEdit.shape }),
+      "(order: every step id). Steps are as in create_plan. Read the plan with get_plan first so you have its step ids. " +
+      "Ticking a quest step done also finishes the quest in the quest guide. trackQuests: true tracks the plan's quests in the quest guide as a group, as in create_plan.",
+    schema: z.object({ id: z.string().describe("Plan id"), ...PlanEdit.shape, trackQuests: z.boolean().optional() }),
     writes: true,
-    run: async ({ id, ...edit }) => {
+    run: async ({ id, trackQuests, ...edit }) => {
       const plan = await getPlan(id);
       if (!plan) return { data: { error: `No plan with id ${id}. Use list_plans for ids.` }, label: "Tried to update a plan", detail: "Not found" };
+      const before = doneSteps(plan);
       const warnings = await editPlan(plan, edit);
       await savePlan(plan);
+      await planStepsChanged(plan, before);
       const view = await viewPlan(plan);
       return {
-        data: { ...planForModel(view), warnings: warnings.length ? warnings : undefined },
+        data: { ...planForModel(view), warnings: warnings.length ? warnings : undefined, ...(trackQuests ? { questGroup: await trackPlanQuests(plan) } : {}) },
         label: `Updated plan: ${plan.title}`,
         detail: progressDetail(view),
         plan: { id: plan.id, title: plan.title },
@@ -538,6 +543,18 @@ export const tools: PlannerTool[] = [
     },
   }),
 ];
+
+/** Tracks a plan's quests as a group in the quest guide, for the model: what was made, or why it couldn't be. */
+async function trackPlanQuests(plan: Plan) {
+  if (!plan.username) return { error: "The plan doesn't track an account, so its quests can't be tracked." };
+  try {
+    const made = await groupFromPlan(plan.username, plan);
+    return { group: made.group.name, stages: made.stages, skipped: made.skipped.length ? made.skipped : undefined, link: "#quest" };
+  } catch (err) {
+    if (err instanceof QuestError) return { error: err.message };
+    throw err;
+  }
+}
 
 /** Where a plan opens in the app; the UI handles these links itself. */
 const planLink = (id: string) => `#plan/${id}`;

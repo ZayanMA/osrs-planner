@@ -3,6 +3,8 @@ import { api, type GraphEdge, type GraphNode, type Player, type Subgraph } from 
 import GraphCanvas, { SizeLegend } from "./GraphCanvas";
 import MapControls from "./MapControls";
 import NodeDetails from "./NodeDetails";
+import { QuestLink } from "../quest/QuestLink";
+import { useOptionalTracking } from "../quest/tracking";
 import type { Colors } from "./palette";
 import { COLUMN_GAP, layoutTree } from "./questLayout";
 
@@ -101,6 +103,7 @@ export default function QuestTree({ focus, player, onFocus, onExplore }: Props) 
   const [graph, setGraph] = useState<Subgraph | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(focus);
+  const tracking = useOptionalTracking();
   const [show, setShow] = useState<Show>("all");
   const [threeD, setThreeD] = useState(false);
 
@@ -236,8 +239,10 @@ export default function QuestTree({ focus, player, onFocus, onExplore }: Props) 
             node={node}
             edges={graph.edges}
             onSelect={setSelected}
+            title={<QuestLink quest={node.id} href={node.url} />}
             actions={(
               <>
+                {tracking?.hasGuide(node.id) && <button onClick={() => tracking.openGuide(node.id)}>Open guide</button>}
                 {node.id !== focus && <button onClick={() => onFocus(node.id)}>Show its tree</button>}
                 <button className="secondary" onClick={() => onExplore(node.id)}>Explore links</button>
               </>

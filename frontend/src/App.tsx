@@ -9,6 +9,7 @@ import { ToolTrace } from "./chat/ToolTrace";
 import PlanView from "./PlanView";
 import PlayerPanel from "./PlayerPanel";
 import QuestGuideView from "./quest/QuestGuideView";
+import { QuestTrackingProvider } from "./quest/tracking";
 import SettingsDialog from "./SettingsDialog";
 import Sidebar from "./Sidebar";
 import { Button, Icon, IconButton, Select } from "./ui";
@@ -350,6 +351,7 @@ export default function App() {
   const chatTitle = chats.find((c) => c.id === activeId)?.title;
 
   return (
+    <QuestTrackingProvider player={player} onOpenQuest={openQuest} onOpenAccount={() => setPlayerOpen(true)} onChanged={refreshPlans}>
     <div className={`layout${mapOpen ? " map-mode" : ""}`}>
       <Sidebar
         chats={chats}
@@ -455,6 +457,7 @@ export default function App() {
               refreshPlans();
             }}
             onDiscuss={discussPlan}
+            onOpenQuest={openQuest}
           />
         ) : questView ? (
           <QuestGuideView
@@ -509,5 +512,6 @@ export default function App() {
       />
       {settingsOpen && <SettingsDialog wiki={wiki} onClose={() => setSettingsOpen(false)} onSaved={refreshProviders} />}
     </div>
+    </QuestTrackingProvider>
   );
 }

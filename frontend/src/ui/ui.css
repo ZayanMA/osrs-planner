@@ -353,6 +353,12 @@ body {
 .menu-item:hover, .menu-item:focus-visible { background: var(--color-surface-2); outline: none; }
 .menu-item:disabled { opacity: 0.5; cursor: default; }
 .menu-item-danger { color: var(--color-danger); }
+/* A menu opened from text, e.g. a quest's name: it reads as a link. */
+.menu-inline { display: inline; }
+.menu-text-trigger { display: inline; padding: 0; border: 0; background: none; color: var(--color-link); font: inherit; text-align: left; cursor: pointer; }
+.menu-text-trigger:hover { text-decoration: underline; }
+.menu-text-trigger:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: var(--radius-xs); }
+.menu-inline > .menu-list { font-weight: var(--weight-regular); white-space: nowrap; }
 
 /* ---------- Gallery (#/ui) ---------- */
 .gallery { max-width: 960px; margin: 0 auto; padding: var(--space-8) var(--space-4); display: flex; flex-direction: column; gap: var(--space-8); }
