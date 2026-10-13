@@ -499,6 +499,31 @@ try {
     check(r.found && r.title === "Dragon Slayer I/Quick guide", `wiki_read("${name}") finds the quick guide`);
   }
 
+  console.log("Quest tracking");
+  const quests = await import("../quests.js");
+  const dsGuide = await quests.questGuide("DS1");
+  const horacio = dsGuide?.stages[0].steps[2];
+  check(dsGuide?.quest === "Dragon Slayer I" && dsGuide.total === 5, "a guide is found by alias");
+  check(JSON.stringify(horacio?.location) === JSON.stringify({ title: "Duke Horacio", x: 3210, y: 3222, plane: 1 }) && horacio?.npcs.join() === "Duke Horacio",
+    `a step's location is its NPC's coordinates (got ${JSON.stringify(horacio?.location)}, npcs ${horacio?.npcs})`);
+  check(await quests.setActiveQuest("Some Player", "DS1") === "Dragon Slayer I", "tracking starts with the quest's title");
+  await quests.tickSteps("Some Player", "Dragon Slayer I", ["2", "1"], true);
+  await quests.tickSteps("Some Player", "Dragon Slayer I", ["2"], false);
+  await quests.tickSteps("some_player", "Dragon Slayer I", ["2"], true);
+  await quests.tickSteps("Some Player", "DS1", ["99"], true).then(() => fail("an unknown step is refused"), (err) => check(err instanceof quests.QuestError, "an unknown step is refused"));
+  const tracked = JSON.parse(await readFile(path.join(tmp, "quest-tracking", "some-player.json"), "utf8")) as import("../quests.js").QuestTracking;
+  check(tracked.active === "Dragon Slayer I" && tracked.quests["Dragon Slayer I"].done.join() === "1,2", `ticks are saved in data/, in guide order (got ${JSON.stringify(tracked)})`);
+  const { runTool } = await import("../tools.js");
+  const toolRun = await runTool("quest_progress", {}, { username: "Some Player" });
+  const progress = JSON.parse(toolRun.output) as import("../quests.js").QuestProgress;
+  check(progress.active?.current?.id === "3" && progress.active.current.location?.title === "Duke Horacio" && progress.active.upcoming[0]?.id === "4" && progress.active.done === 2,
+    `quest_progress gives the first unticked step with its location (got ${toolRun.output.slice(0, 300)})`);
+  const asPlayer = (completed: string[] | null) => ({ quests: completed && { completed, inProgress: [], notStarted: [] } }) as Player;
+  check(quests.questStatus(asPlayer(["Dragon slayer I"]), "Dragon Slayer I") === "completed" && quests.questStatus(asPlayer(null), "Dragon Slayer I") === null,
+    "the account's quest data says whether the quest is done");
+  const stepsTool = JSON.parse((await runTool("quest_steps", { quest: "Dragon Slayer I", from: "4", count: 1, username: "Some Player" })).output);
+  check(stepsTool.stages.length === 1 && stepsTool.stages[0].steps[0].chat[1]?.key === "✓" && stepsTool.done === 2, "quest_steps returns a range of steps, marking ticked ones");
+
   console.log("Round 1, from recent changes: edits, a folder move, a page move, a deletion, new and replaced redirects");
   // An edit that changes fields, drops and links.
   wiki.set("Green dragon", monster("Green dragon", 80, "[[Taverley Dungeon]], [[Myths' Guild]]", ["Dragon bones", "Dragon dagger"]), ["Dragons"]);

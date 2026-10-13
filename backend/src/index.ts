@@ -8,6 +8,7 @@ import { getPlayer } from "./osrs/player.js";
 import { watchQuestExport } from "./osrs/questExport.js";
 import { deletePlan, editPlan, getPlan, isStepId, listPlanViews, markSeen, PlanEdit, savePlan, summarise, viewPlan } from "./plans.js";
 import { providers } from "./providers/index.js";
+import { getTracking, QuestError, questGuide, questImage, questProgress, setActiveQuest, tickSteps } from "./quests.js";
 import { getSettings, MODEL_OPTIONS, SettingsPatch, updateSettings } from "./settings.js";
 import { EDGE_KINDS, hubPages, linksBetween, MAX_NODES, questTree, searchTitles, subgraph, warmWikiMap, wikiMap } from "./wiki/graph.js";
 import { startSync, wikiStatus } from "./wiki/service.js";
@@ -130,6 +131,52 @@ app.get("/api/player/:username/quests/live", (req, res) => {
     stop();
     clearInterval(keepAlive);
   });
+});
+
+// Quest guides from the local wiki copy, and quest tracking: the active quest and steps ticked by hand.
+app.get("/api/quest-guide/:quest", async (req, res) => {
+  const guide = await questGuide(req.params.quest);
+  if (!guide) return res.status(404).json({ error: `There's no quick guide for "${req.params.quest}" in the local wiki copy.` });
+  res.json(guide);
+});
+
+app.get("/api/quest-guide/:quest/images/:file", async (req, res) => {
+  const file = await questImage(req.params.quest, req.params.file);
+  if (!file) return res.status(404).json({ error: "Image not found" });
+  res.sendFile(file, { maxAge: "1d" });
+});
+
+app.get("/api/quests/:username", async (req, res) => {
+  const [tracking, progress] = await Promise.all([getTracking(req.params.username), questProgress(req.params.username)]);
+  const guide = tracking.active ? await questGuide(tracking.active, new Set(tracking.quests[tracking.active]?.done ?? [])) : null;
+  res.json({ ...tracking, progress, guide });
+});
+
+const sendQuestError = (res: express.Response, err: unknown) => {
+  if (err instanceof QuestError) return res.status(404).json({ error: err.message });
+  throw err;
+};
+
+app.put("/api/quests/:username/active", async (req, res) => {
+  const body = z.object({ quest: z.string().trim().min(1).max(200).nullable() }).safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: "Send { quest: \"<quest>\" | null }" });
+  try {
+    await setActiveQuest(req.params.username, body.data.quest);
+  } catch (err) {
+    return sendQuestError(res, err);
+  }
+  res.json(await questProgress(req.params.username));
+});
+
+app.post("/api/quests/:username/steps", async (req, res) => {
+  const body = z.object({ quest: z.string().trim().min(1).max(200), steps: z.array(z.string().max(10)).min(1).max(500), done: z.boolean() }).safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: "Send { quest, steps: [ids], done: true | false }" });
+  try {
+    await tickSteps(req.params.username, body.data.quest, body.data.steps, body.data.done);
+  } catch (err) {
+    return sendQuestError(res, err);
+  }
+  res.json(await questProgress(req.params.username));
 });
 
 app.get("/api/chats", async (_req, res) => {
