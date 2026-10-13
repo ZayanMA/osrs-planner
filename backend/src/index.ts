@@ -6,9 +6,12 @@ import { config, type ProviderId } from "./config.js";
 import { createChat, deleteChat, getChat, listChats, saveChat, titleFrom } from "./chats.js";
 import { getPlayer } from "./osrs/player.js";
 import { watchQuestExport } from "./osrs/questExport.js";
-import { deletePlan, editPlan, getPlan, isStepId, listPlanViews, markSeen, PlanEdit, savePlan, summarise, viewPlan } from "./plans.js";
+import { Check, deletePlan, editPlan, getPlan, isStepId, listPlanViews, markSeen, PlanEdit, savePlan, summarise, viewPlan } from "./plans.js";
 import { providers } from "./providers/index.js";
-import { getTracking, QuestError, questGuide, questImage, questProgress, setActiveQuest, tickSteps } from "./quests.js";
+import {
+  createGroup, isGroupId, moveGroup, moveQuest, playerGuide, QuestError, questGuide, questImage, removeGroup, tickSteps, trackingOverview, trackQuest, untrackQuest,
+  updateGroup,
+} from "./quests.js";
 import { getSettings, MODEL_OPTIONS, SettingsPatch, updateSettings } from "./settings.js";
 import { EDGE_KINDS, hubPages, linksBetween, MAX_NODES, questTree, searchTitles, subgraph, warmWikiMap, wikiMap } from "./wiki/graph.js";
 import { startSync, wikiStatus } from "./wiki/service.js";
@@ -133,9 +136,11 @@ app.get("/api/player/:username/quests/live", (req, res) => {
   });
 });
 
-// Quest guides from the local wiki copy, and quest tracking: the active quest and steps ticked by hand.
+// Quest guides from the local wiki copy, and quest tracking: the quests being done, their groups and steps ticked by hand.
 app.get("/api/quest-guide/:quest", async (req, res) => {
-  const guide = await questGuide(req.params.quest);
+  // With a username: ticked as far as that player has got.
+  const username = typeof req.query.username === "string" && req.query.username ? req.query.username : null;
+  const guide = username ? await playerGuide(username, req.params.quest) : await questGuide(req.params.quest);
   if (!guide) return res.status(404).json({ error: `There's no quick guide for "${req.params.quest}" in the local wiki copy.` });
   res.json(guide);
 });
@@ -146,38 +151,71 @@ app.get("/api/quest-guide/:quest/images/:file", async (req, res) => {
   res.sendFile(file, { maxAge: "1d" });
 });
 
+// The player's tracked quests and groups. Every change answers with the whole overview, so the view just redraws.
 app.get("/api/quests/:username", async (req, res) => {
-  // No account lookup here: the app has the player already, and the guide view should open without waiting on the Hiscores.
-  const tracking = await getTracking(req.params.username);
-  const guide = tracking.active ? await questGuide(tracking.active, new Set(tracking.quests[tracking.active]?.done ?? [])) : null;
-  res.json({ ...tracking, guide });
+  res.json(await trackingOverview(req.params.username));
 });
 
-const sendQuestError = (res: express.Response, err: unknown) => {
-  if (err instanceof QuestError) return res.status(404).json({ error: err.message });
-  throw err;
-};
-
-app.put("/api/quests/:username/active", async (req, res) => {
-  const body = z.object({ quest: z.string().trim().min(1).max(200).nullable() }).safeParse(req.body);
-  if (!body.success) return res.status(400).json({ error: "Send { quest: \"<quest>\" | null }" });
+/** Runs a tracking change, then answers with the overview; a QuestError (unknown quest or group) is a 404. */
+async function changeTracking(req: express.Request, res: express.Response, change: () => Promise<unknown>) {
   try {
-    await setActiveQuest(req.params.username, body.data.quest);
+    await change();
   } catch (err) {
-    return sendQuestError(res, err);
+    if (err instanceof QuestError) return res.status(404).json({ error: err.message });
+    throw err;
   }
-  res.json(await questProgress(req.params.username));
+  res.json(await trackingOverview(String(req.params.username)));
+}
+
+const QuestName = z.string().trim().min(1).max(200);
+const Move = z.object({ by: z.union([z.literal(-1), z.literal(1)]) });
+
+app.put("/api/quests/:username/tracked", async (req, res) => {
+  const body = z.object({ quest: QuestName, group: z.string().max(80).nullable().optional(), before: QuestName.optional() }).safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: "Send { quest, group?: id | null, before?: quest }" });
+  await changeTracking(req, res, () => trackQuest(req.params.username, body.data.quest, { group: body.data.group, before: body.data.before }));
+});
+
+app.delete("/api/quests/:username/tracked/:quest", async (req, res) => {
+  await changeTracking(req, res, () => untrackQuest(req.params.username, req.params.quest));
+});
+
+app.post("/api/quests/:username/tracked/:quest/move", async (req, res) => {
+  const body = Move.safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: "Send { by: -1 | 1 }" });
+  await changeTracking(req, res, () => moveQuest(req.params.username, req.params.quest, body.data.by));
 });
 
 app.post("/api/quests/:username/steps", async (req, res) => {
-  const body = z.object({ quest: z.string().trim().min(1).max(200), steps: z.array(z.string().max(10)).min(1).max(500), done: z.boolean() }).safeParse(req.body);
+  const body = z.object({ quest: QuestName, steps: z.array(z.string().max(10)).min(1).max(500), done: z.boolean() }).safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: "Send { quest, steps: [ids], done: true | false }" });
-  try {
-    await tickSteps(req.params.username, body.data.quest, body.data.steps, body.data.done);
-  } catch (err) {
-    return sendQuestError(res, err);
-  }
-  res.json(await questProgress(req.params.username));
+  await changeTracking(req, res, () => tickSteps(req.params.username, body.data.quest, body.data.steps, body.data.done));
+});
+
+app.post("/api/quests/:username/groups", async (req, res) => {
+  const body = z.object({
+    name: z.string().trim().min(1).max(80), parent: z.string().max(80).optional(), conditions: z.array(Check).max(6).optional(), quests: z.array(QuestName).max(50).optional(),
+  }).safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: "Send { name, parent?, conditions?, quests? }" });
+  const { quests, ...group } = body.data;
+  await changeTracking(req, res, () => createGroup(req.params.username, group, quests));
+});
+
+app.patch("/api/quests/:username/groups/:id", async (req, res) => {
+  const body = z.object({ name: z.string().trim().min(1).max(80).optional(), conditions: z.array(Check).max(6).nullable().optional() }).safeParse(req.body);
+  if (!body.success || !isGroupId(req.params.id)) return res.status(400).json({ error: "Send { name?, conditions?: [checks] | null }" });
+  await changeTracking(req, res, () => updateGroup(req.params.username, req.params.id, body.data));
+});
+
+app.delete("/api/quests/:username/groups/:id", async (req, res) => {
+  if (!isGroupId(req.params.id)) return res.status(400).json({ error: "Invalid group id" });
+  await changeTracking(req, res, () => removeGroup(req.params.username, req.params.id, req.query.untrack === "1"));
+});
+
+app.post("/api/quests/:username/groups/:id/move", async (req, res) => {
+  const body = Move.safeParse(req.body);
+  if (!body.success || !isGroupId(req.params.id)) return res.status(400).json({ error: "Send { by: -1 | 1 }" });
+  await changeTracking(req, res, () => moveGroup(req.params.username, req.params.id, body.data.by));
 });
 
 app.get("/api/chats", async (_req, res) => {

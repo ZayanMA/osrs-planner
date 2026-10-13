@@ -379,7 +379,7 @@ interface Account {
   checkedAt?: string;
 }
 
-interface Evaluation {
+export interface Evaluation {
   status: CheckStatus;
   note?: string;
   current?: number;
@@ -419,6 +419,22 @@ async function evaluate(check: Check, account: Account): Promise<Evaluation> {
       if (qp === null) return { status: "unknown", note: "Couldn't count quest points without the wiki database" };
       return { status: qp >= check.points ? "met" : "unmet", note: `${qp} quest points`, current: qp, target: check.points };
     }
+  }
+}
+
+/** Runs one check against an account, as a plan step's is: the quest guide's group conditions reuse them. */
+export function evaluateCheck(check: Check, player: Player | null): Promise<Evaluation> {
+  return evaluate(check, { player });
+}
+
+/** A check in a few words: "60 Attack", "Waterfall Quest", "combat level 70", "100 quest points", "Varrock Hard diary". */
+export function checkLabel(check: Check): string {
+  switch (check.type) {
+    case "skill": return `${check.level} ${check.skill}`;
+    case "quest": return check.quest;
+    case "combat": return `combat level ${check.level}`;
+    case "quest_points": return `${check.points} quest points`;
+    case "diary": return `${check.area} ${check.tier} diary`;
   }
 }
 
