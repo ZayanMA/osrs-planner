@@ -184,7 +184,7 @@ function openSettings() {
   if (settingsWindow && !settingsWindow.isDestroyed()) return settingsWindow.focus();
   settingsWindow = new BrowserWindow({
     width: 620,
-    height: 720,
+    height: 820,
     title: "App settings",
     parent: mainWindow ?? undefined,
     autoHideMenuBar: true,
