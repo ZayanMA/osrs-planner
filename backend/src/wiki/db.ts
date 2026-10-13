@@ -4,7 +4,7 @@ import path from "node:path";
 import type { PageFacts } from "./facts.js";
 import { WIKI_DIR, type IndexEntry } from "./mirror.js";
 import { guideSkill, noticeSections, outOfDateSections, ownText, questOrder, sectionsOf, trainingMethods } from "./sections.js";
-import type { FieldRow } from "./wikitext.js";
+import type { FieldRow, Place } from "./wikitext.js";
 
 /**
  * The mirror as a SQLite database, for wiki_query: pages are nodes, links are typed edges, and
@@ -16,7 +16,7 @@ export const DB_FILE = "wiki.db";
 export const dbPath = (dir = WIKI_DIR) => path.join(dir, DB_FILE);
 
 /** Bump when SCHEMA or what's extracted changes, so the next sync rebuilds the database from scratch. */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /** Whether the mirror has a database an incremental sync can update. */
 export function dbIsCurrent(dir = WIKI_DIR): boolean {
@@ -43,6 +43,7 @@ CREATE TABLE sections (id INTEGER PRIMARY KEY, title TEXT COLLATE NOCASE, idx IN
 CREATE VIRTUAL TABLE sections_fts USING fts5(title, path, text, content='sections', content_rowid='id', tokenize='porter unicode61');
 CREATE TABLE training_methods (guide TEXT COLLATE NOCASE, skill TEXT COLLATE NOCASE, section TEXT, method TEXT, levels TEXT, min_level INTEGER, max_level INTEGER, xp_per_hour TEXT, xp_rate INTEGER, details TEXT, out_of_date INTEGER);
 CREATE TABLE quest_order (position INTEGER, quest TEXT COLLATE NOCASE, quest_points INTEGER, notes TEXT, location TEXT);
+CREATE TABLE places (title TEXT COLLATE NOCASE, version TEXT, x INTEGER, y INTEGER, plane INTEGER, map_id INTEGER);
 `.trim();
 
 const INDEXES = `
@@ -63,6 +64,7 @@ CREATE INDEX sections_title ON sections(title, idx);
 CREATE INDEX training_methods_skill ON training_methods(skill, min_level);
 CREATE INDEX training_methods_guide ON training_methods(guide);
 CREATE INDEX quest_order_position ON quest_order(position);
+CREATE INDEX places_title ON places(title);
 -- Keeps the full-text index in step with sections, including when a sync deletes a page's rows.
 CREATE TRIGGER sections_insert AFTER INSERT ON sections BEGIN
   INSERT INTO sections_fts(rowid, title, path, text) VALUES (new.id, new.title, new.path, new.text);
@@ -113,6 +115,33 @@ export interface PageRecord {
   facts: PageFacts;
   /** The page's markdown file, header included. */
   text: string;
+  places: Place[];
+}
+
+/** Where a page is on the game map, as places.json holds it. */
+export interface PlacePoint {
+  x: number;
+  y: number;
+  plane: number;
+  mapId?: number;
+}
+
+/**
+ * Every mirrored page whose infobox has a map, by title, at its first point (the first version's, on
+ * multi-version pages): what places.json holds. Read from the database, so a partial sync and a full
+ * one write the same file.
+ */
+export function placesFrom(dir = WIKI_DIR): Record<string, PlacePoint> {
+  const db = new DatabaseSync(dbPath(dir), { readOnly: true });
+  try {
+    const rows = db.prepare("SELECT title, x, y, plane, map_id FROM places ORDER BY title COLLATE BINARY, rowid").all() as
+      { title: string; x: number; y: number; plane: number; map_id: number | null }[];
+    const out: Record<string, PlacePoint> = {};
+    for (const r of rows) out[r.title] ??= { x: r.x, y: r.y, plane: r.plane, ...(r.map_id !== null ? { mapId: r.map_id } : {}) };
+    return out;
+  } finally {
+    db.close();
+  }
 }
 
 export class WikiDbWriter {
@@ -145,7 +174,7 @@ export class WikiDbWriter {
       this.db.prepare(`DELETE FROM resolved WHERE tbl = '${table}' AND row IN (SELECT rowid FROM ${table} WHERE ${exact(owner)})`).run(title, title);
     }
     for (const [table, col] of [["pages", "title"], ["aliases", "title"], ["fields", "title"], ["categories", "title"], ["links", "source"], ["drops", "monster"], ["requirements", "title"],
-      ["sections", "title"], ["training_methods", "guide"]]) {
+      ["sections", "title"], ["training_methods", "guide"], ["places", "title"]]) {
       this.db.prepare(`DELETE FROM ${table} WHERE ${exact(col)}`).run(title, title);
     }
     if (title === QUEST_GUIDE) this.db.exec("DELETE FROM quest_order");
@@ -157,7 +186,7 @@ export class WikiDbWriter {
       .run(alias, alias, owner, owner);
   }
 
-  write({ entry, fields, facts, text }: PageRecord) {
+  write({ entry, fields, facts, text, places }: PageRecord) {
     const t = entry.title;
     const members = fields.find((f) => f.field === "members")?.value;
     const sections = sectionsOf(text);
@@ -198,6 +227,8 @@ export class WikiDbWriter {
         method.run(t, skill, m.section, m.method, m.levels, m.minLevel, m.maxLevel, m.xpPerHour, m.xpRate, m.details, Number(m.outOfDate));
       }
     }
+    const place = this.db.prepare("INSERT INTO places VALUES (?, ?, ?, ?, ?, ?)");
+    for (const p of places) place.run(t, p.version ?? null, p.x, p.y, p.plane, p.mapId ?? null);
     if (t === QUEST_GUIDE) {
       const step = this.db.prepare("INSERT INTO quest_order VALUES (?, ?, ?, ?, ?)");
       for (const q of questOrder(text)) step.run(q.position, q.quest, q.questPoints, q.notes, q.location);

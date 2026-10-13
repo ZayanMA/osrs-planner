@@ -17,7 +17,7 @@ export async function readIndex(dir = WIKI_DIR): Promise<WikiIndex | null> {
 
 export interface IndexEntry {
   title: string;
-  /** Relative to WIKI_DIR, with forward slashes, e.g. "quests/Dragon Slayer I.md". */
+  /** Relative to WIKI_DIR, with forward slashes, e.g. "quests/Dragon Slayer I/overview.md" (see pagePath). */
   path: string;
   folder: string;
   url: string;
@@ -48,7 +48,7 @@ const ITEM_SKILLS = [
 
 /** What each folder holds, listed after a full sync (see cli.ts). */
 export const FOLDERS: Record<string, string> = {
-  quests: "Quests, with requirements, items needed, rewards and walkthroughs",
+  quests: "Quests, a folder each: overview.md is the quest's page (requirements, items needed, rewards, walkthrough)",
   "quests/miniquests": "Miniquests",
   "achievement-diaries": "Achievement diaries and their tasks",
   skills: "Skill overview pages",
@@ -56,7 +56,7 @@ export const FOLDERS: Record<string, string> = {
   "guides/training": "Skill training guides",
   "guides/money-making": "Money making guides",
   "guides/strategies": "Boss and monster strategy guides",
-  "guides/quick-guides": "Short step-by-step quest guides",
+  "guides/quick-guides": "Short step-by-step quest guides, kept in each quest's folder as guide.md, with its steps as steps.json",
   bosses: "Bosses: stats, mechanics and drops",
   monsters: "Monsters: stats, locations and drops",
   "npcs/quest": "Non-combat NPCs involved in quests",
@@ -170,4 +170,32 @@ export function fileName(title: string, folder: string): string {
   name = name.replace(/\/(Strategies|Quick guide)$/, "");
   name = name.replace(/[<>:"/\\|?*]/g, "-").replace(/[. ]+$/, "").slice(0, 150);
   return `${name}.md`;
+}
+
+/** Every quest has a folder of its own, holding its page and quick guide; miniquests too, so a guide always finds its quest's. */
+export const QUESTS_DIR = "quests";
+/** In a quest's folder: the quest's page, its quick guide, the guide's steps and the guide's images. */
+export const QUEST_FILES = { overview: "overview.md", guide: "guide.md", steps: "steps.json", images: "images" } as const;
+/** Coordinates of every mirrored page whose infobox has a map, at the top of the mirror. */
+export const PLACES_FILE = "places.json";
+
+const isQuestFolder = (folder: string) => folder === "quests" || folder === "quests/miniquests";
+export const isQuickGuide = (folder: string) => folder === "guides/quick-guides";
+
+/**
+ * Where a page is written, relative to the mirror: "quests/Dragon Slayer I/overview.md" for a quest,
+ * "quests/Dragon Slayer I/guide.md" for its quick guide, "<folder>/<name>.md" for everything else.
+ * The folder stays what the page is (wiki_list and wiki_query's pages.folder), even where the path differs.
+ */
+export function pagePath(title: string, folder: string): string {
+  const name = fileName(title, folder).slice(0, -3);
+  if (isQuestFolder(folder)) return `${QUESTS_DIR}/${name}/${QUEST_FILES.overview}`;
+  if (isQuickGuide(folder)) return `${QUESTS_DIR}/${name}/${QUEST_FILES.guide}`;
+  return `${folder}/${name}.md`;
+}
+
+/** The same path made unique with the page's id, for a title that only differs from another's in case. */
+export function uniquePath(file: string, pageid: number): string {
+  const inFolder = new RegExp(`^(${QUESTS_DIR}/[^/]+)/(${QUEST_FILES.overview}|${QUEST_FILES.guide})$`).exec(file);
+  return inFolder ? `${inFolder[1]} (${pageid})/${inFolder[2]}` : file.replace(/\.md$/, ` (${pageid}).md`);
 }

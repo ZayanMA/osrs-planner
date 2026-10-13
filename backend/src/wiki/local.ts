@@ -55,6 +55,15 @@ async function load(): Promise<Loaded> {
   for (const page of index.pages) for (const k of page.aliases) byKey.set(key(k), page);
   // Real titles and paths win over aliases that happen to match them.
   for (const page of index.pages) {
+    // A quest's folder and the paths quest pages and quick guides had before they got one: "quests/Dragon Slayer I",
+    // "guides/quick-guides/Dragon Slayer I". Set first, so a page whose path is one of these keeps it.
+    const inFolder = /^quests\/([^/]+)\/(overview|guide)\.md$/.exec(page.path);
+    if (inFolder) {
+      byKey.set(key(`${page.folder}/${inFolder[1]}`), page);
+      if (inFolder[2] === "overview") byKey.set(key(`quests/${inFolder[1]}`), page);
+    }
+  }
+  for (const page of index.pages) {
     byKey.set(key(page.title), page);
     byKey.set(key(page.path), page);
   }

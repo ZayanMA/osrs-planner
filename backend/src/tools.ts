@@ -160,7 +160,7 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "wiki_query",
     description:
-      "Run one read-only SQLite SELECT against a database built from the local OSRS Wiki copy. Returns at most 200 rows / ~10k characters ('more' if there were more). " +
+      "Run one read-only SQLite SELECT against a database built from the local OSRS Wiki copy. Returns at most 200 rows / ~10k characters ('more' if cut). " +
       "Covers quests, items, monsters, drops, page text, training methods, the optimal quest order and money makers; with username, the player's account. " +
       "Pages are nodes and links typed edges, so chains can be followed WITH RECURSIVE. Comparisons on titles and names ignore case. Select pages.url for any page you cite. " +
       "sections_fts MATCH finds which section of which page covers something, without reading whole pages. " +
@@ -182,7 +182,7 @@ export const tools: PlannerTool[] = [
       "with columns listing each one's missing skills (group_concat over requirements and player_skills) and unfinished depth 1 prerequisite quests, " +
       "and only suggest quests the query checked, saying for each whether the player can start it. " +
       "requirements.type is 'skill', 'quest_points' or 'combat'; boostable is 1, 0 or null. drops.rate is the drop chance as a fraction (1 = always), version is the monster variant or drop table section. " +
-      "aliases maps redirects and abbreviations (e.g. 'DS2') to titles.",
+      "aliases maps redirects (e.g. 'DS2') to titles.",
     help:
       "sections holds every page's text split at its headings: idx is the wiki_read section number (0 is the introduction), path the headings above it and its own ('Rewards > Experience'), " +
       "text the section's own text without its subsections, chars its length. sections_fts is a full-text index of it (words are stemmed): " +
@@ -204,6 +204,8 @@ export const tools: PlannerTool[] = [
       "'low profit: ...' (below the wiki's thresholds at current prices) or 'marked obsolete by the wiki's editors'. Look a method up in both when the player asks about it by name.\n" +
       "out_of_date: sections.out_of_date and training_methods.out_of_date are 1 under a notice the wiki puts on parts of pages an update may have made wrong " +
       "(the notice is in the text, starting 'Out of date:'); pages.out_of_date is 'whole page', the paths of the sections with a notice, or null.\n" +
+      "places has where each NPC, monster, shop or location is on the game map, from its infobox: x and y in game tiles, plane 0 for the ground floor, " +
+      "map_id set for dungeons and instances that have a map of their own.\n" +
       "Examples:\n" +
       "SELECT f.title, f.value FROM fields f JOIN pages p USING (title) WHERE p.folder = 'items/equipment/ring' AND p.variant IS NULL AND f.field = 'melee strength' ORDER BY f.num DESC LIMIT 10\n" +
       "SELECT monster, version, quantity, rarity FROM drops WHERE item = 'Abyssal whip' ORDER BY rate DESC\n" +
@@ -255,7 +257,7 @@ export const tools: PlannerTool[] = [
       `full: true returns the whole page (up to ${(14_000).toLocaleString("en-GB")} characters); only use it when the question needs all of it. ` +
       "headerOnly returns just the header and outline.",
     schema: z.object({
-      page: z.string().min(1).describe("Title, alias or path, e.g. 'Dragon Slayer I', 'DS1' or 'quests/Dragon Slayer I.md'"),
+      page: z.string().min(1).describe("Title, alias or path, e.g. 'Dragon Slayer I', 'DS1', 'Dragon Slayer I/Quick guide' or 'quests/Dragon Slayer I'"),
       section: z.union([z.string(), z.number(), z.array(z.union([z.string(), z.number()])).max(6)]).optional(),
       full: z.boolean().optional(),
       headerOnly: z.boolean().optional(),
