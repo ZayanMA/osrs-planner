@@ -3,9 +3,7 @@ import { api, type ChatSummary, type Message, type Plan, type PlanSummary, type 
 import "./chat/chat.css";
 import { Composer } from "./chat/Composer";
 import { EmptyChat } from "./chat/EmptyChat";
-import { Markdown } from "./chat/Markdown";
-import { Sources } from "./chat/Sources";
-import { ToolTrace } from "./chat/ToolTrace";
+import { Reply } from "./chat/Reply";
 import PlanView from "./PlanView";
 import PlayerPanel from "./PlayerPanel";
 import QuestGuideView from "./quest/QuestGuideView";
@@ -53,37 +51,6 @@ const questFromHash = (): { quest: string | null } | null => {
     return { quest: null };
   }
 };
-
-/** One assistant reply: what it checked, the answer, then its sources. */
-function Reply({ content, steps, live, error }: { content: string; steps?: ToolStep[]; live?: boolean; error?: boolean }) {
-  if (error) {
-    return (
-      <div className="msg msg-error" role="alert">
-        <Icon name="alert" size={16} />
-        <div>
-          <strong>That didn't work.</strong>
-          <p>{content}</p>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className={`msg msg-assistant${live ? " is-live" : ""}`}>
-      {!!steps?.length && <ToolTrace steps={steps} live={live} />}
-      {content ? (
-        <div className="answer"><Markdown>{content}</Markdown></div>
-      ) : (
-        live && (
-          <p className="thinking">
-            <span className="spinner" aria-hidden />
-            {steps?.length ? "Working it out…" : "Checking your account and the wiki…"}
-          </p>
-        )
-      )}
-      {!live && !!steps?.length && <Sources steps={steps} reply={content} />}
-    </div>
-  );
-}
 
 export default function App() {
   const prefs = loadPrefs();
@@ -206,12 +173,6 @@ export default function App() {
     if (!questFromHash()) return;
     history.pushState(null, "", window.location.pathname + window.location.search);
     setQuestView(null);
-  }
-
-  /** Starts a new chat with a question ready to send, from the quest guide. */
-  function askInChat(text: string) {
-    newChat();
-    setDraft(text);
   }
 
   function discussPlan(plan: Plan) {
@@ -465,7 +426,9 @@ export default function App() {
             player={player}
             onOpenAccount={() => setPlayerOpen(true)}
             onOpenQuest={openQuest}
-            onAsk={askInChat}
+            provider={provider}
+            providerUnavailable={!active ? "Pick an AI that's set up to send messages." : !active.ready ? active.detail : undefined}
+            onChatted={refreshChats}
           />
         ) : (
           <>

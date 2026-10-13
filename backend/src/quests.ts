@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
+import { createChat, getChat, saveChat } from "./chats.js";
 import { config } from "./config.js";
+import { pricesByName } from "./osrs/prices.js";
 import { getPlayer, type Player } from "./osrs/player.js";
-import { checkLabel, evaluateCheck, getPlan, listPlans, savePlan, type Check, type Plan, type PlanStep } from "./plans.js";
+import { checkLabel, evaluateCheck, getPlan, SKILLS, listPlans, savePlan, type Check, type Plan, type PlanStep } from "./plans.js";
 import { dbPath, type PlacePoint } from "./wiki/db.js";
 import { findPage, readWiki } from "./wiki/local.js";
 import { PLACES_FILE, QUEST_FILES, WIKI_DIR } from "./wiki/mirror.js";
@@ -174,6 +177,8 @@ export interface QuestTracking {
   groups: QuestGroup[];
   /** Steps ticked by hand, per quest; kept when a quest stops being tracked. */
   quests: Record<string, { done: string[]; startedAt: string; updatedAt: string }>;
+  /** The chat docked beside each quest's guide ("quest:<title>") or group ("group:<id>"), by chat id. */
+  chats?: Record<string, string>;
 }
 
 /** What's on disk: files from before several quests could be tracked have one `active` quest instead of `tracked`. */
@@ -189,7 +194,7 @@ export function migrateTracking(raw: StoredTracking): QuestTracking {
   const tracked = Array.isArray(raw.tracked)
     ? raw.tracked
     : raw.active ? [{ quest: raw.active, addedAt: quests[raw.active]?.startedAt ?? new Date().toISOString() }] : [];
-  return { username: raw.username, tracked, groups: raw.groups ?? [], quests };
+  return { username: raw.username, tracked, groups: raw.groups ?? [], quests, ...(raw.chats ? { chats: raw.chats } : {}) };
 }
 
 export async function getTracking(username: string): Promise<QuestTracking> {
@@ -220,6 +225,15 @@ function prune(t: QuestTracking) {
 }
 
 const queues = new Map<string, Promise<unknown>>();
+const changes = new EventEmitter().setMaxListeners(0);
+
+/** Calls listener after each saved change to the player's tracking, from the guide or the AI. Returns a function that stops listening. */
+export function onTrackingChange(username: string, listener: () => void): () => void {
+  const file = trackingFile(username);
+  const heard = (changed: string) => changed === file && listener();
+  changes.on("change", heard);
+  return () => changes.off("change", heard);
+}
 
 /** Reads, changes and saves a player's tracking, one change at a time per player, so the guide and the AI can't overwrite each other. */
 async function update<T>(username: string, change: (t: QuestTracking) => T | Promise<T>): Promise<T> {
@@ -229,6 +243,7 @@ async function update<T>(username: string, change: (t: QuestTracking) => T | Pro
     const result = await change(t);
     prune(t);
     await saveTracking(t);
+    changes.emit("change", file);
     return result;
   });
   queues.set(file, run.catch(() => undefined));
@@ -762,4 +777,151 @@ export async function questProgress(username: string, opts: { player?: Player | 
     }),
     finished: overview.quests.filter((q) => q.finished).map((q) => q.quest),
   };
+}
+
+// --- Chat beside the guide ----------------------------------------------------------------------
+
+/** What a docked chat is about: one quest, or a group of them. */
+export type ChatTarget = { quest: string } | { group: string };
+
+/** The chat kept for a quest or group, made the first time (or again if it was deleted). Returns its id. */
+export async function guideChat(username: string, target: ChatTarget): Promise<string> {
+  const t = await getTracking(username);
+  let slot: string;
+  let title: string;
+  if ("quest" in target) {
+    const quest = await guideTitle(target.quest);
+    slot = `quest:${quest}`;
+    title = quest;
+  } else {
+    const g = findGroup(t, target.group);
+    slot = `group:${g.id}`;
+    title = g.name;
+  }
+  const existing = t.chats?.[slot];
+  if (existing && (await getChat(existing))) return existing;
+  const chat = await createChat(username);
+  chat.title = title;
+  await saveChat(chat);
+  await update(username, (fresh) => {
+    fresh.chats = { ...fresh.chats, [slot]: chat.id };
+  });
+  return chat.id;
+}
+
+/**
+ * A note for the model about what the player has open beside the chat: the quest and the step they're
+ * on, or the group and its quests. Sent with each message (not saved in the chat), so it's always current
+ * and the player never has to say which quest or step they mean.
+ */
+export async function chatFocus(username: string, target: ChatTarget): Promise<string | null> {
+  if ("quest" in target) {
+    const guide = await playerGuide(username, target.quest);
+    if (!guide) return null;
+    const steps = guide.stages.flatMap((s) => s.steps);
+    const at = steps.find((s) => !s.done);
+    const done = steps.filter((s) => s.done).length;
+    return `[The player has ${guide.quest}'s quick guide open beside this chat${guide.tracked ? "" : " (not tracked)"}: ${done} of ${guide.total} steps ticked` +
+      (at ? `, on step ${at.id}: "${at.text}". "This step" or "it" means that step` : ", every step ticked") +
+      ". When they say they've done something, tick those steps with track_quest; quest_progress or quest_steps has the details.]";
+  }
+  const overview = await trackingOverview(username);
+  const g = overview.groups.find((x) => x.id === target.group);
+  if (!g) return null;
+  const ids = new Set([g.id, ...overview.groups.filter((s) => s.parent === g.id).map((s) => s.id)]);
+  const quests = overview.quests.filter((q) => q.group && ids.has(q.group));
+  return `[The player has their tracked quest group "${g.name}" open beside this chat${g.state === "waiting" ? `, waiting for ${g.waitingFor.join(", ")}` : ""}: ` +
+    quests.map((q) => (q.finished ? `${q.quest} (finished)` : `${q.quest} (step ${q.current?.id ?? "?"} of ${q.total})`)).join(", ") +
+    ". quest_progress has each quest's current step; tick steps with track_quest.]";
+}
+
+// --- Requirements and prices --------------------------------------------------------------------
+
+export interface QuestRequirement {
+  check: Check;
+  /** "60 Attack", "Waterfall Quest", "100 quest points". */
+  label: string;
+  /** Against the account; unknown without one (or without quest data for quests). */
+  status: "met" | "unmet" | "unknown";
+  /** The account's level or points now. */
+  have?: number;
+  /** The level can be boosted. */
+  boostable?: boolean;
+  /** Prerequisite quests: whether the wiki copy has a guide for it, so it can be tracked. */
+  hasGuide?: boolean;
+}
+
+/** A quest's levels, quest points and prerequisite quests (its own, not inherited ones), each checked against the account. */
+export async function questRequirements(quest: string, username?: string): Promise<QuestRequirement[] | null> {
+  const found = await locateGuide(quest);
+  if (!found || !existsSync(dbPath())) return null;
+  const db = new DatabaseSync(dbPath(), { readOnly: true });
+  let rows: { type: string; name: string; level: number; boostable: number | null }[];
+  let prereqs: string[];
+  try {
+    rows = db.prepare("SELECT type, name, level, boostable FROM requirements WHERE title = ?").all(found.title) as typeof rows;
+    prereqs = (db.prepare(
+      "SELECT DISTINCT l.target FROM links l JOIN pages p ON p.title = l.target AND p.folder LIKE 'quests%' WHERE l.source = ? AND l.kind = 'requires' AND l.depth = 1",
+    ).all(found.title) as { target: string }[]).map((r) => r.target);
+  } finally {
+    db.close();
+  }
+  const checks: { check: Check; boostable?: boolean }[] = [];
+  for (const r of rows) {
+    if (r.type === "skill") {
+      const skill = SKILLS.find((s) => key(s) === key(r.name));
+      if (skill) checks.push({ check: { type: "skill", skill, level: r.level }, ...(r.boostable !== null ? { boostable: !!r.boostable } : {}) });
+    } else if (r.type === "combat") checks.push({ check: { type: "combat", level: r.level } });
+    else if (r.type === "quest_points") checks.push({ check: { type: "quest_points", points: r.level } });
+  }
+  const guides = new Set(guideTitles().map(key));
+  for (const q of prereqs) checks.push({ check: { type: "quest", quest: q } });
+  const player = username ? await lookUp(username) : null;
+  return Promise.all(checks.map(async ({ check, boostable }) => {
+    const e = await evaluateCheck(check, player);
+    return {
+      check, label: checkLabel(check), status: e.status,
+      ...(e.current !== undefined ? { have: e.current } : {}),
+      ...(boostable !== undefined ? { boostable } : {}),
+      ...(check.type === "quest" ? { hasGuide: guides.has(key(check.quest)) } : {}),
+    };
+  }));
+}
+
+export interface PricedItem {
+  /** As the guide lists it, e.g. "3 planks". */
+  text: string;
+  /** The GE item it matched, and how many. */
+  item: string;
+  quantity: number;
+  /** Each, in coins. */
+  price: number;
+}
+
+/** A guide line's item and quantity: "3 planks" → 3 × "planks", "2,000 coins" → 2000 coins, "a hammer" → 1 × "hammer". */
+export function parseItem(text: string): { name: string; quantity: number } {
+  const clean = text.replace(/['"]+$/, "").replace(/^(an?|your|some)\s+/i, "").trim();
+  const m = /^([\d,]+)\s*(?:x\s+)?(.+)$/i.exec(clean);
+  return m ? { name: m[2].trim(), quantity: Number(m[1].replace(/,/g, "")) || 1 } : { name: clean, quantity: 1 };
+}
+
+/**
+ * GE prices for each stage's items needed, and the stage's total. Items are matched to GE names
+ * exactly (or without a plural "s"); ones that don't match (gear, "food", untradeables) are left out.
+ */
+export async function questItemPrices(quest: string): Promise<{ stages: { heading: string; items: PricedItem[]; total: number }[]; total: number } | null> {
+  const guide = await questGuide(quest);
+  if (!guide) return null;
+  const parsed = guide.stages.map((s) => s.itemsRequired.map((text) => ({ text, ...parseItem(text) })));
+  const names = parsed.flat().flatMap((p) => [p.name, p.name.replace(/s$/i, "")]);
+  const prices = await pricesByName(names);
+  const stages = guide.stages.map((s, i) => {
+    const items = parsed[i].flatMap((p): PricedItem[] => {
+      if (/^coins?$/i.test(p.name)) return [{ text: p.text, item: "Coins", quantity: p.quantity, price: 1 }];
+      const hit = prices.get(p.name.toLowerCase()) ?? prices.get(p.name.replace(/s$/i, "").toLowerCase());
+      return hit ? [{ text: p.text, item: hit.name, quantity: p.quantity, price: hit.price }] : [];
+    });
+    return { heading: s.heading, items, total: items.reduce((n, x) => n + x.price * x.quantity, 0) };
+  });
+  return { stages, total: stages.reduce((n, s) => n + s.total, 0) };
 }

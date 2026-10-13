@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
-import { api, type Player, type QuestGuide, type QuestStep, type TrackingOverview } from "../api";
+import { api, type ChatTarget, type Player, type ProviderId, type QuestGuide, type QuestPrices, type QuestRequirement, type QuestStep, type TrackingOverview } from "../api";
 import { Markdown } from "../chat/Markdown";
 import "../plan/plan.css";
-import { Button, Card, Collapsible, Icon, Input, ProgressBar, Tag, cx, useToast } from "../ui";
+import { Button, Card, Collapsible, Icon, Input, ProgressBar, Tag, cx, formatGp, useToast } from "../ui";
 import { groupLabel, loose, STATUS_TAG, statusOf, wikiLink } from "./model";
 import "./quest.css";
+import { DockedChat } from "./DockedChat";
 import TrackedQuests from "./TrackedQuests";
 import { useTracking, type TrackingActions } from "./tracking";
 
@@ -15,22 +16,41 @@ interface Props {
   onOpenAccount: () => void;
   /** Opens a quest's guide, or the landing page with null (updates the link). */
   onOpenQuest: (quest: string | null) => void;
-  /** Starts a chat about the current step. */
-  onAsk: (text: string) => void;
+  /** The AI the docked chat uses, and why it can't answer if it can't. */
+  provider: ProviderId | undefined;
+  providerUnavailable?: string;
+  /** The docked chat answered: the chat list needs refreshing. */
+  onChatted: () => void;
 }
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQuest, onAsk }: Props) {
+/** What the docked chat is about, and its heading. */
+type Dock = { target: ChatTarget; title: string };
+
+export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQuest, provider, providerUnavailable, onChatted }: Props) {
   const { username, overview, loading, actions, setOverview } = useTracking();
+  const [dock, setDock] = useState<Dock | null>(null);
 
   const questNames = useMemo(() => {
     const q = player?.quests;
     return q ? [...q.inProgress, ...q.notStarted, ...q.completed] : [];
   }, [player]);
 
-  if (quest === null) {
-    return (
+  // One chat per quest: opening another quest's guide with the chat docked switches to that quest's chat.
+  useEffect(() => {
+    if (quest && dock && "quest" in dock.target && loose(dock.target.quest) !== loose(quest)) setDock({ target: { quest }, title: quest });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quest]);
+
+  function openDock(next: Dock) {
+    if (!username) return onOpenAccount();
+    setDock(next);
+  }
+
+  const current = quest ? overview?.quests.find((q) => loose(q.quest) === loose(quest))?.current : undefined;
+  const view =
+    quest === null ? (
       <TrackedQuests
         username={username}
         overview={overview}
@@ -39,22 +59,37 @@ export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQue
         actions={actions}
         onOpenQuest={onOpenQuest}
         onOpenAccount={onOpenAccount}
+        onChatGroup={(g) => openDock({ target: { group: g.id }, title: g.name })}
+      />
+    ) : (
+      <Guide
+        key={quest}
+        quest={quest}
+        player={player}
+        overview={overview}
+        questNames={questNames}
+        actions={actions}
+        onTicked={setOverview}
+        onOpenAccount={onOpenAccount}
+        onOpenQuest={onOpenQuest}
+        onAsk={(title) => openDock({ target: { quest: title }, title })}
       />
     );
-  }
+  if (!dock || !username) return view;
   return (
-    <Guide
-      key={quest}
-      quest={quest}
-      player={player}
-      overview={overview}
-      questNames={questNames}
-      actions={actions}
-      onTicked={setOverview}
-      onOpenAccount={onOpenAccount}
-      onOpenQuest={onOpenQuest}
-      onAsk={onAsk}
-    />
+    <div className="quest-dock-layout">
+      {view}
+      <DockedChat
+        username={username}
+        target={dock.target}
+        title={dock.title}
+        placeholder={"quest" in dock.target && current ? `Ask about step ${current.id}, or say what you've done…` : "Ask what to do next…"}
+        provider={provider}
+        unavailable={providerUnavailable}
+        onClose={() => setDock(null)}
+        onReplied={onChatted}
+      />
+    </div>
   );
 }
 
@@ -74,7 +109,8 @@ interface GuideProps {
   onTicked: (overview: TrackingOverview) => void;
   onOpenAccount: () => void;
   onOpenQuest: (quest: string | null) => void;
-  onAsk: (text: string) => void;
+  /** Opens the chat docked beside the guide. */
+  onAsk: (quest: string) => void;
 }
 
 /** One quest's guide: its stages and steps, ticked as far as the player has got. */
@@ -105,12 +141,43 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
     };
   }, [quest, username]);
 
+  // Requirements against the account, and GE prices for the items; the guide shows without them.
+  const [reqs, setReqs] = useState<QuestRequirement[] | null>(null);
+  const [prices, setPrices] = useState<QuestPrices | null>(null);
+  const accountKey = player ? `${player.username}:${player.totalLevel}:${player.quests?.completed.length ?? 0}` : "";
+  useEffect(() => {
+    let stale = false;
+    api.questRequirements(quest, username).then((r) => !stale && setReqs(r), () => !stale && setReqs(null));
+    return () => {
+      stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quest, accountKey]);
+  useEffect(() => {
+    let stale = false;
+    api.questPrices(quest).then((p) => !stale && setPrices(p), () => !stale && setPrices(null));
+    return () => {
+      stale = true;
+    };
+  }, [quest]);
+
   const steps = useMemo(() => guide?.stages.flatMap((s) => s.steps) ?? [], [guide]);
   const current = steps.find((s) => !s.done) ?? null;
   const done = steps.filter((s) => s.done).length;
   const status = guide ? statusOf(player, guide.quest) : null;
   const tracked = guide ? overview?.quests.find((q) => loose(q.quest) === loose(guide.quest)) : undefined;
   const group = tracked && overview ? groupLabel(overview.groups, tracked.group) : undefined;
+
+  // Ticks made elsewhere (the AI in the docked chat, a plan step) come in with the tracking: reload the guide when they differ.
+  useEffect(() => {
+    if (!tracked || !guide || !username || tracked.done === done) return;
+    let stale = false;
+    api.questGuide(quest, username).then((g) => !stale && setGuide(g), () => {});
+    return () => {
+      stale = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tracked?.done, tracked?.current?.id]);
 
   // Bring the current step into view once, not on every tick.
   useEffect(() => {
@@ -196,7 +263,7 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
         <div className="plan-actions">
           {username && !tracked && <Button size="sm" variant="primary" icon="listChecks" onClick={() => actions.track(guide.quest)}>Track this quest</Button>}
           {tracked && <Button size="sm" variant="ghost" onClick={() => actions.untrack(guide.quest)}>Stop tracking</Button>}
-          {current && <Button size="sm" icon="chat" onClick={() => onAsk(`I'm on step ${current.id} of ${guide.quest}. What do I do next?`)}>Ask about this step</Button>}
+          {username && <Button size="sm" icon="chat" onClick={() => onAsk(guide.quest)}>{current ? "Ask about this step" : "Ask about this quest"}</Button>}
         </div>
         {!username && (
           <p className="muted quest-hint">Tracking and ticks need your name loaded; until then they aren't saved. <Button size="sm" variant="ghost" onClick={onOpenAccount}>Load name</Button></p>
@@ -210,8 +277,18 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
         )}
       </header>
 
+      {reqs && reqs.length > 0 && (
+        <Requirements
+          reqs={reqs}
+          canTrack={!!username}
+          onTrack={(q) => actions.track(q, { before: guide.quest })}
+          onOpen={(q) => onOpenQuest(q)}
+          isTracked={(q) => !!overview?.quests.some((x) => loose(x.quest) === loose(q))}
+        />
+      )}
+
       {guide.details && (
-        <Collapsible title="Requirements and items" headingLevel={3} defaultOpen={false} className="quest-details">
+        <Collapsible title="From the wiki: requirements and items" headingLevel={3} defaultOpen={false} className="quest-details">
           <div className="answer"><Markdown>{guide.details}</Markdown></div>
         </Collapsible>
       )}
@@ -231,7 +308,16 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
             {(stage.itemsRequired.length > 0 || stage.recommended.length > 0) && (
               <dl className="quest-items">
                 {stage.itemsRequired.length > 0 && (
-                  <div><dt>Items needed</dt><dd>{stage.itemsRequired.map((item) => <Tag key={item}>{item}</Tag>)}</dd></div>
+                  <div>
+                    <dt>Items needed</dt>
+                    <dd>
+                      {stage.itemsRequired.map((item) => {
+                        const p = prices?.stages[i]?.items.find((x) => x.text === item);
+                        return <Tag key={item} title={p ? `${p.item}: ${formatGp(p.price)} each on the GE` : undefined}>{item}{p && p.item !== "Coins" && <span className="quest-price num">{formatGp(p.price * p.quantity)}</span>}</Tag>;
+                      })}
+                      {!!prices?.stages[i]?.total && <span className="quest-price-total">≈ <span className="num">{formatGp(prices.stages[i].total)}</span> on the GE</span>}
+                    </dd>
+                  </div>
                 )}
                 {stage.recommended.length > 0 && (
                   <div><dt>Recommended</dt><dd>{stage.recommended.map((item) => <Tag key={item} variant="outline">{item}</Tag>)}</dd></div>
@@ -330,5 +416,45 @@ function Step({ quest, step, current, onTick, ref }: StepProps) {
         <Images quest={quest} images={step.images} />
       </div>
     </li>
+  );
+}
+
+/** The quest's own requirements, met or not on the account; a missing prerequisite quest can be tracked ahead of this one. */
+function Requirements({ reqs, canTrack, onTrack, onOpen, isTracked }: {
+  reqs: QuestRequirement[];
+  canTrack: boolean;
+  onTrack: (quest: string) => void;
+  onOpen: (quest: string) => void;
+  isTracked: (quest: string) => boolean;
+}) {
+  const unmet = reqs.filter((r) => r.status === "unmet").length;
+  const unknown = reqs.every((r) => r.status === "unknown");
+  return (
+    <Collapsible
+      // Opens by itself once the account's loaded and something's missing.
+      key={unmet > 0 ? "missing" : "complete"}
+      title="Requirements"
+      headingLevel={3}
+      meta={unknown ? undefined : unmet ? `${unmet} to go` : "all met"}
+      defaultOpen={unmet > 0}
+      className="quest-details quest-reqs"
+    >
+      <ul className="quest-req-list">
+        {reqs.map((r) => (
+          <li key={r.label} className={`is-${r.status}`}>
+            <Icon name={r.status === "met" ? "check" : r.status === "unmet" ? "x" : "info"} size={14} strokeWidth={2.5} label={r.status === "met" ? "Met" : r.status === "unmet" ? "Not met" : "Can't check"} />
+            <span>
+              {r.check.type === "quest" && r.hasGuide ? <button type="button" className="link-button" onClick={() => onOpen(r.label)}>{r.label}</button> : r.label}
+              {r.have !== undefined && r.status === "unmet" && <span className="muted"> (you have {r.have})</span>}
+              {r.boostable && <span className="muted"> · boostable</span>}
+            </span>
+            {r.check.type === "quest" && r.status === "unmet" && r.hasGuide && canTrack && !isTracked(r.label) && (
+              <Button size="sm" variant="ghost" icon="plus" onClick={() => onTrack(r.label)}>Track it</Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {unknown && <p className="muted quest-hint">Load your name, with WikiSync or Quest State Exporter for quests, to see which of these you have.</p>}
+    </Collapsible>
   );
 }

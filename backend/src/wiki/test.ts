@@ -656,6 +656,44 @@ try {
     "unticking it in the plan unticks the guide's last step, and leaves the plan step unticked");
   const viaTool = JSON.parse((await runTool("update_plan", { id: plan.id, edit: [{ id: "ds1", done: true }] }, { username: "Planner" })).output);
   check(!viaTool.error && (await quests.getTracking("Planner")).quests["Dragon Slayer I"].done.length === 5, "update_plan ticking a quest step finishes it in the guide");
+
+  console.log("Live tracking, the docked chat, requirements and prices");
+  const heard: string[] = [];
+  const stopHearing = quests.onTrackingChange("Live Player", () => heard.push("change"));
+  const otherHeard: string[] = [];
+  const stopOther = quests.onTrackingChange("Someone Else", () => otherHeard.push("change"));
+  await runTool("track_quest", { quest: "DS1", done: ["1", "2"] }, { username: "live_player" });
+  stopHearing();
+  stopOther();
+  check(heard.length >= 1 && otherHeard.length === 0, `a change from the AI is heard by that player's listeners only (got ${heard.length}, ${otherHeard.length})`);
+  const chatId = await quests.guideChat("Live Player", { quest: "DS1" });
+  check(await quests.guideChat("live player", { quest: "Dragon Slayer I" }) === chatId, "a quest keeps one docked chat");
+  const { deleteChat } = await import("../chats.js");
+  await deleteChat(chatId);
+  check(await quests.guideChat("Live Player", { quest: "DS1" }) !== chatId, "a deleted docked chat is made again");
+  const focus = await quests.chatFocus("Live Player", { quest: "DS1" });
+  check(!!focus && focus.includes("Dragon Slayer I") && focus.includes("on step 3") && focus.includes("Speak to Duke Horacio"), `the docked chat tells the model the quest and step (got ${focus})`);
+  const liveGroup = await quests.createGroup("Live Player", { name: "Dragons" }, ["DS1"]);
+  const groupFocus = await quests.chatFocus("Live Player", { group: liveGroup.id });
+  check(!!groupFocus && groupFocus.includes('"Dragons"') && groupFocus.includes("Dragon Slayer I (step 3 of 5)"), `a group's docked chat tells the model its quests and steps (got ${groupFocus})`);
+  const reqs = await quests.questRequirements("DS1");
+  check(!!reqs && reqs.some((r) => r.check.type === "quest_points" && r.label === "32 quest points") && reqs.some((r) => r.check.type === "quest" && r.label === "Rune Mysteries" && r.hasGuide === true),
+    `a guide's requirements come from the wiki database, prerequisite quests saying whether they have a guide (got ${JSON.stringify(reqs)})`);
+  check(reqs!.every((r) => r.status === "unknown"), "without an account they can't be checked");
+  check(JSON.stringify(["3 planks", "2,000 coins", "a hammer", "holy symbol''"].map(quests.parseItem))
+    === JSON.stringify([{ name: "planks", quantity: 3 }, { name: "coins", quantity: 2000 }, { name: "hammer", quantity: 1 }, { name: "holy symbol", quantity: 1 }]), "an item line's quantity and name are read");
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.endsWith("/mapping")) return Response.json([{ id: 950, name: "Silk", members: false, value: 30 }, { id: 1, name: "Lobster pot", members: false, value: 20 }]);
+    if (url.endsWith("/latest")) return Response.json({ data: { 950: { high: 40, low: 35 }, 1: { high: null, low: 25 } } });
+    return realFetch(input);
+  }) as typeof fetch;
+  const prices = await quests.questItemPrices("DS1");
+  globalThis.fetch = realFetch;
+  const mapStage = prices?.stages.find((s) => s.heading === "Map pieces");
+  check(mapStage?.items.map((i) => `${i.item}×${i.quantity}@${i.price}`).join() === "Silk×1@40,Lobster pot×1@25,Coins×2000@1" && mapStage.total === 2065,
+    `a stage's items get GE prices and a total; ones the GE doesn't have are left out (got ${JSON.stringify(mapStage)})`);
   const asPlayer = (completed: string[] | null) => ({ quests: completed && { completed, inProgress: [], notStarted: [] } }) as Player;
   check(quests.questStatus(asPlayer(["Dragon slayer I"]), "Dragon Slayer I") === "completed" && quests.questStatus(asPlayer(null), "Dragon Slayer I") === null,
     "the account's quest data says whether the quest is done");

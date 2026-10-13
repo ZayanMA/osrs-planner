@@ -75,6 +75,16 @@ export function QuestTrackingProvider({ player, onOpenQuest, onOpenAccount, onCh
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [username, player, version]);
 
+  // Changes made elsewhere (the AI in chat, a plan step) arrive as they're saved.
+  useEffect(() => {
+    if (!username) return;
+    return api.liveTracking(username, (o) => {
+      setOverview(o);
+      onChanged?.();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [username]);
+
   const value = useMemo<Tracking>(() => {
     async function change(run: (name: string) => Promise<TrackingOverview>, done?: string): Promise<void> {
       if (!username) {
