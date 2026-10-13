@@ -33,7 +33,7 @@ export const config = {
   dataDir: env.DATA_DIR ? path.resolve(backendRoot, env.DATA_DIR) : home ? path.join(home, "data") : path.join(backendRoot, "data"),
 
   // RuneLite's folder on this machine, where local plugins such as Quest State Exporter write.
-  runeliteDir: env.RUNELITE_DIR ? path.resolve(env.RUNELITE_DIR) : path.join(os.homedir(), ".runelite"),
+  runeliteDir: env.RUNELITE_DIR ? path.resolve(env.RUNELITE_DIR.replace(/^~(?=$|[\\/])/, os.homedir())) : path.join(os.homedir(), ".runelite"),
 
   // The OSRS Wiki and prices APIs ask for a descriptive User-Agent with contact info.
   userAgent: env.WIKI_USER_AGENT ?? "osrs-planner/0.1 (self-hosted; github.com/ZayanMA/osrs-planner)",
