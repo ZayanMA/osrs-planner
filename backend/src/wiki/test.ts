@@ -6,6 +6,7 @@
  * folder. After each round of edits, moves, deletions and redirect changes it runs an incremental
  * sync, then a fresh full sync of the same revisions, and fails if the two copies differ.
  */
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import os from "node:os";
@@ -44,6 +45,10 @@ interface FakeChange {
 
 class FakeWiki {
   pages = new Map<string, FakePage>();
+  /** Uploaded files (File: pages) by name, with their content. */
+  files = new Map<string, string>();
+  /** Image downloads served, by file name. */
+  downloads: string[] = [];
   changes: FakeChange[] = [];
   /** Fail this many title fetches from now (counting down; the one reaching 0 fails). */
   failIn?: number;
@@ -140,6 +145,16 @@ class FakeWiki {
       };
     }
 
+    if (q.get("prop") === "imageinfo") {
+      const pages = q.get("titles")!.split("|").map((title) => {
+        const content = this.files.get(title.replace(/^File:/, ""));
+        if (content === undefined) return { title, missing: true };
+        const url = `https://oldschool.runescape.wiki/images/${encodeURIComponent(title.replace(/^File:/, ""))}`;
+        return { title, imageinfo: [{ url, sha1: createHash("sha1").update(content).digest("hex") }] };
+      });
+      return { batchcomplete: true, query: { pages } };
+    }
+
     if (q.has("titles")) {
       if (this.failIn !== undefined && --this.failIn <= 0) {
         this.failIn = undefined;
@@ -161,7 +176,15 @@ class FakeWiki {
 
 const wiki = new FakeWiki();
 globalThis.fetch = (async (input: string | URL | Request) => {
-  const body = wiki.answer(new URL(String(input)).searchParams);
+  const url = new URL(String(input));
+  if (url.pathname.startsWith("/images/")) {
+    const name = decodeURIComponent(url.pathname.slice("/images/".length));
+    const content = wiki.files.get(name);
+    if (content === undefined) return new Response("no such file", { status: 404 });
+    wiki.downloads.push(name);
+    return new Response(content);
+  }
+  const body = wiki.answer(url.searchParams);
   return body === null ? new Response("injected failure", { status: 400 }) : Response.json(body);
 }) as typeof fetch;
 
@@ -250,6 +273,38 @@ wiki.set("Fishing trawler", "{{Infobox Activity\n|name = Fishing trawler\n|membe
 wiki.set("Quest points", "'''Quest points''' are earned by completing quests such as [[Dragon Slayer I]].\n", ["Quests"]);
 wiki.set("Agility training", agilityGuide("29,000–34,000"), ["Training guides"]);
 wiki.set("Optimal quest guide", questGuide(["Cook's Assistant", "Rune Mysteries", "Dragon Slayer I"]), ["Guides", "Quests"]);
+const npc = (name: string, map: string) => `{{Infobox NPC\n|name = ${name}\n|members = No\n|map = ${map}\n}}\n'''${name}''' is an NPC.\n`;
+wiki.set("Oziach", npc("Oziach", "{{Map|name=Oziach|3070,3517|mtype=pin}}"), ["Quest NPCs"]);
+wiki.set("Duke Horacio", npc("Duke Horacio", "{{Map|name=Duke Horacio|3210,3222|plane=1|mtype=pin}}"), ["Quest NPCs"]);
+wiki.set("Oracle", npc("Oracle", "{{Map|x=3013|y=3501|mtype=pin}}"), ["Quest NPCs"]);
+const quickGuide = (oziachChat: string, mazeImage = "[[File:Melzar's Maze map.png|thumb|A map of the maze]]") => `{{Quick Guide}}
+==Details==
+{{Quest details page|Dragon Slayer I}}
+
+==Walkthrough==
+===Beginning===
+'''Recommended:''' ''[[Amulet of glory]] (members)''
+
+{{Checklist|
+*Talk to the [[Guildmaster]] in the [[Champions' Guild]]. {{Chat option|2Can I have a quest?}}
+*Talk to [[Oziach]] in [[Edgeville]]. {{Chat option|${oziachChat}}}
+*Speak to [[Duke Horacio]] on the {{FloorNumber|uk=1}} of [[Lumbridge Castle]]. Then talk to the Guildmaster again.
+**''(Optional)'' Bring an [[anti-dragon shield]].
+}}
+
+===Map pieces===
+'''Items required:''' ''[[Silk]], [[lobster pot]], 2,000 coins, and [[Wizard's mind bomb]]''
+${mazeImage}
+{{Checklist|
+*Talk to [[Oracle]] on [[Ice Mountain]]. {{Chat option|1I seek a piece of the map.|accept}}
+*'''Congratulations, quest complete!'''
+}}
+
+==Rewards==
+{{Quest rewards page|Dragon Slayer I}}
+`;
+wiki.set("Dragon Slayer I/Quick guide", quickGuide("1Can you sell me a rune platebody?|3A dragon, that sounds like fun."), ["Quick guides"]);
+wiki.files.set("Melzar's Maze map.png", "maze map, version 1");
 wiki.redirect("DS1", "Dragon Slayer I");
 wiki.redirect("Green dragons", "Green dragon");
 wiki.redirect("Whip", "Abyssal whip");
@@ -273,7 +328,7 @@ interface Snapshot {
 async function snapshot(): Promise<Snapshot> {
   const files = new Map<string, string>();
   for (const entry of await readdir(WIKI_DIR, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+    if (!entry.isFile() || entry.name === INDEX_FILE || entry.name.startsWith("wiki.db")) continue;
     const file = path.join(entry.parentPath, entry.name);
     files.set(path.relative(WIKI_DIR, file).replace(/\\/g, "/"), await readFile(file, "utf8"));
   }
@@ -342,9 +397,10 @@ function compare(inc: Snapshot, full: Snapshot) {
 async function checkConsistent() {
   const { files, index, tables } = await snapshot();
   const entries = [...index.values()].map((e) => JSON.parse(e) as IndexEntry);
+  const pages = [...files.keys()].filter((f) => f.endsWith(".md"));
   const rows = new Set(tables.get("pages")!.map((r) => (JSON.parse(r) as string[])[0]));
   check(entries.length === rows.size && entries.every((e) => rows.has(e.title)), `index has ${entries.length} pages, database ${rows.size}`);
-  check(entries.length === files.size && entries.every((e) => files.has(e.path)), `index has ${entries.length} pages, folders ${files.size} files`);
+  check(entries.length === pages.length && entries.every((e) => files.has(e.path)), `index has ${entries.length} pages, folders ${pages.length} markdown files`);
 }
 
 async function incrementalThenFull(label: string) {
@@ -379,7 +435,7 @@ try {
   console.log("Full sync of the fake wiki");
   await syncWiki({ full: true });
   await checkConsistent();
-  check(query("SELECT 1 FROM pages").length === 11 + FILLERS, "every content page is in the database");
+  check(query("SELECT 1 FROM pages").length === 15 + FILLERS, "every content page is in the database");
   const methods = query<{ method: string; min_level: number; max_level: number | null; xp_rate: number | null }>(
     "SELECT method, min_level, max_level, xp_rate FROM training_methods WHERE skill = 'Agility' ORDER BY min_level, method");
   check(methods.length === 5, `Agility training has 5 methods (got ${methods.length})`);
@@ -408,6 +464,41 @@ try {
   const rooftops = await readWiki("Agility training", { section: "Rooftop courses" });
   check("parts" in rooftops && /^Out of date: the wiki warns .*Reason: Rates changed/m.test(rooftops.parts[0].content), "the notice is in the section's text");
 
+  console.log("Quest folders, quick guide steps, places and images");
+  const read = (file: string) => readFile(path.join(WIKI_DIR, file), "utf8");
+  const questDir = "quests/Dragon Slayer I";
+  const guideMd = await read(`${questDir}/guide.md`);
+  check((await read(`${questDir}/overview.md`)).includes("title: Dragon Slayer I\n"), "a quest's page is overview.md in its own folder");
+  check(guideMd.includes('(options: 2 → "Can I have a quest?")') && guideMd.includes('(options: 1 → "Can you sell me a rune platebody?", 3 → "A dragon, that sounds like fun.")'),
+    "dialogue options read as numbered options");
+  check(guideMd.includes("on the 1st floor (UK) / 2nd floor (US) of [Lumbridge Castle](<Lumbridge Castle>)"), "a floor number names the floor in UK and US terms");
+  check(guideMd.includes("[Oziach](<Oziach>)") && guideMd.includes("[Duke Horacio](<Duke Horacio>)") && guideMd.includes("[Oracle](<Oracle>)"), "the guide keeps its links");
+  check(guideMd.includes("![A map of the maze](<images/Melzar's Maze map.png>)"), "an image is shown from the quest's images folder");
+  check(guideMd.includes("[Dragon Slayer I](overview.md)"), "the details point to the quest's overview");
+  const steps = JSON.parse(await read(`${questDir}/steps.json`)) as import("./questGuide.js").QuestSteps;
+  const stepList = steps.stages.flatMap((st) => st.steps);
+  check(stepList.map((st) => st.id).join() === "1,2,3,4,5", `steps are numbered through the guide (got ${stepList.map((st) => st.id).join()})`);
+  check(JSON.stringify(stepList[1].chat) === JSON.stringify([{ key: "1", text: "Can you sell me a rune platebody?" }, { key: "3", text: "A dragon, that sounds like fun." }]) && !stepList[1].text.includes("options"),
+    "a step's dialogue options are kept in order, out of its text");
+  check(stepList[2].links.join() === "Duke Horacio,Lumbridge Castle,Anti-dragon shield,Guildmaster" && stepList[2].details[0] === "*(Optional)* Bring an anti-dragon shield.",
+    `a step has its links, sub-points and the pages it names again without a link (got ${stepList[2].links.join()})`);
+  check(stepList[3].chat.map((c) => c.key).join("") === "1✓", "accepting a quest is an option of its own");
+  check(steps.stages[1].itemsRequired.join("|") === "Silk|lobster pot|2,000 coins|Wizard's mind bomb" && steps.stages[1].images[0]?.path === "images/Melzar's Maze map.png",
+    `a stage has its items and images (got ${steps.stages[1].itemsRequired.join("|")})`);
+  check(await read(`${questDir}/images/Melzar's Maze map.png`) === "maze map, version 1" && wiki.downloads.length === 1, "the guide's image is downloaded once");
+  const places = JSON.parse(await read("places.json")) as Record<string, { x: number; y: number; plane: number }>;
+  check(JSON.stringify(places.Oziach) === JSON.stringify({ x: 3070, y: 3517, plane: 0 }) && places["Duke Horacio"]?.plane === 1 && places.Oracle?.x === 3013,
+    `places.json has each NPC's coordinates (got ${JSON.stringify(places)})`);
+  check((await read("npcs/quest/Oziach.md")).includes("\nmap: 3070,3517,0\n"), "an NPC page keeps its map coordinates as a field");
+  for (const name of ["Dragon Slayer I", "DS1", "quests/Dragon Slayer I", "quests/Dragon Slayer I.md"]) {
+    const r = await readWiki(name);
+    check(r.found && r.title === "Dragon Slayer I", `wiki_read("${name}") finds the quest`);
+  }
+  for (const name of ["Dragon Slayer I/Quick guide", "guides/quick-guides/Dragon Slayer I", "quests/Dragon Slayer I/guide.md"]) {
+    const r = await readWiki(name);
+    check(r.found && r.title === "Dragon Slayer I/Quick guide", `wiki_read("${name}") finds the quick guide`);
+  }
+
   console.log("Round 1, from recent changes: edits, a folder move, a page move, a deletion, new and replaced redirects");
   // An edit that changes fields, drops and links.
   wiki.set("Green dragon", monster("Green dragon", 80, "[[Taverley Dungeon]], [[Myths' Guild]]", ["Dragon bones", "Dragon dagger"]), ["Dragons"]);
@@ -420,9 +511,16 @@ try {
   wiki.redirect("DS2", "Dragon Slayer II");
   // A redirect replaced by a real page, which Dragon Slayer II (not re-fetched) links to.
   wiki.set("Lost City", quest("Lost City", "* {{SCP|Crafting|31}}"), ["Quests"]);
+  // A quick guide edit: steps.json follows, and its unchanged image isn't downloaded again.
+  wiki.set("Dragon Slayer I/Quick guide", quickGuide("1Can you sell me a rune platebody?|2Something else."), ["Quick guides"]);
+  // An NPC that moves: places.json follows.
+  wiki.set("Oziach", npc("Oziach", "{{Map|name=Oziach|3071,3518|mtype=pin}}"), ["Quest NPCs"]);
   // A guide edit that changes a table row: its sections and training methods are replaced.
   wiki.set("Agility training", agilityGuide("31,000–36,000"), ["Training guides"]);
   const r1 = await incrementalThenFull("incremental sync");
+  check(wiki.downloads.length === 1, `an edited guide reuses its unchanged image, and so does the full resync (${wiki.downloads.length} downloads)`);
+  check(r1.files.get("quests/Dragon Slayer I/steps.json")!.includes("Something else.") && r1.files.get("places.json")!.includes('"Oziach": {"x":3071,"y":3518,"plane":0}'),
+    "steps.json and places.json follow edits");
   check(r1.files.has("items/discontinued/Old sword.md") && !r1.files.has("items/other/Old sword.md"), "Old sword moved to items/discontinued");
   check(query<{ variant: string }>("SELECT variant FROM pages WHERE title = 'Old sword'")[0]?.variant === "discontinued", "Old sword's variant is discontinued");
   check(query("SELECT 1 FROM drops WHERE monster = 'Green dragon'").length === 2, "Green dragon's drops were replaced, not added to");
@@ -437,10 +535,23 @@ try {
   wiki.set("Abyssal whip", item("Abyssal whip", "\n|weight = 0.5"), ["Weapon slot items"]);
   wiki.set("Myths' Guild", "{{Infobox Location\n|name = Myths' Guild\n|members = Yes\n}}\nA guild.\n", ["Guilds", "Dungeons"]);
   wiki.delete("Rune Mysteries");
+  // A new version of the image is downloaded with the guide's next edit.
+  wiki.files.set("Melzar's Maze map.png", "maze map, version 2");
+  wiki.set("Dragon Slayer I/Quick guide", quickGuide("1Can you sell me a rune platebody?"), ["Quick guides"]);
   await setSyncedAt(new Date(Date.now() - 30 * 86_400_000).toISOString());
   wiki.set("Optimal quest guide", questGuide(["Rune Mysteries", "Cook's Assistant"]), ["Guides", "Quests"]);
   await incrementalThenFull("incremental sync (compare)");
   check(query<{ quest: string }>("SELECT quest FROM quest_order ORDER BY position").map((q) => q.quest).join(",") === "Rune Mysteries,Cook's Assistant", "quest_order follows an edited guide");
+  check(wiki.downloads.length === 2 && (await read(`${questDir}/images/Melzar's Maze map.png`)) === "maze map, version 2", "a changed image is downloaded again, once");
+
+  console.log("Round 2b: a quick guide that loses its image, then is deleted");
+  wiki.set("Dragon Slayer I/Quick guide", quickGuide("1Can you sell me a rune platebody?", ""), ["Quick guides"]);
+  const noImage = await incrementalThenFull("incremental sync");
+  check(![...noImage.files.keys()].some((f) => f.includes("/images/")), "an image the guide stops showing is removed");
+  wiki.delete("Dragon Slayer I/Quick guide");
+  wiki.delete("Dragon Slayer I");
+  const gone = await incrementalThenFull("incremental sync");
+  check(![...gone.files.keys()].some((f) => f.startsWith(`${questDir}/`)), "a deleted quest and guide leave no folder behind");
 
   console.log("Round 3, an incremental sync that fails part way");
   for (let n = 1; n <= FILLERS; n++) wiki.set(filler(n), item(filler(n), `\n|weight = ${n + 0.5}`), ["Fishing"]);

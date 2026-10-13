@@ -18,9 +18,11 @@ import { config } from "../config.js";
 import { wikiUrl } from "../osrs/wiki.js";
 import { articleCount, latestRevid, queryPages, sleep, type ApiPage, type Params } from "./api.js";
 import { changesSince, isPending, tooOldForChanges } from "./changes.js";
-import { dbIsCurrent, WikiDbWriter } from "./db.js";
+import { dbIsCurrent, placesFrom, WikiDbWriter } from "./db.js";
 import { extractFacts } from "./facts.js";
-import { classify, fileName, INDEX_FILE, readIndex, WIKI_DIR, type IndexEntry, type WikiIndex } from "./mirror.js";
+import { imageTotals, mirrorImages, pruneQuestFolders, type ImageStats } from "./images.js";
+import { classify, INDEX_FILE, isQuickGuide, pagePath, PLACES_FILE, QUEST_FILES, readIndex, uniquePath, WIKI_DIR, type IndexEntry, type WikiIndex } from "./mirror.js";
+import { allSteps, questSteps } from "./questGuide.js";
 import { convertWikitext } from "./wikitext.js";
 
 export type SyncMode = "full" | "incremental";
@@ -48,6 +50,33 @@ export interface SyncResult {
   resumed?: boolean;
   /** Incremental only: too old for recent changes, so every page's revision was compared. */
   compared?: boolean;
+  /** Quick guide images: downloaded by this sync, and what the mirror holds afterwards. */
+  images: { downloaded: number; downloadedBytes: number; files: number; bytes: number };
+  /** Quick guides this sync wrote whose steps couldn't be read (their steps.json has no steps). */
+  guidesWithoutSteps: string[];
+}
+
+/** What writing pages keeps track of during one sync. */
+interface WriteContext {
+  images: ImageStats;
+  /** Mirrors to copy unchanged images from, besides the folder being written. */
+  reuse: string[];
+  guidesWithoutSteps: string[];
+}
+
+const newContext = (reuse: string[] = []): WriteContext => ({ images: { downloaded: 0, bytes: 0 }, reuse, guidesWithoutSteps: [] });
+
+async function summarise(dir: string, ctx: WriteContext): Promise<Pick<SyncResult, "images" | "guidesWithoutSteps">> {
+  const totals = await imageTotals(dir);
+  return { images: { downloaded: ctx.images.downloaded, downloadedBytes: ctx.images.bytes, ...totals }, guidesWithoutSteps: ctx.guidesWithoutSteps.sort() };
+}
+
+/** Writes places.json from the database, a line per page: where every mirrored page with a map field is. */
+async function writePlaces(dir: string): Promise<void> {
+  const lines = Object.entries(placesFrom(dir)).map(([title, p]) => `  ${JSON.stringify(title)}: ${JSON.stringify(p)}`);
+  const file = path.join(dir, PLACES_FILE);
+  await writeFile(`${file}.tmp`, `{\n${lines.join(",\n")}\n}\n`);
+  await rename(`${file}.tmp`, file);
 }
 
 /** Where a full download is built before being swapped in, and its saved place. */
@@ -87,17 +116,19 @@ const PAGE_PROPS: Params = {
 };
 
 /** Writes one page (file and database rows) if it belongs in the mirror; returns its index entry, or null if skipped. */
-async function writePage(dir: string, page: ApiPage, taken: Set<string>, db: WikiDbWriter): Promise<IndexEntry | null> {
+async function writePage(dir: string, page: ApiPage, taken: Set<string>, db: WikiDbWriter, ctx: WriteContext): Promise<IndexEntry | null> {
   const rev = page.revisions?.[0];
   if (page.missing || page.redirect || !rev || page.pageid === undefined) return null;
   const categories = new Set((page.categories ?? []).map((c) => c.title.replace(/^Category:/, "")));
-  const converted = convertWikitext(rev.slots.main.content, page.title);
+  // Quick guides keep their links and images: they're what a step is about and what it shows.
+  const guide = page.title.endsWith("/Quick guide");
+  const converted = convertWikitext(rev.slots.main.content, page.title, guide ? { links: true, images: true } : {});
   const folder = classify(page.title, categories, converted.infoboxType);
   if (!folder) return null;
 
-  let file = `${folder}/${fileName(page.title, folder)}`;
+  let file = pagePath(page.title, folder);
   // Windows paths ignore case, so "Rune pouch" and "Rune Pouch" would collide.
-  if (taken.has(file.toLowerCase())) file = file.replace(/\.md$/, ` (${page.pageid}).md`);
+  if (taken.has(file.toLowerCase())) file = uniquePath(file, page.pageid);
   taken.add(file.toLowerCase());
 
   const url = wikiUrl(page.title);
@@ -110,15 +141,23 @@ async function writePage(dir: string, page: ApiPage, taken: Set<string>, db: Wik
     ...(converted.infoboxType ? [`infobox: ${converted.infoboxType}`, ...fields] : []),
     "---",
   ].join("\n");
-  await mkdir(path.join(dir, folder), { recursive: true });
+  await mkdir(path.dirname(path.join(dir, file)), { recursive: true });
   const text = `${header}\n\n# ${page.title}\n\n${converted.markdown}\n`;
   await writeFile(path.join(dir, file), text);
+  if (isQuickGuide(folder)) {
+    const questDir = path.posix.dirname(file);
+    const steps = questSteps(rev.slots.main.content, page.title, url);
+    // Reported rather than fatal: the guide itself is still there to read.
+    if (!allSteps(steps).length) ctx.guidesWithoutSteps.push(page.title);
+    await writeFile(path.join(dir, questDir, QUEST_FILES.steps), `${JSON.stringify(steps, null, 2)}\n`);
+    await mirrorImages(dir, questDir, converted.images, ctx.images, ctx.reuse);
+  }
   const entry: IndexEntry = {
     title: page.title, path: file, folder, url, summary: converted.summary,
     aliases: (page.redirects ?? []).map((r) => r.title), revid: rev.revid,
     categories: [...categories], infobox: converted.infoboxType,
   };
-  db.write({ entry, fields: converted.fields, facts: extractFacts(rev.slots.main.content), text });
+  db.write({ entry, fields: converted.fields, facts: extractFacts(rev.slots.main.content), text, places: converted.places });
   return entry;
 }
 
@@ -154,6 +193,8 @@ async function fullSync(progress: (p: SyncProgress) => void, restart: boolean): 
   const report = (phase: string) =>
     progress({ mode: "full", phase, done: seen, total: estimate && Math.max(estimate, seen), estimated: true, resumedFrom, kept: entries.size });
 
+  // Unchanged guide images are copied over from the current mirror rather than downloaded again.
+  const ctx = newContext([WIKI_DIR]);
   const params = { generator: "allpages", gapnamespace: "0", gapfilterredir: "nonredirects", gaplimit: "50", ...PAGE_PROPS };
   report(resumed ? "Resuming the download" : "Downloading pages");
   let batches = 0;
@@ -163,7 +204,7 @@ async function fullSync(progress: (p: SyncProgress) => void, restart: boolean): 
         seen++;
         // A resumed run may re-read a few pages saved just before it stopped; clear their rows first.
         if (resumed) db.remove(page.title);
-        const entry = await writePage(NEW_DIR, page, taken, db);
+        const entry = await writePage(NEW_DIR, page, taken, db, ctx);
         if (entry) entries.set(entry.title, entry);
       }
       if (next && ++batches % SAVE_EVERY === 0) {
@@ -183,8 +224,10 @@ async function fullSync(progress: (p: SyncProgress) => void, restart: boolean): 
 
   report("Building the database");
   db.close();
+  await writePlaces(NEW_DIR);
   await saveIndex(NEW_DIR, entries, startedAt, latest);
   await rm(CHECKPOINT_FILE, { force: true });
+  const summary = await summarise(NEW_DIR, ctx);
   report("Swapping in the new copy");
   await rm(WIKI_DIR, { recursive: true, force: true });
   // Windows refuses to rename a folder something has open (a terminal, antivirus); wait and retry.
@@ -198,14 +241,14 @@ async function fullSync(progress: (p: SyncProgress) => void, restart: boolean): 
       await sleep(3000);
     }
   }
-  return { mode: "full", pages: entries.size, resumed };
+  return { mode: "full", pages: entries.size, resumed, ...summary };
 }
 
 /**
  * Re-fetches the given titles into the mirror and drops the gone ones. Saves as it goes under
  * the old sync time, so if it's interrupted the next sync skips what's already been fetched.
  */
-async function refetch(index: WikiIndex, titles: string[], gone: string[], progress: (p: SyncProgress) => void): Promise<Map<string, IndexEntry>> {
+async function refetch(index: WikiIndex, titles: string[], gone: string[], progress: (p: SyncProgress) => void, ctx: WriteContext): Promise<Map<string, IndexEntry>> {
   const entries = new Map(index.pages.map((e) => [e.title, e]));
   const taken = new Set(index.pages.map((e) => e.path.toLowerCase()));
   const db = WikiDbWriter.open(WIKI_DIR);
@@ -219,13 +262,15 @@ async function refetch(index: WikiIndex, titles: string[], gone: string[], progr
     const old = entries.get(title);
     if (!old) return;
     await rm(path.join(WIKI_DIR, old.path), { force: true });
+    // A guide's images stay until the end, in case it's written again straight away (see pruneQuestFolders).
+    if (isQuickGuide(old.folder)) await rm(path.join(WIKI_DIR, path.posix.dirname(old.path), QUEST_FILES.steps), { force: true });
     taken.delete(old.path.toLowerCase());
     entries.delete(title);
     for (const a of old.aliases) if (aliasOf.get(a) === title) aliasOf.delete(a);
   };
 
   const write = async (page: ApiPage) => {
-    const entry = await writePage(WIKI_DIR, page, taken, db);
+    const entry = await writePage(WIKI_DIR, page, taken, db, ctx);
     if (!entry) return;
     entries.set(entry.title, entry);
     for (const a of entry.aliases) aliasOf.set(a, entry.title);
@@ -280,6 +325,8 @@ async function refetch(index: WikiIndex, titles: string[], gone: string[], progr
     throw err;
   }
   db.close();
+  await pruneQuestFolders(WIKI_DIR);
+  await writePlaces(WIKI_DIR);
   return entries;
 }
 
@@ -294,9 +341,10 @@ async function incrementalSync(index: WikiIndex, progress: (p: SyncProgress) => 
   const byTitle = new Map(index.pages.map((e) => [e.title, e]));
   // Pages the mirror already has at their newest revision are skipped.
   const titles = [...changes].filter(([title, change]) => isPending(change, byTitle.get(title))).map(([title]) => title);
-  const entries = await refetch(index, titles, [], progress);
+  const ctx = newContext();
+  const entries = await refetch(index, titles, [], progress, ctx);
   await saveIndex(WIKI_DIR, entries, started, latest);
-  return { mode: "incremental", pages: entries.size, fetched: titles.length };
+  return { mode: "incremental", pages: entries.size, fetched: titles.length, ...(await summarise(WIKI_DIR, ctx)) };
 }
 
 /**
@@ -329,9 +377,10 @@ async function compareSync(index: WikiIndex, progress: (p: SyncProgress) => void
   const gone = index.pages.filter((p) => !listed.has(p.title)).map((p) => p.title);
   // So have redirects to them, which would otherwise stay aliases of their old pages.
   gone.push(...index.pages.flatMap((p) => p.aliases).filter((a) => !listed.has(a)));
-  const entries = await refetch(index, titles, gone, progress);
+  const ctx = newContext();
+  const entries = await refetch(index, titles, gone, progress, ctx);
   await saveIndex(WIKI_DIR, entries, started, latest);
-  return { mode: "incremental", pages: entries.size, fetched: titles.length, compared: true };
+  return { mode: "incremental", pages: entries.size, fetched: titles.length, compared: true, ...(await summarise(WIKI_DIR, ctx)) };
 }
 
 /** The newest revision on the wiki when the copy was synced; older copies didn't record it, and their newest page is a close stand-in. */

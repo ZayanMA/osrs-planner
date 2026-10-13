@@ -20,6 +20,10 @@ async function main() {
     },
   });
   console.log();
+  const mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`;
+  const { images } = result;
+  console.log(`Quest guide images: ${images.files} (${mb(images.bytes)}) in the copy; downloaded ${images.downloaded} (${mb(images.downloadedBytes)}) this time.`);
+  if (result.guidesWithoutSteps.length) console.log(`Quick guides with no steps found (their steps.json is empty): ${result.guidesWithoutSteps.join(", ")}`);
 
   if (result.mode === "incremental") {
     const how = result.compared ? " (compared every page: the copy was too old for recent changes)" : "";

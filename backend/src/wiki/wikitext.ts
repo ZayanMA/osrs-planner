@@ -15,8 +15,61 @@ interface Template {
 /** How a line holding the wiki's {{Obsolete}} notice starts; sections.ts finds the parts of a page it covers by it. */
 export const OUT_OF_DATE = "Out of date:";
 
+export interface ConvertOptions {
+  /** Keep links as markdown links to the page they point to, "[the Guildmaster](<Guildmaster>)", rather than plain text. */
+  links?: boolean;
+  /** Keep [[File:]] images as markdown images under images/, for the sync to download. */
+  images?: boolean;
+}
+
+/**
+ * The options of the conversion under way. Conversion is synchronous, so convertWikitext sets them
+ * for the length of one call rather than threading them through every helper.
+ */
+let options: ConvertOptions = {};
+/** Images seen during the conversion under way, by the file name they're saved under. */
+let seenImages = new Map<string, ImageRef>();
+/**
+ * Stand-ins for the "<" and ">" around link destinations ("[Duke Horacio](<Duke Horacio>)", which
+ * markdown needs for spaces), so the HTML tag stripping doesn't take them for tags.
+ */
+const LT = "\u0001";
+const GT = "\u0002";
+
+export interface ImageRef {
+  /** The wiki's file name, without "File:". */
+  file: string;
+  /** What the image is saved as in the quest's images folder. */
+  name: string;
+  caption: string;
+}
+
+/** A link target as the wiki's page title: "Magic_door_(Thalzar's_room)" -> "Magic door (Thalzar's room)", "silk" -> "Silk". */
+export function pageTitle(target: string): string {
+  const t = target.replace(/_/g, " ").replace(/#.*$/, "").replace(/\s+/g, " ").replace(/^:/, "").trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/** A wiki file name as a file name that's safe on Windows. */
+export const imageName = (file: string) => file.replace(/[<>:"/\\|?*]/g, "-");
+
+/**
+ * A [[File:...]] used as an inline icon (a bare badge, an item sprite linking somewhere, anything 50px or
+ * smaller), not an image worth keeping. Maps and diagrams come with a size, a frame or a caption.
+ */
+export function isIcon(parts: string[]): boolean {
+  return !parts.some((p) => p.trim()) || parts.some((p) => /^\s*link\s*=/i.test(p) || (/^\s*(\d+)(x\d+)?px\s*$/i.test(p) && Number(/\d+/.exec(p)![0]) <= 50));
+}
+
+/** The caption of a [[File:...]] link: its last part that isn't a layout option. */
+function imageCaption(parts: string[]): string {
+  const option = /^\s*(thumb|thumbnail|frame|framed|frameless|border|left|right|center|centre|none|upright.*|baseline|middle|sub|super|top|text-top|bottom|text-bottom|\d*x?\d+px|(link|alt|class|page|lang)\s*=.*)\s*$/i;
+  const caption = parts.filter((p) => !option.test(p)).pop() ?? "";
+  return replaceLinks(caption).replace(/'{2,}/g, "").trim();
+}
+
 /** Index just past the "}}" / "]]" that closes the opener at `start`, or -1. */
-function findClose(text: string, start: number, open: string, close: string): number {
+export function findClose(text: string, start: number, open: string, close: string): number {
   let depth = 0;
   for (let i = start; i < text.length - 1; i++) {
     const pair = text.slice(i, i + 2);
@@ -33,7 +86,7 @@ function findClose(text: string, start: number, open: string, close: string): nu
 }
 
 /** Splits on "|" that isn't inside a nested template or link. */
-function splitTopLevel(text: string): string[] {
+export function splitTopLevel(text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let last = 0;
@@ -66,6 +119,119 @@ export function rawTemplateParams(text: string, name: string): Record<string, st
     if (eq > 0 && !/[{[]/.test(part.slice(0, eq))) params[part.slice(0, eq).trim().toLowerCase()] = part.slice(eq + 1).trim();
   }
   return params;
+}
+
+/** A point on the game map: x and y in game tiles, plane is the floor (0 for the ground). */
+export interface MapPoint {
+  x: number;
+  y: number;
+  plane: number;
+  /** Set when the point is on a separate map (a dungeon or instance, see RuneScape:Map/mapIDs) rather than the surface. */
+  mapId?: number;
+  /** A pin's label, e.g. "Chicken coop". */
+  desc?: string;
+}
+
+/**
+ * The points of every {{Map}} in raw wikitext: "{{Map|name=Oziach|3070,3517|mtype=pin}}",
+ * "{{Map|x=3166|y=3288|plane=1}}" or pins written "x:3181,y:3288,desc:Chicken coop".
+ */
+export function mapPoints(raw: string): MapPoint[] {
+  const points: MapPoint[] = [];
+  for (const m of raw.matchAll(/\{\{\s*map\s*[|}]/gi)) {
+    const end = findClose(raw, m.index, "{{", "}}");
+    if (end === -1) continue;
+    const parts = splitTopLevel(raw.slice(m.index + 2, end - 2)).slice(1).map((p) => p.trim());
+    const named: Record<string, string> = {};
+    const positional: string[] = [];
+    for (const p of parts) {
+      const eq = /^([\w ]+?)\s*=\s*([\s\S]*)$/.exec(p);
+      if (eq) named[eq[1].toLowerCase()] = eq[2].trim();
+      else positional.push(p);
+    }
+    const plane = Number(named.plane) || 0;
+    const id = Number(named.mapid);
+    // 0 is the surface and -1 lets the map pick; any other id is a map of its own.
+    const mapId = Number.isInteger(id) && id > 0 ? { mapId: id } : {};
+    const point = (x: number, y: number, p = plane, desc?: string) => {
+      if (Number.isFinite(x) && Number.isFinite(y)) points.push({ x, y, plane: p, ...mapId, ...(desc ? { desc } : {}) });
+    };
+    const before = points.length;
+    for (const p of positional) {
+      const xy = /^(-?\d+)\s*,\s*(-?\d+)(?:\s*,\s*(\d+))?$/.exec(p);
+      if (xy) {
+        point(Number(xy[1]), Number(xy[2]), xy[3] ? Number(xy[3]) : plane);
+        continue;
+      }
+      // Pins: comma separated key:value pairs.
+      const pin = Object.fromEntries(p.split(",").map((kv) => kv.split(":").map((s) => s.trim())).filter((kv) => kv.length >= 2).map(([k, ...v]) => [k.toLowerCase(), v.join(":")]));
+      if (pin.x && pin.y) point(Number(pin.x), Number(pin.y), pin.plane ? Number(pin.plane) : plane, pin.desc);
+    }
+    // x= and y= only centre the map when it has points of its own; otherwise they're the point.
+    if (points.length === before && named.x && named.y) point(Number(named.x), Number(named.y));
+  }
+  return points;
+}
+
+export interface Place extends MapPoint {
+  /** Which version of a multi-version page the point is for. */
+  version?: string;
+}
+
+/** The map points in the page's first infobox ("map", or "map1", "map2"... with a version each), the first point of each. */
+function infoboxPlaces(text: string): Place[] {
+  const m = /\{\{\s*(infobox[ _][^|}\n]*?)\s*[|}]/i.exec(text);
+  if (!m) return [];
+  const params = rawTemplateParams(text.slice(m.index), m[1].replace(/[ _]+/g, " ").trim()) ?? {};
+  const places: Place[] = [];
+  for (const [k, v] of Object.entries(params)) {
+    const n = /^map(\d*)$/.exec(k);
+    if (!n) continue;
+    const first = mapPoints(v)[0];
+    if (!first) continue;
+    const { desc: _desc, ...point } = first;
+    const version = n[1] ? params[`version${n[1]}`] : undefined;
+    places.push({ ...point, ...(version ? { version: inline(version).trim() } : {}) });
+  }
+  return places;
+}
+
+export const pointText = (p: MapPoint) => `${p.x},${p.y},${p.plane}${p.mapId ? ` (map ${p.mapId})` : ""}`;
+
+/** One {{Chat option}}: what to press and what the option says. */
+export interface ChatOption {
+  /** The number (or letter) of the option, "✓" to accept a quest or "~" for any option. */
+  key: string;
+  text: string;
+}
+
+/** {{Chat option|2Can I have a quest?|accept|~}} args -> the options in order, as the wiki's module reads them. */
+export function chatOptions(args: string[]): ChatOption[] {
+  return args.map((a) => a.trim()).filter(Boolean).map((a) => {
+    if (/^accept$/i.test(a)) return { key: "✓", text: "Accept the quest" };
+    if (/^(any|~)$/i.test(a)) return { key: "~", text: "Any option" };
+    const key = /^[?A-Za-z0-9#]/.exec(a)?.[0];
+    return key ? { key, text: a.slice(1).trim() } : { key: "", text: a };
+  });
+}
+
+/** How a step's dialogue options read in markdown: (options: 2 → "Can I have a quest?", 1 → "Yes"). */
+export function chatText(opts: ChatOption[]): string {
+  if (!opts.length) return "";
+  return `(options: ${opts.map((o) => (o.key === "✓" || o.key === "~" ? `${o.key} (${o.text.toLowerCase()})` : o.key ? `${o.key} → "${o.text}"` : `"${o.text}"`)).join(", ")})`;
+}
+
+const ordinal = (n: number) => {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
+  return `${n}${suffix}`;
+};
+
+/** {{FloorNumber|uk=1}} -> "1st floor (UK) / 2nd floor (US)": the wiki numbers floors the British way. */
+function floorText(uk: number, caps: boolean): string {
+  if (uk < 0) return caps ? "Basement" : "basement";
+  const gb = uk === 0 ? `${caps ? "Ground" : "ground"} floor` : `${ordinal(uk)} floor`;
+  return `${gb} (UK) / ${ordinal(uk + 1)} floor (US)`;
 }
 
 function parseTemplate(inner: string): Template {
@@ -212,6 +378,22 @@ function renderTemplate(t: Template): string {
       const denom = level < 100 ? 0.2 * (level - 100) ** 2 + 100 : Math.max(50, -0.2 * level + 120);
       return `1/${Math.round(denom)}`;
     }
+    case "colour":
+    case "color":
+      return args[1] ?? a0;
+    case "chat option":
+    case "chat options":
+      return chatText(chatOptions(args));
+    case "floornumber":
+    case "floor": {
+      const uk = Number(params.uk ?? a0);
+      return (params.uk ?? a0) !== "" && Number.isInteger(uk) ? floorText(uk, /^y/i.test(params.caps ?? "")) : "";
+    }
+    case "quest details page":
+      // A quick guide's details are the quest page's, which sits next to it as overview.md.
+      return `See the quest's own page, ${options.links ? `[${a0}](overview.md)` : a0}, for its requirements, items needed and other details.`;
+    case "quest rewards page":
+      return `See the quest's own page, ${options.links ? `[${a0}](overview.md)` : a0}, for its rewards.`;
     case "optimal quest":
       // The optimal quest guide's total experience in each skill after a quest.
       return Object.entries(params).map(([skill, xp]) => `${skill.charAt(0).toUpperCase()}${skill.slice(1)} ${xp} xp`).join(", ");
@@ -266,9 +448,16 @@ function replaceLinks(text: string): string {
     const parts = splitTopLevel(inner);
     const target = parts[0].trim();
     let shown = "";
-    if (!/^(file|image|category|media|[a-z]{2,3}):/i.test(target)) {
+    const file = /^(?:file|image):\s*(.+)$/i.exec(target);
+    if (file && options.images && !isIcon(parts.slice(1))) {
+      const ref = { file: pageTitle(file[1]), name: imageName(pageTitle(file[1])), caption: imageCaption(parts.slice(1)) };
+      seenImages.set(ref.name, ref);
+      shown = `![${ref.caption.replace(/[[\]]/g, "")}](${LT}images/${ref.name}${GT})`;
+    } else if (!/^(file|image|category|media|[a-z]{2,3}):/i.test(target)) {
       shown = parts.length > 1 ? parts[parts.length - 1] : target.replace(/^:/, "").split("#").pop()!;
       shown = replaceLinks(shown);
+      const title = pageTitle(target);
+      if (options.links && title && shown.trim()) shown = `[${shown}](${LT}${title}${GT})`;
     }
     // Trailing letters stick to the link in wikitext: [[plank]]s -> planks.
     out += text.slice(i, start) + shown;
@@ -333,6 +522,23 @@ function convertTables(text: string): string {
     const body = kept.map((r) => `| ${r.filter((_, i) => !empty.has(i)).join(" | ")} |`).join("\n");
     return `${caption ? `${caption}\n` : ""}${body}`;
   });
+}
+
+/**
+ * "{{Checklist|*step|*step}}" -> its steps on lines of their own, as raw wikitext: template params are
+ * converted inline, which would turn a step's leading bold into list markers.
+ */
+export function unwrapChecklists(text: string): string {
+  let out = "";
+  let i = 0;
+  for (let m: RegExpExecArray | null; (m = /\{\{\s*checklist\s*\|/i.exec(text.slice(i))); ) {
+    const start = i + m.index;
+    const end = findClose(text, start, "{{", "}}");
+    if (end === -1) break;
+    out += `${text.slice(i, start)}\n${text.slice(start + m[0].length, end - 2).trim()}\n`;
+    i = end;
+  }
+  return out + text.slice(i);
 }
 
 /**
@@ -429,13 +635,38 @@ export interface ConvertedPage {
   markdown: string;
   /** First sentence of the intro. */
   summary: string;
+  /** Where the page's infobox puts it on the game map, from its map field(s). */
+  places: Place[];
+  /** With the images option: the images the markdown shows, for the sync to download. */
+  images: ImageRef[];
 }
 
-export function convertWikitext(wikitext: string, title?: string): ConvertedPage {
+export function convertWikitext(wikitext: string, title?: string, opts: ConvertOptions = {}): ConvertedPage {
+  options = opts;
+  seenImages = new Map();
+  try {
+    return convert(wikitext, title);
+  } finally {
+    options = {};
+    seenImages = new Map();
+  }
+}
+
+/** Converts a fragment of wikitext (a line, a template param) on its own, to one line with plain text links and no images. */
+export function convertFragment(text: string): string {
+  return inline(text.replace(/<!--[\s\S]*?-->/g, "").replace(/<ref[^>/]*\/>/gi, "").replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, ""))
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<\/?[a-z][^>]*>/gi, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function convert(wikitext: string, title?: string): ConvertedPage {
   let infobox: Record<string, string> = {};
   let infoboxType: string | undefined;
 
-  let text = unwrapMultiInfobox(wikitext)
+  let text = unwrapChecklists(unwrapMultiInfobox(wikitext))
     .replace(/\{\{\s*PAGENAME\s*\}\}/g, title ?? "")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<ref[^>/]*\/>/gi, "")
@@ -444,6 +675,7 @@ export function convertWikitext(wikitext: string, title?: string): ConvertedPage
     .replace(/<(noinclude|includeonly)>[\s\S]*?<\/\1>/gi, "")
     .replace(/__[A-Z]+__/g, "");
 
+  const places = infoboxPlaces(text);
   let rows: FieldRow[] = [];
   const clean = (params: Record<string, string>) => Object.fromEntries(
     Object.entries(params)
@@ -457,6 +689,12 @@ export function convertWikitext(wikitext: string, title?: string): ConvertedPage
       infoboxType = t.name.replace(/^infobox\s*/, "");
       infobox = mergeVersions(clean(t.params));
       rows = fieldRows(clean(t.params));
+      // Coordinates rather than the map itself: "map: 3070,3517,0", plane last.
+      if (places.length) {
+        const shown = places.map((p) => `${pointText(p)}${p.version && places.length > 1 ? ` (${p.version})` : ""}`);
+        infobox.map = [...new Set(shown)].join(", ");
+        rows.push(...places.map((p) => ({ field: "map", ...(p.version ? { version: p.version } : {}), value: pointText(p) })));
+      }
       return "";
     }
     // An item's combat bonuses sit in a second infobox; they belong with its other fields.
@@ -485,10 +723,14 @@ export function convertWikitext(wikitext: string, title?: string): ConvertedPage
     .replace(/\b(\d[\d,]*) ([A-Z][a-z]+) \2\b/g, "$1 $2")
     .replace(/[ \t]+$/gm, "")
     .replace(/\n{3,}/g, "\n\n")
-    .trim();
+    .trim()
+    .replace(new RegExp(LT, "g"), "<")
+    .replace(new RegExp(GT, "g"), ">");
   text = dropEmptyHeadings(text);
 
   const intro = text.split(/\n#/)[0].replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
   const summary = (intro.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? intro).slice(0, 300);
-  return { infobox, infoboxType, fields: rows, markdown: text, summary };
+  // Only the images still in the text: ones in dropped templates or sections never show.
+  const images = [...seenImages.values()].filter((img) => text.includes(`(<images/${img.name}>)`));
+  return { infobox, infoboxType, fields: rows, markdown: text, summary, places, images };
 }

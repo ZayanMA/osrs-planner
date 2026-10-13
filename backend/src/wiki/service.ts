@@ -64,7 +64,8 @@ export function startSync(full: boolean): boolean {
           : r.fetched
             ? `Updated ${count(r.fetched!, "changed page")}${r.compared ? " after comparing every page" : ""}; ${count(r.pages, "page")} in the copy.`
             : `Already up to date; ${count(r.pages, "page")} in the copy.`;
-      last = { ok: true, message, finishedAt: new Date().toISOString() };
+      const images = r.images.downloaded ? ` Downloaded ${count(r.images.downloaded, "quest guide image")} (${(r.images.downloadedBytes / 1e6).toFixed(1)} MB).` : "";
+      last = { ok: true, message: message + images, finishedAt: new Date().toISOString() };
       // Count the new copy for the wiki map's overview now, as part of the sync, not on the map's next visit.
       warmWikiMap();
     })
