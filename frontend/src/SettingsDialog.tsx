@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, type ModelSettings, type Settings } from "./api";
+import { api, type SavedSettings, type Settings } from "./api";
 import "./settings.css";
-import { Dialog, Field, Icon, Select, ThemeSwitch, useToast } from "./ui";
+import { Dialog, Field, Icon, Select, Switch, ThemeSwitch, useToast } from "./ui";
 import { WikiSyncSection, type useWikiStatus } from "./WikiSync";
 
 interface Props {
@@ -20,7 +20,7 @@ export default function SettingsDialog({ wiki, onClose, onSaved }: Props) {
     api.settings().then(setSettings).catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, []);
 
-  async function change(patch: Partial<ModelSettings>, label: string) {
+  async function change(patch: Partial<SavedSettings>, label: string) {
     setError(null);
     try {
       setSettings(await api.updateSettings(patch));
@@ -39,6 +39,19 @@ export default function SettingsDialog({ wiki, onClose, onSaved }: Props) {
           <span className="settings-row-label">Theme</span>
           <ThemeSwitch />
         </div>
+      </section>
+
+      <section className="settings-section" aria-labelledby="settings-account">
+        <h3 id="settings-account" className="settings-heading">Account</h3>
+        {!settings && !error && <p className="settings-muted">Loading…</p>}
+        {settings && (
+          <>
+            <Switch label="Free-to-play mode" checked={settings.freeToPlay} onChange={(freeToPlay) => change({ freeToPlay }, "Free-to-play mode")} aria-describedby="settings-f2p-hint" />
+            <p id="settings-f2p-hint" className="settings-muted">
+              The AI only suggests quests, skills, items, money makers and training methods a free-to-play account can use, and won't put members content in plans.
+            </p>
+          </>
+        )}
       </section>
 
       <section className="settings-section" aria-labelledby="settings-ai">

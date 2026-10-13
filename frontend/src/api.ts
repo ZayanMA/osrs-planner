@@ -99,7 +99,9 @@ export interface Plan extends PlanSummary {
 
 export interface ModelOption { id: string; label: string }
 export interface ModelSettings { claudeCodeModel: string; anthropicModel: string }
-export interface Settings extends ModelSettings {
+/** What the settings dialog saves (PATCH /api/settings). */
+export interface SavedSettings extends ModelSettings { freeToPlay: boolean }
+export interface Settings extends SavedSettings {
   options: { claudeCode: ModelOption[]; anthropic: ModelOption[] };
 }
 
@@ -286,7 +288,7 @@ const quests = (username: string, rest?: string) => `/api/quests/${encodeURIComp
 export const api = {
   providers: () => request<{ default: ProviderId; providers: ProviderInfo[] }>("/api/providers"),
   settings: () => request<Settings>("/api/settings"),
-  updateSettings: (patch: Partial<ModelSettings>) => request<Settings>("/api/settings", json("PATCH", patch)),
+  updateSettings: (patch: Partial<SavedSettings>) => request<Settings>("/api/settings", json("PATCH", patch)),
   player: (name: string) => request<Player>(`/api/player/${encodeURIComponent(name)}`),
   /** Calls onUpdate each time the account's Quest State Exporter file changes; returns a function that stops listening. */
   liveQuests: (name: string, onUpdate: (exp: QuestExport) => void) => {
