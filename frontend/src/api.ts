@@ -202,12 +202,46 @@ export interface QuestGuide {
   total: number;
 }
 
-export interface QuestTracking {
+export type QuestStatus = "completed" | "in progress" | "not started";
+
+export interface TrackedQuest {
+  quest: string;
+  /** The group it's in, by id. */
+  group?: string;
+  /** The plan that added it, and its step for the quest. */
+  plan?: { id: string; step: string };
+  addedAt: string;
+  done: number;
+  total: number;
+  /** The first step not ticked off; null once every step is. */
+  current: { id: string; text: string; location?: QuestStep["location"] } | null;
+  status: QuestStatus | null;
+  /** Every step ticked, or completed in game. */
+  finished: boolean;
+}
+
+export interface QuestGroup {
+  id: string;
+  name: string;
+  /** The group this is a sub-group of. */
+  parent?: string;
+  /** What the account needs before the group opens. */
+  conditions?: PlanCheck[];
+  /** The plan it was made from. */
+  plan?: string;
+  /** waiting: a condition isn't met yet. done: every quest in it is finished. */
+  state: "open" | "waiting" | "done";
+  /** Unmet conditions in words, e.g. "60 Attack (you have 52)". */
+  waitingFor: string[];
+}
+
+/** The player's tracked quests and groups, and quests they've started in game without tracking. */
+export interface TrackingOverview {
   username: string;
-  active: string | null;
-  quests: Record<string, { done: string[]; startedAt: string; updatedAt: string }>;
-  /** The active quest's guide, ticked as far as the player has got. */
-  guide: QuestGuide | null;
+  quests: TrackedQuest[];
+  groups: QuestGroup[];
+  inGame: string[];
+  questData: Player["sources"]["quests"];
 }
 
 /** An API error, with the server's code when it gave one (e.g. "no-db"). */
@@ -225,6 +259,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 const qs = (params: Record<string, string | number>) => new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
+
+/** A player's quest tracking url. */
+const quests = (username: string, rest?: string) => `/api/quests/${encodeURIComponent(username)}${rest ? `/${rest}` : ""}`;
 
 export const api = {
   providers: () => request<{ default: ProviderId; providers: ProviderInfo[] }>("/api/providers"),
@@ -249,12 +286,25 @@ export const api = {
   editPlan: (id: string, edit: PlanEdit) => request<Plan & { warnings: string[] }>(`/api/plans/${id}/edit`, json("POST", edit)),
   markPlanSeen:(id: string, steps: string[]) => request<unknown>(`/api/plans/${id}/seen`, json("POST", { steps })),
   deletePlan: (id: string) => request<unknown>(`/api/plans/${id}`, { method: "DELETE" }),
-  questGuide: (quest: string) => request<QuestGuide>(`/api/quest-guide/${encodeURIComponent(quest)}`),
+  /** With a username, ticked as far as that player has got. */
+  questGuide: (quest: string, username?: string) =>
+    request<QuestGuide & { tracked?: boolean }>(`/api/quest-guide/${encodeURIComponent(quest)}${username ? `?${qs({ username })}` : ""}`),
   questImage: (quest: string, path: string) => `/api/quest-guide/${encodeURIComponent(quest)}/images/${encodeURIComponent(path.replace(/^images\//, ""))}`,
-  questTracking: (username: string) => request<QuestTracking>(`/api/quests/${encodeURIComponent(username)}`),
-  setActiveQuest: (username: string, quest: string | null) => request<unknown>(`/api/quests/${encodeURIComponent(username)}/active`, json("PUT", { quest })),
+  questTracking: (username: string) => request<TrackingOverview>(quests(username)),
+  trackQuest: (username: string, quest: string, opts: { group?: string | null; before?: string } = {}) =>
+    request<TrackingOverview>(quests(username, "tracked"), json("PUT", { quest, ...opts })),
+  untrackQuest: (username: string, quest: string) => request<TrackingOverview>(quests(username, `tracked/${encodeURIComponent(quest)}`), { method: "DELETE" }),
+  moveTrackedQuest: (username: string, quest: string, by: -1 | 1) =>
+    request<TrackingOverview>(quests(username, `tracked/${encodeURIComponent(quest)}/move`), json("POST", { by })),
   tickQuestSteps: (username: string, quest: string, steps: string[], done: boolean) =>
-    request<unknown>(`/api/quests/${encodeURIComponent(username)}/steps`, json("POST", { quest, steps, done })),
+    request<TrackingOverview>(quests(username, "steps"), json("POST", { quest, steps, done })),
+  createQuestGroup: (username: string, group: { name: string; parent?: string; conditions?: PlanCheck[]; quests?: string[] }) =>
+    request<TrackingOverview>(quests(username, "groups"), json("POST", group)),
+  updateQuestGroup: (username: string, id: string, change: { name?: string; conditions?: PlanCheck[] | null }) =>
+    request<TrackingOverview>(quests(username, `groups/${id}`), json("PATCH", change)),
+  removeQuestGroup: (username: string, id: string, untrack = false) =>
+    request<TrackingOverview>(quests(username, `groups/${id}${untrack ? "?untrack=1" : ""}`), { method: "DELETE" }),
+  moveQuestGroup: (username: string, id: string, by: -1 | 1) => request<TrackingOverview>(quests(username, `groups/${id}/move`), json("POST", { by })),
   wiki: () => request<WikiStatus>("/api/wiki"),
   syncWiki: (full = false) => request<WikiStatus>("/api/wiki/sync", json("POST", { full })),
   send: sendMessage,
