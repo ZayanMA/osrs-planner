@@ -2,8 +2,8 @@ import { z } from "zod";
 import { getPlayer } from "./osrs/player.js";
 import { readWikiPage, searchWiki, wikiUrl } from "./osrs/wiki.js";
 import { lookupPrice } from "./osrs/prices.js";
-import { getTracking, QuestError, questGuide, questProgress, setActiveQuest, tickSteps } from "./quests.js";
-import { createPlan, editPlan, getPlan, listPlanViews, PlanEdit, savePlan, StepInput, viewPlan, type PlanView } from "./plans.js";
+import { createGroup, getTracking, QuestError, questGuide, questProgress, tickSteps, trackQuest, untrackQuest, updateGroup } from "./quests.js";
+import { Check, createPlan, editPlan, getPlan, listPlanViews, PlanEdit, savePlan, StepInput, viewPlan, type PlanView } from "./plans.js";
 import { SCHEMA } from "./wiki/db.js";
 import { mirrorAvailable, readWiki } from "./wiki/local.js";
 import { databaseAvailable, queryWikiDb } from "./wiki/query.js";
@@ -335,22 +335,31 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "quest_progress",
     description:
-      "The player's quest tracking: the quest they're doing now (set in the app's quest guide or with track_quest), its current step (the first one they haven't ticked off) " +
-      "with its dialogue options in order, location (coordinates; plane 0 is the ground floor), NPCs, items and its stage's items required, the next steps, how many are ticked, " +
-      "and whether their account shows the quest started or completed (Quest State Exporter or WikiSync). Use it first for \"what do I do next?\" mid-quest; cite guideUrl. " +
-      "If active is null they aren't tracking a quest: ask which one, or use quest_steps.",
-    schema: z.object({ username: username.optional().describe("Defaults to the player's") }),
+      "The player's tracked quests (they can do several at once; tracked in the app's quest guide or with track_quest), in order: " +
+      "the ones they can do now first, each with its current step (the first one not ticked off) in full for the first few: dialogue options in order, " +
+      "location (coordinates; plane 0 is the ground floor), NPCs, items, its stage's items required and the next steps; then quests whose group is waiting, with what it waits for " +
+      "(e.g. a level). Also each quest's group, how many steps are ticked, whether the account shows it started or completed (Quest State Exporter or WikiSync), and which are finished. " +
+      "Use it first for \"what do I do next?\": pick across quests, not only within one. quest narrows it to one quest. Cite guideUrl. " +
+      "If quests is empty they aren't tracking any: ask which one, or use quest_steps.",
+    schema: z.object({
+      username: username.optional().describe("Defaults to the player's"),
+      quest: z.string().min(1).optional().describe("Just this tracked quest"),
+    }),
     local: true,
-    run: async ({ username: name }, ctx) => {
+    run: async ({ username: name, quest }, ctx) => {
       const who = name ?? ctx.username;
       if (!who) return { data: { error: "No username: ask the player for their RSN." }, label: "Checked quest progress", detail: "No username" };
-      const progress = await questProgress(who, { upcoming: 3 });
-      const a = progress.active;
+      const progress = await questProgress(who, { upcoming: 3, quest });
+      const first = progress.quests[0];
       return {
         data: progress,
-        label: a ? `Checked ${who}'s progress in ${a.quest}` : `Checked ${who}'s quest tracking`,
-        detail: a ? `${a.done} / ${a.total} steps ticked${a.current ? `, on step ${a.current.id}` : ", every step ticked"}${a.status ? `; ${a.status} in game` : ""}` : "Not tracking a quest",
-        sources: a ? [{ title: `OSRS Wiki: ${a.quest}/Quick guide`, url: a.guideUrl }] : [],
+        label: quest && first ? `Checked ${who}'s progress in ${first.quest}` : `Checked ${who}'s tracked quests`,
+        detail: progress.quests.length
+          ? progress.quests.length === 1
+            ? `${first.done} / ${first.total} steps ticked${first.current ? `, on step ${first.current.id}` : ""}${first.status ? `; ${first.status} in game` : ""}`
+            : `${progress.quests.length} quests on the go${progress.finished.length ? `, ${progress.finished.length} finished` : ""}`
+          : progress.finished.length ? "Every tracked quest is finished" : "Not tracking a quest",
+        sources: progress.quests.slice(0, 4).map((q) => ({ title: `OSRS Wiki: ${q.quest}/Quick guide`, url: q.guideUrl })),
       };
     },
   }),
@@ -390,33 +399,62 @@ export const tools: PlannerTool[] = [
   defineTool({
     name: "track_quest",
     description:
-      "Change the player's quest tracking when they ask: start tracking a quest (it becomes the active one in the app's quest guide), stop (quest: null), " +
-      "or tick steps off as done (or not done) by their ids from quest_progress or quest_steps. Returns their progress as quest_progress does.",
+      "Change the player's quest tracking when they ask (\"I'm doing DS1\", \"track Monkey Madness too\", \"I've done the map pieces\", \"skip to the boat\"): " +
+      "start tracking a quest (they can track several), stop (untrack: true; ticks are kept), or tick steps off as done (or not done) by their ids from quest_progress or quest_steps; " +
+      "ticking also starts tracking. group puts the quest in a group by name (made if it doesn't exist, as a sub-group of parentGroup if given; null takes it out); " +
+      "groupConditions sets what the account needs before that group opens, as plan checks (e.g. [{\"type\":\"skill\",\"skill\":\"Attack\",\"level\":60}]). " +
+      "Only use groups when the player asks for them or a plan orders quests. Returns that quest's progress as quest_progress does.",
     schema: z.object({
       username: username.optional().describe("Defaults to the player's"),
-      quest: z.string().min(1).nullable().describe("Quest to track, or null to stop tracking"),
+      quest: z.string().min(1).describe("Quest title or alias"),
+      untrack: z.boolean().optional().describe("Stop tracking it"),
       done: z.array(z.string()).max(200).optional().describe("Step ids to tick off in that quest"),
       undone: z.array(z.string()).max(200).optional().describe("Step ids to untick"),
+      group: z.string().trim().min(1).max(80).nullable().optional().describe("Group to put it in, by name; null takes it out of its group"),
+      parentGroup: z.string().trim().min(1).max(80).optional().describe("For a new group: the group to make it a sub-group of"),
+      groupConditions: z.array(Check).max(6).optional().describe("The group's conditions; [] clears them"),
     }),
     local: true,
     writes: true,
-    run: async ({ username: name, quest, done, undone }, ctx) => {
+    run: async ({ username: name, quest, untrack, done, undone, group, parentGroup, groupConditions }, ctx) => {
       const who = name ?? ctx.username;
       if (!who) return { data: { error: "No username: ask the player for their RSN." }, label: "Tried to track a quest", detail: "No username" };
+      let title: string | null;
       try {
-        const title = await setActiveQuest(who, quest);
-        if (title && done?.length) await tickSteps(who, title, done, true);
-        if (title && undone?.length) await tickSteps(who, title, undone, false);
+        if (untrack) {
+          title = await untrackQuest(who, quest);
+          const progress = await questProgress(who);
+          return {
+            data: { untracked: title, ...progress },
+            label: title ? `Stopped tracking ${title} for ${who}` : `${quest} wasn't tracked`,
+            detail: `${progress.quests.length} quest${progress.quests.length === 1 ? "" : "s"} still tracked`,
+          };
+        }
+        title = await trackQuest(who, quest);
+        if (group) {
+          const groups = (await getTracking(who)).groups;
+          const existing = groups.find((g) => g.name.toLowerCase() === group.toLowerCase());
+          if (existing) {
+            await trackQuest(who, title, { group: existing.id });
+            if (groupConditions) await updateGroup(who, existing.id, { conditions: groupConditions });
+          } else {
+            await createGroup(who, { name: group, parent: parentGroup, conditions: groupConditions }, [title]);
+          }
+        } else if (group === null) {
+          await trackQuest(who, title, { group: null });
+        }
+        if (done?.length) await tickSteps(who, title, done, true);
+        if (undone?.length) await tickSteps(who, title, undone, false);
       } catch (err) {
         if (err instanceof QuestError) return { data: { error: err.message }, label: "Tried to track a quest", detail: err.message };
         throw err;
       }
-      const progress = await questProgress(who);
-      const a = progress.active;
+      const progress = await questProgress(who, { quest: title });
+      const q = progress.quests[0];
       return {
-        data: progress,
-        label: a ? `Tracking ${a.quest} for ${who}` : `Stopped tracking quests for ${who}`,
-        detail: a ? `${a.done} / ${a.total} steps ticked` : undefined,
+        data: q ? progress : { ...progress, note: `${title} is finished: every step is ticked, or the account shows it completed.` },
+        label: done?.length || undone?.length ? `Ticked steps in ${title} for ${who}` : `Tracking ${title} for ${who}`,
+        detail: q ? `${q.done} / ${q.total} steps ticked${q.group ? ` · ${q.group}` : ""}` : "Finished",
       };
     },
   }),

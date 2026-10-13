@@ -305,6 +305,16 @@ ${mazeImage}
 `;
 wiki.set("Dragon Slayer I/Quick guide", quickGuide("1Can you sell me a rune platebody?|3A dragon, that sounds like fun."), ["Quick guides"]);
 wiki.files.set("Melzar's Maze map.png", "maze map, version 1");
+// A second guide, so several quests can be tracked at once.
+wiki.set("Rune Mysteries/Quick guide", `{{Quick Guide}}
+==Walkthrough==
+===Start===
+{{Checklist|
+*Talk to [[Duke Horacio]] in [[Lumbridge Castle]].
+*Take the air talisman to the [[Oracle]].
+*'''Congratulations, quest complete!'''
+}}
+`, ["Quick guides"]);
 wiki.redirect("DS1", "Dragon Slayer I");
 wiki.redirect("Green dragons", "Green dragon");
 wiki.redirect("Whip", "Abyssal whip");
@@ -435,7 +445,7 @@ try {
   console.log("Full sync of the fake wiki");
   await syncWiki({ full: true });
   await checkConsistent();
-  check(query("SELECT 1 FROM pages").length === 15 + FILLERS, "every content page is in the database");
+  check(query("SELECT 1 FROM pages").length === 16 + FILLERS, "every content page is in the database");
   const methods = query<{ method: string; min_level: number; max_level: number | null; xp_rate: number | null }>(
     "SELECT method, min_level, max_level, xp_rate FROM training_methods WHERE skill = 'Agility' ORDER BY min_level, method");
   check(methods.length === 5, `Agility training has 5 methods (got ${methods.length})`);
@@ -506,18 +516,86 @@ try {
   check(dsGuide?.quest === "Dragon Slayer I" && dsGuide.total === 5, "a guide is found by alias");
   check(JSON.stringify(horacio?.location) === JSON.stringify({ title: "Duke Horacio", x: 3210, y: 3222, plane: 1 }) && horacio?.npcs.join() === "Duke Horacio",
     `a step's location is its NPC's coordinates (got ${JSON.stringify(horacio?.location)}, npcs ${horacio?.npcs})`);
-  check(await quests.setActiveQuest("Some Player", "DS1") === "Dragon Slayer I", "tracking starts with the quest's title");
+  check(await quests.trackQuest("Some Player", "DS1") === "Dragon Slayer I", "tracking starts with the quest's title");
   await quests.tickSteps("Some Player", "Dragon Slayer I", ["2", "1"], true);
   await quests.tickSteps("Some Player", "Dragon Slayer I", ["2"], false);
   await quests.tickSteps("some_player", "Dragon Slayer I", ["2"], true);
   await quests.tickSteps("Some Player", "DS1", ["99"], true).then(() => fail("an unknown step is refused"), (err) => check(err instanceof quests.QuestError, "an unknown step is refused"));
-  const tracked = JSON.parse(await readFile(path.join(tmp, "quest-tracking", "some-player.json"), "utf8")) as import("../quests.js").QuestTracking;
-  check(tracked.active === "Dragon Slayer I" && tracked.quests["Dragon Slayer I"].done.join() === "1,2", `ticks are saved in data/, in guide order (got ${JSON.stringify(tracked)})`);
+  const trackingFile = (name: string) => path.join(tmp, "quest-tracking", `${name}.json`);
+  const tracked = JSON.parse(await readFile(trackingFile("some-player"), "utf8")) as import("../quests.js").QuestTracking;
+  check(tracked.tracked.map((q) => q.quest).join() === "Dragon Slayer I" && tracked.quests["Dragon Slayer I"].done.join() === "1,2", `ticks are saved in data/, in guide order (got ${JSON.stringify(tracked)})`);
   const { runTool } = await import("../tools.js");
   const toolRun = await runTool("quest_progress", {}, { username: "Some Player" });
   const progress = JSON.parse(toolRun.output) as import("../quests.js").QuestProgress;
-  check(progress.active?.current?.id === "3" && progress.active.current.location?.title === "Duke Horacio" && progress.active.upcoming[0]?.id === "4" && progress.active.done === 2,
+  const ds = progress.quests[0];
+  check(ds?.current !== null && ds.current.id === "3" && "location" in ds.current && ds.current.location?.title === "Duke Horacio" && ds.upcoming?.[0]?.id === "4" && ds.done === 2,
     `quest_progress gives the first unticked step with its location (got ${toolRun.output.slice(0, 300)})`);
+
+  console.log("Several tracked quests and groups");
+  // A file from before several quests could be tracked: its active quest becomes the first tracked one.
+  await writeFile(trackingFile("old-timer"), JSON.stringify({ username: "Old Timer", active: "Dragon Slayer I", quests: { "Dragon Slayer I": { done: ["1"], startedAt: "2026-10-01T00:00:00Z", updatedAt: "2026-10-01T00:00:00Z" } } }));
+  const migrated = await quests.getTracking("old timer");
+  check(migrated.tracked.length === 1 && migrated.tracked[0].quest === "Dragon Slayer I" && migrated.tracked[0].addedAt === "2026-10-01T00:00:00Z" && migrated.groups.length === 0
+    && migrated.quests["Dragon Slayer I"].done.join() === "1", `an old file's active quest becomes the first tracked quest, ticks kept (got ${JSON.stringify(migrated)})`);
+  await quests.trackQuest("Old Timer", "Rune Mysteries");
+  const rewritten = JSON.parse(await readFile(trackingFile("old-timer"), "utf8"));
+  check(!("active" in rewritten) && rewritten.tracked.map((q: { quest: string }) => q.quest).join() === "Dragon Slayer I,Rune Mysteries", "the next save writes the new format");
+  check(quests.migrateTracking({ username: "x", active: null, quests: {} }).tracked.length === 0, "an old file tracking nothing migrates to an empty list");
+
+  // Two quests at once, each with its own ticks; ticking a quest that isn't tracked starts tracking it.
+  await quests.tickSteps("Multi", "Rune Mysteries", ["1"], true);
+  await quests.trackQuest("Multi", "DS1");
+  await Promise.all([quests.tickSteps("Multi", "DS1", ["1"], true), quests.tickSteps("Multi", "DS1", ["2"], true), quests.tickSteps("Multi", "Rune Mysteries", ["2"], true)]);
+  const asAccount = (levels: Record<string, number>, inProgress: string[] = [], completed: string[] = []) =>
+    ({ username: "Multi", levels, combatLevel: 3, sources: { quests: "quest-state-exporter" }, quests: { completed, inProgress, notStarted: [] } }) as unknown as Player;
+  let view = await quests.trackingOverview("Multi", { player: asAccount({}) });
+  check(view.quests.map((q) => `${q.quest}@${q.current?.id}`).join() === "Rune Mysteries@3,Dragon Slayer I@3" && view.groups.length === 0,
+    `each tracked quest keeps its own ticks and current step, in the order tracked, even when saved at once (got ${view.quests.map((q) => `${q.quest}@${q.current?.id}`)})`);
+  await quests.untrackQuest("Multi", "Rune Mysteries");
+  await quests.trackQuest("Multi", "Rune Mysteries");
+  view = await quests.trackingOverview("Multi", { player: asAccount({}, ["Rune Mysteries", "Dragon Slayer I", "Cook's Assistant"]) });
+  check(view.quests.find((q) => q.quest === "Rune Mysteries")?.done === 2, "untracking keeps a quest's ticks for when it's tracked again");
+  check(view.inGame.length === 0 && view.quests.find((q) => q.quest === "Rune Mysteries")?.status === "in progress", "quests started in game and already tracked aren't offered again");
+  await quests.untrackQuest("Multi", "Rune Mysteries");
+  view = await quests.trackingOverview("Multi", { player: asAccount({}, ["Rune Mysteries", "Cook's Assistant"]) });
+  check(view.inGame.join() === "Rune Mysteries", `a quest started in game but not tracked is offered, if it has a guide (got ${view.inGame})`);
+
+  // A group with a sub-group that waits on a level.
+  const vorkath = await quests.createGroup("Multi", { name: "Vorkath" }, ["DS1"]);
+  const later = await quests.createGroup("Multi", { name: "After 60 Attack", parent: "vorkath", conditions: [{ type: "skill", skill: "Attack", level: 60 }] }, ["Rune Mysteries"]);
+  await quests.createGroup("Multi", { name: "Deeper", parent: later.id }).then(() => fail("groups only nest one level"), (err) => check(err instanceof quests.QuestError, "groups only nest one level"));
+  view = await quests.trackingOverview("Multi", { player: asAccount({ Attack: 52 }) });
+  const sub = view.groups.find((g) => g.id === later.id);
+  check(sub?.parent === vorkath.id && sub.state === "waiting" && sub.waitingFor.join() === "60 Attack (you have 52)" && view.groups.find((g) => g.id === vorkath.id)?.state === "open",
+    `a sub-group whose condition isn't met waits, with the reason (got ${JSON.stringify(sub)})`);
+  view = await quests.trackingOverview("Multi", { player: asAccount({ Attack: 60 }) });
+  check(view.groups.every((g) => g.state === "open"), "it opens once the account meets it");
+  view = await quests.trackingOverview("Multi", { player: asAccount({ Attack: 60 }, [], ["Rune Mysteries"]) });
+  check(view.groups.find((g) => g.id === later.id)?.state === "done" && view.groups.find((g) => g.id === vorkath.id)?.state === "open"
+    && view.quests.find((q) => q.quest === "Rune Mysteries")?.finished === true, "a group whose quests are completed in game is done; its parent isn't until all of its quests are");
+  const waitingRun = JSON.parse((await runTool("quest_progress", {}, { username: "Multi" })).output) as import("../quests.js").QuestProgress;
+  check(waitingRun.quests.length === 2 && waitingRun.quests[0].quest === "Dragon Slayer I" && waitingRun.quests[0].group === "Vorkath" && waitingRun.quests[1].group === "Vorkath > After 60 Attack",
+    `quest_progress lists every tracked quest with its group (got ${JSON.stringify(waitingRun.quests.map((q) => [q.quest, q.group, q.waitingFor]))})`);
+
+  // Taking quests out: a removed sub-group's quests move up into its parent, and empty groups go.
+  await quests.removeGroup("Multi", later.id);
+  let file = await quests.getTracking("Multi");
+  check(file.groups.map((g) => g.name).join() === "Vorkath" && file.tracked.every((q) => q.group === vorkath.id), "removing a sub-group moves its quests into the parent");
+  await quests.trackQuest("Multi", "DS1", { group: null });
+  await quests.trackQuest("Multi", "Rune Mysteries", { group: null });
+  file = await quests.getTracking("Multi");
+  check(file.groups.length === 0 && file.tracked.length === 2, "a group with nothing left in it goes, leaving the flat list");
+  await quests.trackQuest("Multi", "Rune Mysteries", { group: "No such group" }).then(() => fail("an unknown group is refused"), (err) => check(err instanceof quests.QuestError, "an unknown group is refused"));
+
+  // The AI's tool makes a group by name, with a condition.
+  const grouped = await runTool("track_quest", { quest: "Rune Mysteries", group: "Later", groupConditions: [{ type: "combat", level: 40 }] }, { username: "Multi" });
+  file = await quests.getTracking("Multi");
+  check(grouped.ok && file.groups.length === 1 && file.groups[0].name === "Later" && file.groups[0].conditions?.[0].type === "combat"
+    && file.tracked.find((q) => q.quest === "Rune Mysteries")?.group === file.groups[0].id, `track_quest puts a quest in a new group with a condition (got ${grouped.output.slice(0, 200)})`);
+  const ticked = await runTool("track_quest", { quest: "DS1", done: ["3", "4"] }, { username: "Multi" });
+  check(ticked.ok && (await quests.getTracking("Multi")).quests["Dragon Slayer I"].done.join() === "1,2,3,4", "track_quest ticks steps off");
+  await runTool("track_quest", { quest: "Rune Mysteries", untrack: true }, { username: "Multi" });
+  check((await quests.getTracking("Multi")).tracked.map((q) => q.quest).join() === "Dragon Slayer I", "track_quest stops tracking a quest");
   const asPlayer = (completed: string[] | null) => ({ quests: completed && { completed, inProgress: [], notStarted: [] } }) as Player;
   check(quests.questStatus(asPlayer(["Dragon slayer I"]), "Dragon Slayer I") === "completed" && quests.questStatus(asPlayer(null), "Dragon Slayer I") === null,
     "the account's quest data says whether the quest is done");

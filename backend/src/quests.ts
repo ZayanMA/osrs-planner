@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { config } from "./config.js";
 import { getPlayer, type Player } from "./osrs/player.js";
+import { checkLabel, evaluateCheck, type Check } from "./plans.js";
 import { dbPath, type PlacePoint } from "./wiki/db.js";
 import { findPage, readWiki } from "./wiki/local.js";
 import { PLACES_FILE, QUEST_FILES, WIKI_DIR } from "./wiki/mirror.js";
@@ -11,8 +13,9 @@ import type { QuestStage, QuestStep, QuestSteps } from "./wiki/questGuide.js";
 
 /**
  * Quest guides from the mirror's steps.json, with each step's pages sorted into NPCs, items and places
- * and its location looked up in places.json; and the player's quest tracking: which quest they're on
- * and the steps they've ticked off, saved per player under data/quest-tracking.
+ * and its location looked up in places.json; and the player's quest tracking: the quests they're doing,
+ * in optional groups that open once the account meets their conditions, and the steps they've ticked
+ * off, saved per player under data/quest-tracking.
  */
 
 export interface StepLocation extends PlacePoint {
@@ -142,24 +145,59 @@ export async function questImage(quest: string, file: string): Promise<string | 
 
 // --- Tracking -----------------------------------------------------------------------------------
 
+export interface TrackedQuest {
+  /** The quest's wiki title. */
+  quest: string;
+  /** The group it's in, by id; quests in the flat list have none. */
+  group?: string;
+  /** The plan that added it, and that plan's step for the quest. */
+  plan?: { id: string; step: string };
+  addedAt: string;
+}
+
+export interface QuestGroup {
+  id: string;
+  name: string;
+  /** The group this is a sub-group of. One level of nesting only. */
+  parent?: string;
+  /** What the account must have before the group opens ("after 60 Attack"), as plan steps check it. */
+  conditions?: Check[];
+  /** The plan the group was made from. */
+  plan?: string;
+}
+
 export interface QuestTracking {
   username: string;
-  /** The quest being played now, by its wiki title. */
-  active: string | null;
-  /** Steps ticked by hand, per quest. */
+  /** Tracked quests, in the order they're shown. */
+  tracked: TrackedQuest[];
+  /** Groups in order; a sub-group shows inside its parent. */
+  groups: QuestGroup[];
+  /** Steps ticked by hand, per quest; kept when a quest stops being tracked. */
   quests: Record<string, { done: string[]; startedAt: string; updatedAt: string }>;
 }
+
+/** What's on disk: files from before several quests could be tracked have one `active` quest instead of `tracked`. */
+type StoredTracking = Partial<QuestTracking> & { username: string; active?: string | null };
 
 const trackingDir = path.join(config.dataDir, "quest-tracking");
 /** One file per account, named loosely so "Some Player" and "some_player" share it. */
 const trackingFile = (username: string) => path.join(trackingDir, `${username.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "_"}.json`);
 
+/** Brings an older file up to date: its active quest becomes the first tracked quest. */
+export function migrateTracking(raw: StoredTracking): QuestTracking {
+  const quests = raw.quests ?? {};
+  const tracked = Array.isArray(raw.tracked)
+    ? raw.tracked
+    : raw.active ? [{ quest: raw.active, addedAt: quests[raw.active]?.startedAt ?? new Date().toISOString() }] : [];
+  return { username: raw.username, tracked, groups: raw.groups ?? [], quests };
+}
+
 export async function getTracking(username: string): Promise<QuestTracking> {
   try {
-    return JSON.parse(await readFile(trackingFile(username), "utf8")) as QuestTracking;
+    return migrateTracking(JSON.parse(await readFile(trackingFile(username), "utf8")) as StoredTracking);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-    return { username, active: null, quests: {} };
+    return { username, tracked: [], groups: [], quests: {} };
   }
 }
 
@@ -171,44 +209,201 @@ async function saveTracking(t: QuestTracking): Promise<void> {
   await rename(`${file}.tmp`, file);
 }
 
-export class QuestError extends Error {}
-
-/** Starts tracking a quest (and makes it the active one), or stops with null. Returns the quest's title. */
-export async function setActiveQuest(username: string, quest: string | null): Promise<string | null> {
-  const t = await getTracking(username);
-  if (quest === null) {
-    t.active = null;
-  } else {
-    const found = await locateGuide(quest);
-    if (!found) throw new QuestError(`There's no quick guide for "${quest}" in the local wiki copy.`);
-    t.active = found.title;
-    const now = new Date().toISOString();
-    t.quests[found.title] ??= { done: [], startedAt: now, updatedAt: now };
-  }
-  await saveTracking(t);
-  return t.active;
+/** Drops groups with nothing left in them, and references to groups that are gone. */
+function prune(t: QuestTracking) {
+  const ids = new Set(t.groups.map((g) => g.id));
+  for (const q of t.tracked) if (q.group && !ids.has(q.group)) delete q.group;
+  const used = new Set(t.tracked.flatMap((q) => (q.group ? [q.group] : [])));
+  for (const g of t.groups) if (g.parent && used.has(g.id)) used.add(g.parent);
+  t.groups = t.groups.filter((g) => used.has(g.id));
+  for (const g of t.groups) if (g.parent && !t.groups.some((p) => p.id === g.parent)) delete g.parent;
 }
 
-/** Ticks steps off (or back on) in a quest, by id; unknown ids are refused. Returns the quest's title. */
+const queues = new Map<string, Promise<unknown>>();
+
+/** Reads, changes and saves a player's tracking, one change at a time per player, so the guide and the AI can't overwrite each other. */
+async function update<T>(username: string, change: (t: QuestTracking) => T | Promise<T>): Promise<T> {
+  const file = trackingFile(username);
+  const run = (queues.get(file) ?? Promise.resolve()).then(async () => {
+    const t = await getTracking(username);
+    const result = await change(t);
+    prune(t);
+    await saveTracking(t);
+    return result;
+  });
+  queues.set(file, run.catch(() => undefined));
+  return run;
+}
+
+export class QuestError extends Error {}
+
+const now = () => new Date().toISOString();
+const GROUP_ID = /^[\w-]{1,40}$/;
+
+/** The quest's title, if the mirror has a quick guide for it. */
+async function guideTitle(quest: string): Promise<string> {
+  const found = await locateGuide(quest);
+  if (!found) throw new QuestError(`There's no quick guide for "${quest}" in the local wiki copy.`);
+  return found.title;
+}
+
+function findGroup(t: QuestTracking, group: string): QuestGroup {
+  const g = t.groups.find((x) => x.id === group) ?? t.groups.find((x) => key(x.name) === key(group));
+  if (!g) throw new QuestError(`There's no quest group "${group}"${t.groups.length ? `; the groups are ${t.groups.map((x) => `"${x.name}"`).join(", ")}` : ""}.`);
+  return g;
+}
+
+export interface TrackOptions {
+  /** The group to put it in (id or name); null takes it out of its group. */
+  group?: string | null;
+  /** Put it just ahead of this tracked quest, in the same group unless group says otherwise: for a missing prerequisite. */
+  before?: string;
+  plan?: { id: string; step: string };
+}
+
+/** Starts tracking a quest, or moves a tracked one into or out of a group. Returns the quest's title. */
+export async function trackQuest(username: string, quest: string, opts: TrackOptions = {}): Promise<string> {
+  const title = await guideTitle(quest);
+  const before = opts.before && (await locateGuide(opts.before))?.title;
+  return update(username, (t) => {
+    const group = opts.group ? findGroup(t, opts.group).id : opts.group;
+    let entry = t.tracked.find((q) => q.quest === title);
+    if (!entry) {
+      entry = { quest: title, addedAt: now() };
+      const at = before ? t.tracked.findIndex((q) => q.quest === before) : -1;
+      if (at >= 0 && t.tracked[at].group && group === undefined) entry.group = t.tracked[at].group;
+      t.tracked.splice(at < 0 ? t.tracked.length : at, 0, entry);
+      t.quests[title] ??= { done: [], startedAt: now(), updatedAt: now() };
+    }
+    if (group) entry.group = group;
+    else if (group === null) delete entry.group;
+    if (opts.plan) entry.plan = opts.plan;
+    return title;
+  });
+}
+
+/** Stops tracking a quest; its ticks are kept. Returns its title, or null if it wasn't tracked. */
+export async function untrackQuest(username: string, quest: string): Promise<string | null> {
+  const title = (await locateGuide(quest))?.title ?? quest;
+  return update(username, (t) => {
+    const was = t.tracked.length;
+    t.tracked = t.tracked.filter((q) => key(q.quest) !== key(title));
+    return t.tracked.length < was ? title : null;
+  });
+}
+
+/** Swaps a tracked quest with its neighbour in the same group (or the flat list). */
+export async function moveQuest(username: string, quest: string, by: -1 | 1): Promise<void> {
+  await update(username, (t) => {
+    const at = t.tracked.findIndex((q) => key(q.quest) === key(quest));
+    if (at < 0) throw new QuestError(`"${quest}" isn't tracked.`);
+    const group = t.tracked[at].group;
+    const peers = t.tracked.map((q, i) => ({ q, i })).filter(({ q }) => q.group === group).map(({ i }) => i);
+    const to = peers[peers.indexOf(at) + by];
+    if (to !== undefined) [t.tracked[at], t.tracked[to]] = [t.tracked[to], t.tracked[at]];
+  });
+}
+
+export interface GroupInput {
+  name: string;
+  /** A top-level group (id or name) to make this a sub-group of. */
+  parent?: string;
+  conditions?: Check[];
+  plan?: string;
+}
+
+/** Makes a group and puts the given quests in it (tracking them if they aren't yet). */
+export async function createGroup(username: string, input: GroupInput, quests: string[] = []): Promise<QuestGroup> {
+  const titles = await Promise.all(quests.map(guideTitle));
+  return update(username, (t) => {
+    const parent = input.parent ? findGroup(t, input.parent) : undefined;
+    if (parent?.parent) throw new QuestError(`"${parent.name}" is already a sub-group; groups only go one level deep.`);
+    const group: QuestGroup = {
+      id: randomUUID().slice(0, 8),
+      name: input.name.trim().slice(0, 80) || "Group",
+      ...(parent ? { parent: parent.id } : {}),
+      ...(input.conditions?.length ? { conditions: input.conditions } : {}),
+      ...(input.plan ? { plan: input.plan } : {}),
+    };
+    // Sub-groups go after their parent's other sub-groups; top-level groups at the end.
+    const last = parent ? t.groups.reduce((at, g, i) => (g.id === parent.id || g.parent === parent.id ? i : at), -1) : -1;
+    t.groups.splice(last < 0 ? t.groups.length : last + 1, 0, group);
+    for (const title of titles) {
+      const entry = t.tracked.find((q) => q.quest === title);
+      if (entry) entry.group = group.id;
+      else t.tracked.push({ quest: title, group: group.id, addedAt: now() });
+      t.quests[title] ??= { done: [], startedAt: now(), updatedAt: now() };
+    }
+    return group;
+  });
+}
+
+/** Renames a group or changes its conditions (null clears them). */
+export async function updateGroup(username: string, id: string, change: { name?: string; conditions?: Check[] | null }): Promise<QuestGroup> {
+  return update(username, (t) => {
+    const g = findGroup(t, id);
+    if (change.name?.trim()) g.name = change.name.trim().slice(0, 80);
+    if (change.conditions === null || change.conditions?.length === 0) delete g.conditions;
+    else if (change.conditions) g.conditions = change.conditions;
+    return { ...g };
+  });
+}
+
+/**
+ * Removes a group and its sub-groups. Their quests stop being tracked with untrack, otherwise they
+ * move up: out of a sub-group into its parent, out of a top-level group into the flat list.
+ */
+export async function removeGroup(username: string, id: string, untrack = false): Promise<void> {
+  await update(username, (t) => {
+    const g = findGroup(t, id);
+    const gone = new Set([g.id, ...t.groups.filter((s) => s.parent === g.id).map((s) => s.id)]);
+    if (untrack) t.tracked = t.tracked.filter((q) => !q.group || !gone.has(q.group));
+    for (const q of t.tracked) {
+      if (!q.group || !gone.has(q.group)) continue;
+      if (g.parent) q.group = g.parent;
+      else delete q.group;
+    }
+    t.groups = t.groups.filter((x) => !gone.has(x.id));
+  });
+}
+
+/** Swaps a group with its neighbour among its siblings. */
+export async function moveGroup(username: string, id: string, by: -1 | 1): Promise<void> {
+  await update(username, (t) => {
+    const g = findGroup(t, id);
+    const peers = t.groups.map((x, i) => ({ x, i })).filter(({ x }) => x.parent === g.parent).map(({ i }) => i);
+    const at = t.groups.indexOf(g);
+    const to = peers[peers.indexOf(at) + by];
+    if (to !== undefined) [t.groups[at], t.groups[to]] = [t.groups[to], t.groups[at]];
+  });
+}
+
+export const isGroupId = (id: string) => GROUP_ID.test(id);
+
+/**
+ * Ticks steps off (or back on) in a quest, by id; unknown ids are refused. Ticking a step off in a quest
+ * that isn't tracked starts tracking it. Returns the quest's title.
+ */
 export async function tickSteps(username: string, quest: string, steps: string[], done: boolean): Promise<string> {
   const guide = await questGuide(quest);
   if (!guide) throw new QuestError(`There's no quick guide for "${quest}" in the local wiki copy.`);
   const ids = new Set(guide.stages.flatMap((s) => s.steps.map((st) => st.id)));
   const unknown = steps.filter((s) => !ids.has(s));
   if (unknown.length) throw new QuestError(`${guide.quest}'s guide has no step ${unknown.join(", ")}; its steps are 1 to ${guide.total}.`);
-  const t = await getTracking(username);
-  const now = new Date().toISOString();
-  const q = (t.quests[guide.quest] ??= { done: [], startedAt: now, updatedAt: now });
-  const set = new Set(q.done);
-  for (const s of steps) {
-    if (done) set.add(s);
-    else set.delete(s);
-  }
-  // Kept in guide order, so the file reads naturally.
-  q.done = [...ids].filter((id) => set.has(id));
-  q.updatedAt = now;
-  await saveTracking(t);
-  return guide.quest;
+  return update(username, (t) => {
+    const at = now();
+    const q = (t.quests[guide.quest] ??= { done: [], startedAt: at, updatedAt: at });
+    const set = new Set(q.done);
+    for (const s of steps) {
+      if (done) set.add(s);
+      else set.delete(s);
+    }
+    // Kept in guide order, so the file reads naturally.
+    q.done = [...ids].filter((id) => set.has(id));
+    q.updatedAt = at;
+    if (done && !t.tracked.some((x) => x.quest === guide.quest)) t.tracked.push({ quest: guide.quest, addedAt: at });
+    return guide.quest;
+  });
 }
 
 // --- Progress -----------------------------------------------------------------------------------
@@ -228,51 +423,175 @@ export function questStatus(player: Player | null, quest: string): QuestStatus |
   return null;
 }
 
-export interface QuestProgress {
-  username: string;
-  active: {
-    quest: string;
-    guideUrl: string;
-    questUrl?: string;
-    /** From the account's live quest data (Quest State Exporter or WikiSync), null without it. */
-    status: QuestStatus | null;
-    statusSource: Player["sources"]["quests"];
-    done: number;
-    total: number;
-    /** The first step not ticked off, with the stage it's in; null once every step is ticked. */
-    current: (StepView & { stage: { path: string; itemsRequired: string[]; recommended: string[]; notes: string[] } }) | null;
-    /** The steps after it. */
-    upcoming: { id: string; text: string }[];
-  } | null;
-  /** Every quest with ticked steps or that was started here. */
-  tracked: { quest: string; done: number; updatedAt: string }[];
+export type GroupState = "open" | "waiting" | "done";
+
+export interface GroupView extends QuestGroup {
+  /** waiting: a condition isn't met yet (or its parent's isn't). done: every quest in it is finished. */
+  state: GroupState;
+  /** The conditions not met yet, in words: "60 Attack (you have 52)". */
+  waitingFor: string[];
 }
 
-/** The player's active quest with its current step, and how far through their other tracked quests they are. */
-export async function questProgress(username: string, opts: { player?: Player | null; upcoming?: number } = {}): Promise<QuestProgress> {
-  const t = await getTracking(username);
-  const tracked = Object.entries(t.quests).map(([quest, q]) => ({ quest, done: q.done.length, updatedAt: q.updatedAt }))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  if (!t.active) return { username, active: null, tracked };
-  const guide = await questGuide(t.active, new Set(t.quests[t.active]?.done ?? []));
-  if (!guide) return { username, active: null, tracked };
-  const player = opts.player !== undefined ? opts.player : await getPlayer(username).catch(() => null);
+export interface TrackedQuestView extends TrackedQuest {
+  done: number;
+  total: number;
+  /** The first step not ticked off; null once every step is. */
+  current: { id: string; text: string; location?: StepLocation } | null;
+  /** From the account's live quest data (Quest State Exporter or WikiSync), null without it. */
+  status: QuestStatus | null;
+  /** Every step ticked, or the account shows it completed. */
+  finished: boolean;
+}
 
-  const steps = guide.stages.flatMap((stage) => stage.steps.map((step) => ({ step, stage })));
-  const at = steps.findIndex((s) => !s.step.done);
-  const current = at === -1 ? null : steps[at];
+export interface TrackingOverview {
+  username: string;
+  quests: TrackedQuestView[];
+  groups: GroupView[];
+  /** Quests the account shows started that aren't tracked (ones with a quick guide), by their wiki titles. */
+  inGame: string[];
+  /** Where the account's quest data came from; null without any. */
+  questData: Player["sources"]["quests"];
+}
+
+interface Loaded {
+  overview: TrackingOverview;
+  guides: Map<string, GuideView>;
+}
+
+/** Each condition the account doesn't meet, in words. Ones that can't be checked (no quest data) don't hold a group back. */
+async function unmet(conditions: Check[], player: Player | null): Promise<string[]> {
+  const results = await Promise.all(conditions.map(async (c) => ({ c, e: await evaluateCheck(c, player) })));
+  return results.filter((r) => r.e.status === "unmet").map((r) => (r.e.current !== undefined ? `${checkLabel(r.c)} (you have ${r.e.current})` : checkLabel(r.c)));
+}
+
+async function load(username: string, player: Player | null): Promise<Loaded> {
+  const t = await getTracking(username);
+  const guides = new Map<string, GuideView>();
+  const quests = (await Promise.all(t.tracked.map(async (q): Promise<TrackedQuestView | null> => {
+    const guide = await questGuide(q.quest, new Set(t.quests[q.quest]?.done ?? []));
+    if (!guide) return null; // The guide went from the wiki copy; the quest stays in the file in case it comes back.
+    guides.set(guide.quest, guide);
+    const steps = guide.stages.flatMap((s) => s.steps);
+    const step = steps.find((s) => !s.done);
+    const done = steps.length - steps.filter((s) => !s.done).length;
+    const status = questStatus(player, guide.quest);
+    return {
+      ...q, done, total: guide.total, status,
+      current: step ? { id: step.id, text: step.text, ...(step.location ? { location: step.location } : {}) } : null,
+      finished: status === "completed" || (guide.total > 0 && done === guide.total),
+    };
+  }))).filter((q): q is TrackedQuestView => q !== null);
+
+  const groups: GroupView[] = await Promise.all(t.groups.map(async (g) => {
+    const waitingFor = await unmet(g.conditions ?? [], player);
+    return { ...g, state: waitingFor.length ? "waiting" : "open", waitingFor } as GroupView;
+  }));
+  for (const g of groups) {
+    const parent = groups.find((p) => p.id === g.parent);
+    // A sub-group waits while its parent does.
+    if (parent?.state === "waiting" && g.state === "open") g.state = "waiting";
+    const members = quests.filter((q) => q.group === g.id || groups.some((s) => s.parent === g.id && s.id === q.group));
+    if (members.length && members.every((q) => q.finished)) g.state = "done";
+  }
+
+  const tracked = new Set(quests.map((q) => key(q.quest)));
+  const started = (player?.quests?.inProgress ?? []).filter((q) => !tracked.has(key(q)));
+  const inGame = (await Promise.all(started.map(async (q) => (await locateGuide(q))?.title))).filter((q): q is string => !!q && !tracked.has(key(q)));
   return {
-    username,
-    active: {
-      quest: guide.quest, guideUrl: guide.url, ...(guide.questUrl ? { questUrl: guide.questUrl } : {}),
-      status: questStatus(player, guide.quest), statusSource: player?.sources.quests ?? null,
-      done: steps.filter((s) => s.step.done).length, total: guide.total,
-      current: current && {
-        ...current.step,
-        stage: { path: current.stage.path, itemsRequired: current.stage.itemsRequired, recommended: current.stage.recommended, notes: current.stage.notes },
-      },
-      upcoming: at === -1 ? [] : steps.slice(at + 1, at + 1 + (opts.upcoming ?? 2)).map((s) => ({ id: s.step.id, text: s.step.text })),
-    },
-    tracked,
+    overview: { username: t.username, quests, groups, inGame: [...new Set(inGame)], questData: player?.sources.quests ?? null },
+    guides,
+  };
+}
+
+const lookUp = (username: string) => getPlayer(username).catch(() => null);
+
+/** A quest's guide ticked as far as the player has got, and whether they track it. */
+export async function playerGuide(username: string, quest: string): Promise<(GuideView & { tracked: boolean }) | null> {
+  const [t, plain] = await Promise.all([getTracking(username), questGuide(quest)]);
+  if (!plain) return null;
+  const done = new Set(t.quests[plain.quest]?.done ?? []);
+  return {
+    ...plain,
+    stages: plain.stages.map((s) => ({ ...s, steps: s.steps.map((st) => ({ ...st, done: done.has(st.id) })) })),
+    tracked: t.tracked.some((q) => q.quest === plain.quest),
+  };
+}
+
+/** The player's tracked quests with their current steps, their groups and whether each is open, and quests started in game but not tracked. */
+export async function trackingOverview(username: string, opts: { player?: Player | null } = {}): Promise<TrackingOverview> {
+  return (await load(username, opts.player !== undefined ? opts.player : await lookUp(username))).overview;
+}
+
+/** The group a quest's in, as "Group > Sub-group". */
+function groupPath(groups: GroupView[], id: string | undefined): string | undefined {
+  const g = groups.find((x) => x.id === id);
+  if (!g) return undefined;
+  const parent = groups.find((x) => x.id === g.parent);
+  return parent ? `${parent.name} > ${g.name}` : g.name;
+}
+
+type CurrentStep = StepView & { stage: { path: string; itemsRequired: string[]; recommended: string[]; notes: string[] } };
+
+export interface QuestProgressEntry {
+  quest: string;
+  /** The group it's in, as "Group > Sub-group". */
+  group?: string;
+  /** Its group isn't open yet: the conditions still to meet. */
+  waitingFor?: string[];
+  guideUrl: string;
+  questUrl?: string;
+  status: QuestStatus | null;
+  done: number;
+  total: number;
+  /** The first step not ticked off: in full for the quests worked on now, just its id and text for the rest. */
+  current: CurrentStep | { id: string; text: string } | null;
+  /** The steps after it, for the quests worked on now. */
+  upcoming?: { id: string; text: string }[];
+}
+
+export interface QuestProgress {
+  username: string;
+  statusSource: Player["sources"]["quests"];
+  /** Unfinished tracked quests in order: ones that can be done now first, then ones whose group is waiting. */
+  quests: QuestProgressEntry[];
+  /** Tracked quests that are finished. */
+  finished: string[];
+}
+
+/** How many quests quest_progress describes in full; the rest get their current step's text. */
+const IN_FULL = 4;
+
+/** Every tracked quest with its current step (in full for the first few that can be done now), and which groups are waiting on what. */
+export async function questProgress(username: string, opts: { player?: Player | null; upcoming?: number; quest?: string } = {}): Promise<QuestProgress> {
+  const player = opts.player !== undefined ? opts.player : await lookUp(username);
+  const { overview, guides } = await load(username, player);
+  const focus = opts.quest ? (await locateGuide(opts.quest))?.title ?? opts.quest : undefined;
+  const waiting = (q: TrackedQuestView) => overview.groups.find((g) => g.id === q.group)?.state === "waiting";
+  const unfinished = overview.quests.filter((q) => !q.finished && (!focus || key(q.quest) === key(focus)));
+  const ordered = [...unfinished.filter((q) => !waiting(q)), ...unfinished.filter(waiting)];
+  let full = 0;
+  return {
+    username: overview.username,
+    statusSource: overview.questData,
+    quests: ordered.map((q): QuestProgressEntry => {
+      const guide = guides.get(q.quest)!;
+      const group = overview.groups.find((g) => g.id === q.group);
+      const base = {
+        quest: q.quest, ...(group ? { group: groupPath(overview.groups, group.id) } : {}),
+        ...(group?.state === "waiting" ? { waitingFor: group.waitingFor.length ? group.waitingFor : overview.groups.find((p) => p.id === group.parent)?.waitingFor ?? [] } : {}),
+        guideUrl: guide.url, ...(guide.questUrl ? { questUrl: guide.questUrl } : {}), status: q.status, done: q.done, total: q.total,
+      };
+      const steps = guide.stages.flatMap((stage) => stage.steps.map((step) => ({ step, stage })));
+      const at = steps.findIndex((s) => !s.step.done);
+      if (at === -1) return { ...base, current: null };
+      if (waiting(q) || full++ >= IN_FULL) return { ...base, current: { id: steps[at].step.id, text: steps[at].step.text } };
+      const { step, stage } = steps[at];
+      return {
+        ...base,
+        current: { ...step, stage: { path: stage.path, itemsRequired: stage.itemsRequired, recommended: stage.recommended, notes: stage.notes } },
+        upcoming: steps.slice(at + 1, at + 1 + (opts.upcoming ?? 2)).map((s) => ({ id: s.step.id, text: s.step.text })),
+      };
+    }),
+    finished: overview.quests.filter((q) => q.finished).map((q) => q.quest),
   };
 }
