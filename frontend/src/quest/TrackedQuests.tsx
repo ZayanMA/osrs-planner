@@ -14,13 +14,15 @@ interface Props {
   actions: TrackingActions;
   onOpenQuest: (quest: string) => void;
   onOpenAccount: () => void;
+  /** Opens the chat docked beside the page, about a group. */
+  onChatGroup: (group: QuestGroup) => void;
 }
 
 /**
  * The quest guide's landing page: the Tracked box (a card per tracked quest, in groups once there are any),
  * quests started in game but not tracked, and a search box to track another.
  */
-export default function TrackedQuests({ username, overview, loading, questNames, actions, onOpenQuest, onOpenAccount }: Props) {
+export default function TrackedQuests({ username, overview, loading, questNames, actions, onOpenQuest, onOpenAccount, onChatGroup }: Props) {
   const [pick, setPick] = useState("");
   const [grouping, setGrouping] = useState<TrackedQuest | null>(null);
   const [conditions, setConditions] = useState<QuestGroup | null>(null);
@@ -102,6 +104,7 @@ export default function TrackedQuests({ username, overview, loading, questNames,
     const peers = groups.filter((x) => x.parent === g.parent);
     const at = peers.indexOf(g);
     return [
+      { label: "Chat about this group", icon: "chat", onSelect: () => onChatGroup(g) },
       { label: "Rename", icon: "pencil", onSelect: () => setRenaming({ id: g.id, name: g.name }) },
       { label: g.conditions?.length ? "Change when it opens" : "Wait for a level or quest", icon: "lock", onSelect: () => setConditions(g) },
       ...(peers.length > 1 ? [

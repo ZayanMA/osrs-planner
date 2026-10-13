@@ -409,7 +409,8 @@ app.post("/api/chats/:id/messages", async (req, res) => {
   const username = body.data.username || chat.username;
   const now = () => new Date().toISOString();
 
-  if (chat.messages.length === 0) chat.title = titleFrom(content);
+  // A chat docked beside a quest is already named after it.
+  if (chat.messages.length === 0 && chat.title === "New chat") chat.title = titleFrom(content);
   chat.messages.push({ role: "user", content, createdAt: now() });
   Object.assign(chat, { username, provider, updatedAt: now() });
   await saveChat(chat);

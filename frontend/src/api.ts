@@ -237,6 +237,24 @@ export interface QuestGroup {
   waitingFor: string[];
 }
 
+/** What a docked chat is about. */
+export type ChatTarget = { quest: string } | { group: string };
+
+export interface QuestRequirement {
+  check: PlanCheck;
+  label: string;
+  status: "met" | "unmet" | "unknown";
+  have?: number;
+  boostable?: boolean;
+  /** Prerequisite quests: the wiki copy has a guide for it. */
+  hasGuide?: boolean;
+}
+
+export interface QuestPrices {
+  stages: { heading: string; items: { text: string; item: string; quantity: number; price: number }[]; total: number }[];
+  total: number;
+}
+
 /** The player's tracked quests and groups, and quests they've started in game without tracking. */
 export interface TrackingOverview {
   username: string;
@@ -298,6 +316,17 @@ export const api = {
   questImage: (quest: string, path: string) => `/api/quest-guide/${encodeURIComponent(quest)}/images/${encodeURIComponent(path.replace(/^images\//, ""))}`,
   /** Quests the wiki copy has a quick guide for. */
   questGuides: () => request<string[]>("/api/quest-guides"),
+  /** Calls onUpdate with the overview after every change to the player's tracking (the guide, the AI, a plan); returns a function that stops listening. */
+  liveTracking: (username: string, onUpdate: (overview: TrackingOverview) => void) => {
+    const source = new EventSource(quests(username, "live"));
+    source.onmessage = (e) => onUpdate(JSON.parse(e.data) as TrackingOverview);
+    return () => source.close();
+  },
+  /** The chat kept beside a quest's guide or a group, made the first time. */
+  questChat: (username: string, target: ChatTarget) => request<{ chatId: string }>(quests(username, "chat"), json("POST", target)),
+  questRequirements: (quest: string, username?: string) =>
+    request<QuestRequirement[]>(`/api/quest-guide/${encodeURIComponent(quest)}/requirements${username ? `?${qs({ username })}` : ""}`),
+  questPrices: (quest: string) => request<QuestPrices>(`/api/quest-guide/${encodeURIComponent(quest)}/prices`),
   questTracking: (username: string) => request<TrackingOverview>(quests(username)),
   trackQuest: (username: string, quest: string, opts: { group?: string | null; before?: string } = {}) =>
     request<TrackingOverview>(quests(username, "tracked"), json("PUT", { quest, ...opts })),
@@ -338,8 +367,10 @@ async function sendMessage(
   content: string,
   username: string | undefined,
   onEvent: (event: LiveEvent) => void,
+  /** Sent from the chat beside a quest's guide or a group, so the model knows what's open. */
+  target?: ChatTarget,
 ): Promise<Chat> {
-  const res = await fetch(`/api/chats/${id}/messages`, json("POST", { provider, content, username }));
+  const res = await fetch(`/api/chats/${id}/messages`, json("POST", { provider, content, username, ...target }));
   if (!res.ok || !res.body) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error ?? `Request failed (${res.status})`);

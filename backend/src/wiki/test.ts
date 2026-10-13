@@ -673,6 +673,9 @@ try {
   check(await quests.guideChat("Live Player", { quest: "DS1" }) !== chatId, "a deleted docked chat is made again");
   const focus = await quests.chatFocus("Live Player", { quest: "DS1" });
   check(!!focus && focus.includes("Dragon Slayer I") && focus.includes("on step 3") && focus.includes("Speak to Duke Horacio"), `the docked chat tells the model the quest and step (got ${focus})`);
+  const liveGroup = await quests.createGroup("Live Player", { name: "Dragons" }, ["DS1"]);
+  const groupFocus = await quests.chatFocus("Live Player", { group: liveGroup.id });
+  check(!!groupFocus && groupFocus.includes('"Dragons"') && groupFocus.includes("Dragon Slayer I (step 3 of 5)"), `a group's docked chat tells the model its quests and steps (got ${groupFocus})`);
   const reqs = await quests.questRequirements("DS1");
   check(!!reqs && reqs.some((r) => r.check.type === "quest_points" && r.label === "32 quest points") && reqs.some((r) => r.check.type === "quest" && r.label === "Rune Mysteries" && r.hasGuide === true),
     `a guide's requirements come from the wiki database, prerequisite quests saying whether they have a guide (got ${JSON.stringify(reqs)})`);
