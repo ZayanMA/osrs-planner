@@ -158,6 +158,11 @@ function resolve(byKey: Map<string, IndexEntry>, page: string): IndexEntry | und
   return undefined;
 }
 
+/** The mirror's entry for a title, alias or path, as wiki_read finds it; undefined if there's no mirror or no such page. */
+export async function findPage(page: string): Promise<IndexEntry | undefined> {
+  return mirrorAvailable() ? resolve((await load()).byKey, page) : undefined;
+}
+
 /** "2,140" -> "2.1k", for the outline. */
 const size = (n: number) => (n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`);
 

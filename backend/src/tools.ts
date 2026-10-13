@@ -2,6 +2,7 @@ import { z } from "zod";
 import { getPlayer } from "./osrs/player.js";
 import { readWikiPage, searchWiki, wikiUrl } from "./osrs/wiki.js";
 import { lookupPrice } from "./osrs/prices.js";
+import { getTracking, QuestError, questGuide, questProgress, setActiveQuest, tickSteps } from "./quests.js";
 import { createPlan, editPlan, getPlan, listPlanViews, PlanEdit, savePlan, StepInput, viewPlan, type PlanView } from "./plans.js";
 import { SCHEMA } from "./wiki/db.js";
 import { mirrorAvailable, readWiki } from "./wiki/local.js";
@@ -51,7 +52,7 @@ export interface PlannerTool<S extends z.ZodObject = z.ZodObject> {
   schema: S;
   /** Needs the local wiki copy; hidden until `npm run wiki:sync` has made one. */
   local?: boolean;
-  /** Saves something (only ever under the plans directory); every other tool only reads. */
+  /** Saves something (only ever under the plans or quest tracking directories); every other tool only reads. */
   writes?: boolean;
   run: (input: z.infer<S>, context: ToolContext) => Promise<ToolOutcome>;
 }
@@ -328,6 +329,94 @@ export const tools: PlannerTool[] = [
         label: `Checked the GE price of ${price.name}`,
         detail: `${gp(price.instantBuy)} buy / ${gp(price.instantSell)} sell, ${price.tradedLastHour.toLocaleString("en-GB")} traded in the last hour`,
         sources: [{ title: `${price.name} GE prices`, url: price.url }],
+      };
+    },
+  }),
+  defineTool({
+    name: "quest_progress",
+    description:
+      "The player's quest tracking: the quest they're doing now (set in the app's quest guide or with track_quest), its current step (the first one they haven't ticked off) " +
+      "with its dialogue options in order, location (coordinates; plane 0 is the ground floor), NPCs, items and its stage's items required, the next steps, how many are ticked, " +
+      "and whether their account shows the quest started or completed (Quest State Exporter or WikiSync). Use it first for \"what do I do next?\" mid-quest; cite guideUrl. " +
+      "If active is null they aren't tracking a quest: ask which one, or use quest_steps.",
+    schema: z.object({ username: username.optional().describe("Defaults to the player's") }),
+    local: true,
+    run: async ({ username: name }, ctx) => {
+      const who = name ?? ctx.username;
+      if (!who) return { data: { error: "No username: ask the player for their RSN." }, label: "Checked quest progress", detail: "No username" };
+      const progress = await questProgress(who, { upcoming: 3 });
+      const a = progress.active;
+      return {
+        data: progress,
+        label: a ? `Checked ${who}'s progress in ${a.quest}` : `Checked ${who}'s quest tracking`,
+        detail: a ? `${a.done} / ${a.total} steps ticked${a.current ? `, on step ${a.current.id}` : ", every step ticked"}${a.status ? `; ${a.status} in game` : ""}` : "Not tracking a quest",
+        sources: a ? [{ title: `OSRS Wiki: ${a.quest}/Quick guide`, url: a.guideUrl }] : [],
+      };
+    },
+  }),
+  defineTool({
+    name: "quest_steps",
+    description:
+      "A quest's quick guide from the local wiki copy as numbered steps under its stages (headings): each step's text, dialogue options in order (key is what to press), " +
+      "location (coordinates of the NPC or place), NPCs, items and images, and each stage's items required and recommended. " +
+      "from and count pick a range of steps (default: all of them, which can be long); with username, steps the player has ticked are marked done. " +
+      "Quicker and more structured than wiki_read of the quick guide.",
+    schema: z.object({
+      quest: z.string().min(1).describe("Quest title or alias, e.g. 'Dragon Slayer I' or 'DS1'"),
+      from: z.string().optional().describe("First step id to return"),
+      count: z.number().int().min(1).max(100).optional(),
+      username: username.optional(),
+    }),
+    local: true,
+    run: async ({ quest, from, count, username: name }) => {
+      const done = name ? (await getTracking(name)).quests : {};
+      const first = await questGuide(quest);
+      if (!first) return { data: { error: `There's no quick guide for "${quest}" in the local wiki copy. Try wiki_read for the quest page.` }, label: `Looked for ${quest}'s guide`, detail: "No quick guide" };
+      const guide = (await questGuide(quest, new Set(done[first.quest]?.done ?? [])))!;
+      const ids = guide.stages.flatMap((s) => s.steps.map((st) => st.id));
+      const start = from ? Math.max(ids.indexOf(from), 0) : 0;
+      const wanted = new Set(ids.slice(start, count ? start + count : undefined));
+      const stages = guide.stages
+        .map(({ pins: _pins, itemLinks: _links, ...s }) => ({ ...s, steps: s.steps.filter((st) => wanted.has(st.id)).map(({ links: _l, ...st }) => st) }))
+        .filter((s) => s.steps.length);
+      return {
+        data: { quest: guide.quest, url: guide.url, total: guide.total, ...(name ? { done: guide.stages.flatMap((s) => s.steps).filter((s) => s.done).length } : {}), stages },
+        label: `Read ${guide.quest}'s quick guide${wanted.size < ids.length ? ` (steps ${[...wanted][0]}–${[...wanted].pop()})` : ""}`,
+        detail: `${guide.total} steps in ${guide.stages.length} stages`,
+        sources: [{ title: `OSRS Wiki: ${guide.guide}`, url: guide.url }],
+      };
+    },
+  }),
+  defineTool({
+    name: "track_quest",
+    description:
+      "Change the player's quest tracking when they ask: start tracking a quest (it becomes the active one in the app's quest guide), stop (quest: null), " +
+      "or tick steps off as done (or not done) by their ids from quest_progress or quest_steps. Returns their progress as quest_progress does.",
+    schema: z.object({
+      username: username.optional().describe("Defaults to the player's"),
+      quest: z.string().min(1).nullable().describe("Quest to track, or null to stop tracking"),
+      done: z.array(z.string()).max(200).optional().describe("Step ids to tick off in that quest"),
+      undone: z.array(z.string()).max(200).optional().describe("Step ids to untick"),
+    }),
+    local: true,
+    writes: true,
+    run: async ({ username: name, quest, done, undone }, ctx) => {
+      const who = name ?? ctx.username;
+      if (!who) return { data: { error: "No username: ask the player for their RSN." }, label: "Tried to track a quest", detail: "No username" };
+      try {
+        const title = await setActiveQuest(who, quest);
+        if (title && done?.length) await tickSteps(who, title, done, true);
+        if (title && undone?.length) await tickSteps(who, title, undone, false);
+      } catch (err) {
+        if (err instanceof QuestError) return { data: { error: err.message }, label: "Tried to track a quest", detail: err.message };
+        throw err;
+      }
+      const progress = await questProgress(who);
+      const a = progress.active;
+      return {
+        data: progress,
+        label: a ? `Tracking ${a.quest} for ${who}` : `Stopped tracking quests for ${who}`,
+        detail: a ? `${a.done} / ${a.total} steps ticked` : undefined,
       };
     },
   }),
