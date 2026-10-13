@@ -25,7 +25,37 @@ This app never asks for, sees or stores your Claude login. In Claude Code mode i
 
 Without WikiSync, the planner still has your levels but asks you about quests instead of guessing.
 
-Quest State Exporter writes each quest's state to `~/.runelite/quest-state-exporter/<name>.json` (`%USERPROFILE%.runelite...` on Windows) whenever a quest changes in game, with no network access. When that file exists, the planner uses it or WikiSync, whichever is newer, and the account panel's quest list follows along live while you play. Set `RUNELITE_DIR` in `backend/.env` if RuneLite's folder is somewhere else.
+Quest State Exporter writes each quest's state to `~/.runelite/quest-state-exporter/<name>.json` (`%USERPROFILE%.runelite...` on Windows) whenever a quest changes in game, with no network access. When that file exists, the planner uses it or WikiSync, whichever is newer, and the account panel's quest list follows along live while you play. Set `RUNELITE_DIR` (in the desktop app's **Settings → App settings**, or `backend/.env`) if RuneLite's folder is somewhere else.
+
+## Download
+
+The desktop app needs nothing else installed: no Node.js, Git or terminal. Get the file for your system from the [latest release](https://github.com/ZayanMA/osrs-planner/releases/latest):
+
+| OS | File | Notes |
+|---|---|---|
+| Windows (64-bit) | `OSRS-Planner-<version>-win-x64.exe` | An installer. The app isn't code signed yet, so SmartScreen may say it "protected your PC": click **More info → Run anyway**. |
+| macOS (Apple Silicon) | `OSRS-Planner-<version>-mac-arm64.dmg` | Drag it to Applications. It isn't notarized yet, so the first time, open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**. |
+| Linux (x64) | `OSRS-Planner-<version>-linux-x86_64.AppImage` | Make it executable (`chmod +x`, or the file's Properties) and run it. |
+
+The app starts the planner's server and opens it in its own window; closing the window stops the server. Use **Settings → Open in browser** if you'd rather use a browser tab while the app is open.
+
+**Settings** (provider, `ANTHROPIC_API_KEY`, Ollama, `PORT`, `RUNELITE_DIR`) are under **Settings → App settings** in the menu bar. Saving restarts the server. They're stored in `config.env`, which takes the same settings as `backend/.env` below, in the app's data folder:
+
+| OS | Data folder |
+|---|---|
+| Windows | `%APPDATA%\OSRS Planner` |
+| macOS | `~/Library/Application Support/OSRS Planner` |
+| Linux | `~/.config/OSRS Planner` |
+
+That folder also holds `data/` (chats, plans, model choices and the local wiki copy, the same as `backend/data` when running from source) and `logs/backend.log`. **Settings → Open data folder** opens it. Updating or uninstalling the app leaves it alone, so delete it yourself to remove everything.
+
+Claude Code mode works the same as below: the app includes Claude Code, but you need to have logged in once with `claude` → `/login`.
+
+To update, install the new version over the old one.
+
+## Running from source
+
+Contributors, or anyone who'd rather not use the desktop app, can run the planner from a clone of the repo. The rest of this README describes that setup; paths like `backend/.env` and `backend/data` are `config.env` and `data/` in the desktop app's data folder.
 
 ## Prerequisites
 
@@ -167,6 +197,20 @@ The same scripts exist inside each folder (`npm run dev` in `backend/` or `front
 
 The tools the AI can call are defined once in `backend/src/tools.ts`. Each provider in `backend/src/providers/` adapts them to its own tool format.
 
+### Desktop app
+
+`desktop/` is an [Electron](https://www.electronjs.org) wrapper. It runs the built backend as a child process using Electron's own Node (Electron 44 has Node 24, with the built-in SQLite the wiki database needs), passing `OSRS_PLANNER_HOME=<the app's data folder>`. With that set, the backend reads `config.env` there instead of `.env`, and keeps its data in `data/` there instead of `backend/data`. The window shows the UI the backend serves; links elsewhere open in your browser. Quitting asks the backend to stop over its IPC channel (it also stops by itself if the app goes away), and kills it after 5 seconds if it hasn't.
+
+From `desktop/`:
+
+| Command | What it does |
+|---|---|
+| `npm ci` | Installs Electron and electron-builder. |
+| `npm start` | Opens the app using the repo's built `backend/dist` and `frontend/dist` (run `npm run setup` first). |
+| `npm run dist` | Builds the frontend and backend, stages them in `desktop/stage/` with the backend's production dependencies, and packages an installer for the current OS into `desktop/release/`. |
+
+Packages can only be built for the OS (and CPU) you're on, because npm installs the Claude Code binary for that platform only. The [Release workflow](.github/workflows/release.yml) builds Windows, macOS and Linux packages when a `v*` tag is pushed and attaches them to a draft release, taking the app's version from the tag (`v0.2.0` → 0.2.0). It also builds (without releasing) on pull requests that change `desktop/` or the workflow.
+
 ## Troubleshooting
 
 **`npm warn EBADENGINE`, or errors about `node:sqlite` or an unsupported Node version.** Your Node is older than 22.12. Check with `node --version`, install the current LTS (see [Prerequisites](#prerequisites)), open a new terminal, and run `npm run setup` again.
@@ -180,6 +224,8 @@ The tools the AI can call are defined once in `backend/src/tools.ts`. Each provi
 **`claude` is not recognized / `command not found: claude`.** Claude Code isn't installed, or the terminal was opened before it was. Install it ([instructions for each OS](https://code.claude.com/docs/en/setup)), open a new terminal, and run `claude` to log in.
 
 **`Couldn't listen on 127.0.0.1:4100: listen EADDRINUSE`.** Something else is using the port, possibly another copy of the app. Stop it, or set another port in `backend/.env`, e.g. `PORT=4101`, and open that port instead. For `npm run dev:frontend`, also change the `/api` proxy target in `frontend/vite.config.ts`.
+
+**The desktop app says the server couldn't start.** The message shows the reason, and `logs/backend.log` in the app's data folder has the rest. The usual cause is the port being taken, for example by a copy of the planner started with `npm start`: stop that, or pick another port in **Settings → App settings**.
 
 **Settings in `backend/.env` are ignored.** The backend reads `.env` from the folder it's started in. Start it with `npm start` from the repo root, or from inside `backend/`, not with `node backend/dist/index.js` from elsewhere.
 
