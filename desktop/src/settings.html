@@ -5,21 +5,32 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'" />
   <title>App settings</title>
   <style>
-    :root { color-scheme: dark; }
-    body { margin: 0; padding: 20px 24px 24px; font: 14px system-ui, sans-serif; background: #1b1a17; color: #d8cfb8; }
+    /* The app's colours (frontend/src/styles/tokens.css). */
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f6f4; --surface: #ffffff; --border: #c9c9c3; --text: #18181b; --muted: #5f5f66;
+      --accent: #2f5bd3; --on-accent: #ffffff; --danger: #b42318;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111113; --surface: #18181b; --border: #45454d; --text: #ededef; --muted: #a1a1aa;
+        --accent: #7c9cf5; --on-accent: #0b1020; --danger: #f97066;
+      }
+    }
+    body { margin: 0; padding: 20px 24px 24px; font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
     h1 { font-size: 18px; margin: 0 0 4px; }
-    h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #a89f88; margin: 22px 0 8px; }
-    p.note { color: #a89f88; margin: 0 0 6px; line-height: 1.4; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 22px 0 8px; }
+    p.note { color: var(--muted); margin: 4px 0 6px; line-height: 1.4; }
     label { display: block; margin: 10px 0 4px; }
-    input, select { box-sizing: border-box; width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid #4a4436; background: #26241f; color: inherit; font: inherit; }
+    input, select { box-sizing: border-box; width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; }
     .row { display: flex; gap: 8px; }
     .row input { flex: 1; }
-    button { padding: 7px 14px; border-radius: 6px; border: 1px solid #4a4436; background: #2f2c25; color: inherit; font: inherit; cursor: pointer; }
-    button.primary { background: #c8a24a; border-color: #c8a24a; color: #1b1a17; font-weight: 600; }
+    button { padding: 7px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
     .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 24px; align-items: center; }
     .actions .file { margin-right: auto; }
-    #error { color: #e57b6b; }
-    a { color: #c8a24a; }
+    #error { color: var(--danger); }
+    a { color: var(--accent); word-break: break-all; }
   </style>
 </head>
 <body>

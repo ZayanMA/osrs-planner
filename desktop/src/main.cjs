@@ -7,7 +7,7 @@
 //   data/        chats, plans, model choices and the local wiki copy
 //   logs/        the backend's output
 //   window/      the window's caches and browser storage
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, shell } = require("electron");
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -33,6 +33,10 @@ let backend = null; // { child, url }
 let mainWindow = null;
 let settingsWindow = null;
 let quitting = false;
+
+// The app's own page background (frontend/src/styles/tokens.css), so windows don't flash another colour.
+const dark = () => nativeTheme.shouldUseDarkColors;
+const bg = () => (dark() ? "#111113" : "#f6f6f4");
 
 function ensureHome() {
   fs.mkdirSync(path.join(home, "data"), { recursive: true });
@@ -147,7 +151,7 @@ async function launch() {
 function showLoading() {
   if (!mainWindow || mainWindow.isDestroyed()) createWindow();
   const html = `<!doctype html><meta charset="utf-8"><title>OSRS Planner</title>
-    <body style="margin:0;height:100vh;display:grid;place-items:center;font:15px system-ui,sans-serif;background:#1b1a17;color:#d8cfb8">
+    <body style="margin:0;height:100vh;display:grid;place-items:center;font:15px system-ui,sans-serif;background:${bg()};color:${dark() ? "#a1a1aa" : "#5f5f66"}">
     Starting the planner…</body>`;
   mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 }
@@ -159,7 +163,7 @@ function createWindow() {
     minWidth: 800,
     minHeight: 500,
     title: "OSRS Planner",
-    backgroundColor: "#1b1a17",
+    backgroundColor: bg(),
     webPreferences: { contextIsolation: true, sandbox: true },
   });
   const ours = (url) => backend && url.startsWith(backend.url);
@@ -184,7 +188,7 @@ function openSettings() {
     title: "App settings",
     parent: mainWindow ?? undefined,
     autoHideMenuBar: true,
-    backgroundColor: "#1b1a17",
+    backgroundColor: bg(),
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true },
   });
   settingsWindow.loadFile(path.join(__dirname, "settings.html"));
