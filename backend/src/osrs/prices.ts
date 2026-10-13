@@ -12,6 +12,20 @@ const getHourly = cached(5 * MINUTE, () =>
   getJson<{ data: Record<string, { highPriceVolume: number; lowPriceVolume: number }> }>(`${API}/1h`),
 );
 
+/** Each item's current GE price (the instant-buy price, else instant-sell) by exact name, ignoring case; items the GE doesn't trade are left out. */
+export async function pricesByName(names: string[]): Promise<Map<string, { name: string; id: number; price: number }>> {
+  const [mapping, latest] = await Promise.all([getMapping(), getLatest()]);
+  const byName = new Map(mapping.map((m) => [m.name.toLowerCase(), m]));
+  const out = new Map<string, { name: string; id: number; price: number }>();
+  for (const name of names) {
+    const item = byName.get(name.toLowerCase());
+    const p = item && latest.data[item.id];
+    const price = p ? p.high ?? p.low : null;
+    if (item && price !== null && price !== undefined) out.set(name.toLowerCase(), { name: item.name, id: item.id, price });
+  }
+  return out;
+}
+
 export async function lookupPrice(itemName: string) {
   const mapping = await getMapping();
   const q = itemName.trim().toLowerCase();

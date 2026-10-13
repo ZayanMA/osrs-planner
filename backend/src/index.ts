@@ -9,7 +9,7 @@ import { watchQuestExport } from "./osrs/questExport.js";
 import { Check, deletePlan, editPlan, getPlan, isStepId, listPlanViews, markSeen, PlanEdit, savePlan, summarise, viewPlan } from "./plans.js";
 import { providers } from "./providers/index.js";
 import {
-  createGroup, doneSteps, groupFromPlan, guideTitles, isGroupId, moveGroup, moveQuest, planStepsChanged, playerGuide, QuestError, questGuide, questImage, removeGroup, tickSteps, trackingOverview, trackQuest, untrackQuest,
+  chatFocus, createGroup, doneSteps, guideChat, onTrackingChange, questItemPrices, questRequirements, groupFromPlan, guideTitles, isGroupId, moveGroup, moveQuest, planStepsChanged, playerGuide, QuestError, questGuide, questImage, removeGroup, tickSteps, trackingOverview, trackQuest, untrackQuest,
   updateGroup,
 } from "./quests.js";
 import { getSettings, MODEL_OPTIONS, SettingsPatch, updateSettings } from "./settings.js";
@@ -150,6 +150,23 @@ app.get("/api/quest-guide/:quest", async (req, res) => {
   res.json(guide);
 });
 
+app.get("/api/quest-guide/:quest/requirements", async (req, res) => {
+  const username = typeof req.query.username === "string" && req.query.username ? req.query.username : undefined;
+  const reqs = await questRequirements(req.params.quest, username);
+  if (!reqs) return res.status(404).json({ error: `There's no quick guide for "${req.params.quest}" in the local wiki copy.` });
+  res.json(reqs);
+});
+
+app.get("/api/quest-guide/:quest/prices", async (req, res) => {
+  try {
+    const prices = await questItemPrices(req.params.quest);
+    if (!prices) return res.status(404).json({ error: `There's no quick guide for "${req.params.quest}" in the local wiki copy.` });
+    res.json(prices);
+  } catch (err) {
+    res.status(502).json({ error: `Couldn't get GE prices: ${err instanceof Error ? err.message : String(err)}` });
+  }
+});
+
 app.get("/api/quest-guide/:quest/images/:file", async (req, res) => {
   const file = await questImage(req.params.quest, req.params.file);
   if (!file) return res.status(404).json({ error: "Image not found" });
@@ -159,6 +176,38 @@ app.get("/api/quest-guide/:quest/images/:file", async (req, res) => {
 // The player's tracked quests and groups. Every change answers with the whole overview, so the view just redraws.
 app.get("/api/quests/:username", async (req, res) => {
   res.json(await trackingOverview(req.params.username));
+});
+
+// Server-sent events with the overview each time the player's tracking changes (a tick in the guide,
+// the AI's track_quest, a plan step), so an open guide and Tracked box follow straight away.
+app.get("/api/quests/:username/live", (req, res) => {
+  res.status(200).set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
+  res.flushHeaders();
+  let pending: Promise<void> = Promise.resolve();
+  const stop = onTrackingChange(req.params.username, () => {
+    // One overview at a time, in order, however fast the changes come.
+    pending = pending.then(async () => {
+      const overview = await trackingOverview(req.params.username).catch(() => null);
+      if (overview && !res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(overview)}\n\n`);
+    });
+  });
+  const keepAlive = setInterval(() => res.write(": ping\n\n"), 30_000);
+  req.on("close", () => {
+    stop();
+    clearInterval(keepAlive);
+  });
+});
+
+/** The chat docked beside a quest's guide or a group, made the first time. */
+app.post("/api/quests/:username/chat", async (req, res) => {
+  const body = z.union([z.object({ quest: QuestName }), z.object({ group: z.string().max(80) })]).safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: "Send { quest } or { group }" });
+  try {
+    res.json({ chatId: await guideChat(req.params.username, body.data) });
+  } catch (err) {
+    if (err instanceof QuestError) return res.status(404).json({ error: err.message });
+    throw err;
+  }
 });
 
 /** Runs a tracking change, then answers with the overview; a QuestError (unknown quest or group) is a 404. */
@@ -340,6 +389,9 @@ const SendBody = z.object({
   provider: z.enum(Object.keys(providers) as [ProviderId, ...ProviderId[]]),
   username: z.string().max(12).optional(),
   content: z.string().trim().min(1).max(20_000),
+  /** Sent from the chat docked beside a quest's guide or a group: the model is told what's open. */
+  quest: z.string().trim().min(1).max(200).optional(),
+  group: z.string().max(80).optional(),
 });
 
 /** How many earlier messages are sent to the model with each new one. */
@@ -374,6 +426,12 @@ app.post("/api/chats/:id/messages", async (req, res) => {
   try {
     const kept = chat.messages.filter((m) => !m.error);
     const history = kept.slice(-HISTORY_LIMIT).map(({ role, content }) => ({ role, content }));
+    // Beside the quest guide: say which quest and step are open, with this message only, so it's never stale.
+    const target = body.data.quest ? { quest: body.data.quest } : body.data.group ? { group: body.data.group } : null;
+    const focus = target && username ? await chatFocus(username, target).catch(() => null) : null;
+    if (focus) history[history.length - 1] = { role: "user", content: `${focus}
+
+${content}` };
     // Resume only if that session saw every earlier message; otherwise it would miss some.
     const s = chat.session;
     const session = s?.provider === provider && s.covers === kept.length - 1 ? s.id : undefined;
