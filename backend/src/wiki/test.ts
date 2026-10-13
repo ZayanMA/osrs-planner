@@ -628,12 +628,12 @@ try {
     title: "By dependency", goal: "x", username: "Planner",
     steps: [
       { id: "att", text: "Reach 60 Attack", check: { type: "skill", skill: "Attack", level: 60 } },
+      { id: "ds1", text: "Complete Dragon Slayer I", check: { type: "quest", quest: "Dragon Slayer I" }, dependsOn: ["att"] },
       { id: "rm", text: "Complete Rune Mysteries", check: { type: "quest", quest: "Rune Mysteries" } },
-      { id: "ds1", text: "Complete Dragon Slayer I", check: { type: "quest", quest: "Dragon Slayer I" }, dependsOn: ["rm", "att"] },
     ],
   })).plan;
   const byDeps = await quests.groupFromPlan("Planner", deps, planner);
-  check(byDeps.stages.map((s) => `${s.name}=${s.quests}`).join("|") === "First=Rune Mysteries|After 60 Attack=Dragon Slayer I", `dependsOn decides what waits (got ${JSON.stringify(byDeps.stages)})`);
+  check(byDeps.stages.map((s) => `${s.name}=${s.quests}`).join("|") === "First=Rune Mysteries|After 60 Attack=Dragon Slayer I", `dependsOn decides what waits, and a quest needing nothing goes first even when listed later (got ${JSON.stringify(byDeps.stages)})`);
 
   // Finishing the quest in the guide ticks the plan step, and the other way round.
   const dsSteps = ["1", "2", "3", "4", "5"];

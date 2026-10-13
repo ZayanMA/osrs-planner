@@ -218,6 +218,8 @@ export interface TrackedQuest {
   status: QuestStatus | null;
   /** Every step ticked, or completed in game. */
   finished: boolean;
+  /** The title of the plan that added it. */
+  planTitle?: string;
 }
 
 export interface QuestGroup {
@@ -285,11 +287,17 @@ export const api = {
   tickStep: (id: string, stepId: string, done: boolean) => request<Plan>(`/api/plans/${id}/steps/${encodeURIComponent(stepId)}`, json("PATCH", { done })),
   editPlan: (id: string, edit: PlanEdit) => request<Plan & { warnings: string[] }>(`/api/plans/${id}/edit`, json("POST", edit)),
   markPlanSeen:(id: string, steps: string[]) => request<unknown>(`/api/plans/${id}/seen`, json("POST", { steps })),
+  /** Tracks the plan's quests in the quest guide, as a group named after it with a sub-group per stage. */
+  trackPlanQuests: (id: string) =>
+    request<{ group: { id: string; name: string }; stages: { name: string; conditions: string[]; quests: string[] }[]; skipped: { quest: string; reason: string }[] }>(
+      `/api/plans/${id}/track-quests`, { method: "POST" }),
   deletePlan: (id: string) => request<unknown>(`/api/plans/${id}`, { method: "DELETE" }),
   /** With a username, ticked as far as that player has got. */
   questGuide: (quest: string, username?: string) =>
     request<QuestGuide & { tracked?: boolean }>(`/api/quest-guide/${encodeURIComponent(quest)}${username ? `?${qs({ username })}` : ""}`),
   questImage: (quest: string, path: string) => `/api/quest-guide/${encodeURIComponent(quest)}/images/${encodeURIComponent(path.replace(/^images\//, ""))}`,
+  /** Quests the wiki copy has a quick guide for. */
+  questGuides: () => request<string[]>("/api/quest-guides"),
   questTracking: (username: string) => request<TrackingOverview>(quests(username)),
   trackQuest: (username: string, quest: string, opts: { group?: string | null; before?: string } = {}) =>
     request<TrackingOverview>(quests(username, "tracked"), json("PUT", { quest, ...opts })),

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import type { Player } from "./api";
 import "./account.css";
+import { QuestLink } from "./quest/QuestLink";
+import { useOptionalTracking } from "./quest/tracking";
 import { Button, Icon, IconButton, Input, ProgressBar, SegmentedControl, SKILLS, Tabs, Tag, skillColor, skillIcon, tabPanelProps } from "./ui";
 
 interface Props {
@@ -161,6 +163,7 @@ type QuestFilter = "todo" | "started" | "done" | "all";
 function QuestsTab({ player }: { player: Player }) {
   const [filter, setFilter] = useState<QuestFilter>("todo");
   const [query, setQuery] = useState("");
+  const tracking = useOptionalTracking();
   const quests = player.quests;
 
   const list = useMemo(() => {
@@ -200,8 +203,9 @@ function QuestsTab({ player }: { player: Player }) {
         {list.map(([name, status]) => (
           <li key={name} className={`quest-${status}`}>
             <span className="quest-dot" aria-hidden />
-            <a href={wikiLink(name)} target="_blank" rel="noopener noreferrer">{name}</a>
+            <QuestLink quest={name} href={wikiLink(name)} />
             {status === "started" && <Tag tone="warn">In progress</Tag>}
+            {tracking?.isTracked(name) && <Tag tone="accent" variant="outline">Tracked</Tag>}
             {status === "done" && <span className="sr-only">(completed)</span>}
           </li>
         ))}

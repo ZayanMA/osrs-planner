@@ -10,10 +10,12 @@ interface Props {
   actions?: ReactNode;
   /** Extra lines under the summary, e.g. a quest's requirements. */
   children?: ReactNode;
+  /** The heading's content instead of the page title, e.g. a quest's name that opens its menu. */
+  title?: ReactNode;
 }
 
 /** The selected page: its summary, a link to the wiki, and its neighbours in the graph as lists, grouped by link kind. */
-export default function NodeDetails({ node, edges, onSelect, actions, children }: Props) {
+export default function NodeDetails({ node, edges, onSelect, actions, children, title }: Props) {
   const groups: { kind: EdgeKind; dir: "out" | "in"; items: { id: string; label?: string }[] }[] = [];
   for (const kind of EDGE_KINDS) {
     for (const dir of ["out", "in"] as const) {
@@ -27,7 +29,7 @@ export default function NodeDetails({ node, edges, onSelect, actions, children }
 
   return (
     <div className="node-details">
-      <h3>{node.id}</h3>
+      <h3>{title ?? node.id}</h3>
       <p className="node-folder">
         <span className="swatch" data-group={groupOf(node.folder).id} aria-hidden />
         {node.folder}

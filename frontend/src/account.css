@@ -83,6 +83,10 @@
 .quest-list li { display: flex; align-items: center; gap: var(--space-2); padding: 5px 0; border-bottom: 1px solid var(--color-border); }
 .quest-list a { flex: 1; min-width: 0; color: var(--color-text); text-decoration: none; }
 .quest-list a:hover { color: var(--color-link); text-decoration: underline; }
+/* A quest's name opens its menu: Open guide, Track, Open wiki page. */
+.quest-list .menu-ui { flex: 1; min-width: 0; }
+.quest-list .menu-text-trigger { color: var(--color-text); }
+.quest-list .menu-text-trigger:hover { color: var(--color-link); }
 .quest-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--color-border-strong); }
 .quest-done .quest-dot { background: var(--color-ok); }
 .quest-done a { color: var(--color-text-muted); }

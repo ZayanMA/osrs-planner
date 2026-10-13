@@ -485,8 +485,10 @@ export async function groupFromPlan(username: string, plan: Plan, player?: Playe
   };
 
   const skipped: PlanGroupResult["skipped"] = [];
-  const stages: { gates: string[]; quests: { title: string; step: string }[] }[] = [];
-  const covered = new Set<string>();
+  // A first stage that waits for nothing, for quests that need nothing; dropped if none do.
+  const all: { gates: string[]; quests: { title: string; step: string }[] }[] = [{ gates: [], quests: [] }];
+  /** Each gate step's id, with the stage that waits for it. */
+  const covered = new Map<string, number>();
   for (const [index, step] of plan.steps.entries()) {
     if (step.check?.type !== "quest") continue;
     const quest = step.check.quest;
@@ -499,11 +501,15 @@ export async function groupFromPlan(username: string, plan: Plan, player?: Playe
       skipped.push({ quest, reason: "no quick guide in the local wiki copy" });
       continue;
     }
-    const fresh = gatesOf(step, index).filter((id) => !covered.has(id));
-    if (!stages.length || fresh.length) stages.push({ gates: fresh, quests: [] });
-    for (const id of fresh) covered.add(id);
-    stages[stages.length - 1].quests.push({ title: found.title, step: step.id });
+    const gates = gatesOf(step, index);
+    const fresh = gates.filter((id) => !covered.has(id));
+    if (fresh.length) all.push({ gates: fresh, quests: [] });
+    for (const id of fresh) covered.set(id, all.length - 1);
+    // In the earliest stage that has everything it waits for: a quest needing nothing goes first.
+    const at = fresh.length ? all.length - 1 : Math.max(0, ...gates.map((id) => covered.get(id) ?? 0));
+    all[at].quests.push({ title: found.title, step: step.id });
   }
+  const stages = all.filter((s) => s.quests.length);
   if (!stages.length) throw new QuestError(`"${plan.title}" has no quests to track${skipped.length ? `: ${skipped.map((s) => `${s.quest} (${s.reason})`).join(", ")}` : ""}.`);
 
   const conditionsOf = (gates: string[]) => gates.flatMap((id) => byId.get(id)?.check ?? []);

@@ -1,19 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import type { PlanCheck, QuestGroup, TrackedQuest, TrackingOverview } from "../api";
+import type { QuestGroup, TrackedQuest, TrackingOverview } from "../api";
 import { Button, Card, Collapsible, Icon, Input, Menu, ProgressBar, Tag, cx, type MenuItem } from "../ui";
 import { AddToGroupDialog, ConditionsDialog } from "./GroupDialogs";
 import { STATUS_TAG, plainText } from "./model";
-
-/** What the landing page can change; each resolves once the server has the change. */
-export interface TrackingActions {
-  track: (quest: string, opts?: { group?: string | null; before?: string }) => Promise<void>;
-  untrack: (quest: string) => Promise<void>;
-  moveQuest: (quest: string, by: -1 | 1) => Promise<void>;
-  createGroup: (group: { name: string; parent?: string; quests?: string[] }) => Promise<void>;
-  updateGroup: (id: string, change: { name?: string; conditions?: PlanCheck[] | null }) => Promise<void>;
-  removeGroup: (id: string, untrack?: boolean) => Promise<void>;
-  moveGroup: (id: string, by: -1 | 1) => Promise<void>;
-}
+import type { TrackingActions } from "./tracking";
 
 interface Props {
   username: string | undefined;
@@ -229,6 +219,7 @@ function QuestCard({ quest: q, menu, onOpen }: { quest: TrackedQuest; menu: Menu
       <button type="button" className="quest-card-main" onClick={onOpen}>
         {q.finished && <Icon name="check" size={14} strokeWidth={3} className="quest-card-tick" />}
         <span className="quest-card-name">{q.quest}</span>
+        {q.planTitle && !q.finished && <span className="quest-card-plan">From your plan “{q.planTitle}”</span>}
         {q.finished ? (
           <span className="quest-card-step">Finished</span>
         ) : (

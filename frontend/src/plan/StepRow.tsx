@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import type { PlanStep } from "../api";
 import { Icon, Menu, ProgressBar, Tag, cx, skillColor, type MenuItem } from "../ui";
+import { QuestLink } from "../quest/QuestLink";
 import { isBlocked, isDone, questUrl, stepFraction } from "./model";
 
 interface StepRowProps {
@@ -98,10 +99,7 @@ export function StepRow({ step, byId, canCheck, onTick, onJump, variant = "row",
 
       <div className="step-body">
         {c?.type === "quest" ? (
-          <a className="step-title" href={questUrl(c.quest)} target="_blank" rel="noopener noreferrer" title={`${c.quest} on the wiki`}>
-            {step.text}
-            <Icon name="external" size={12} className="step-title-icon" />
-          </a>
+          <QuestLink className="step-title" quest={c.quest} href={questUrl(c.quest)}>{step.text}</QuestLink>
         ) : (
           <span className="step-title">{step.text}</span>
         )}
