@@ -84,6 +84,7 @@ export default function App() {
   const [wikiDismissed, setWikiDismissed] = useState<string | null>(null);
   const wikiSyncKey = wiki.status?.partial?.startedAt ?? wiki.status?.syncedAt ?? null;
   const endRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
   const busy = pendingId !== null;
 
   function refreshProviders() {
@@ -116,6 +117,17 @@ export default function App() {
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
   }, []);
+
+  // The pinned top bar grows with a wrapped title row or the sync reminder; things that sit
+  // under it (the quest guide's docked chat, scrolled-to steps) read its height from this.
+  useEffect(() => {
+    const head = headRef.current;
+    if (!head) return;
+    const app = head.parentElement!;
+    const ro = new ResizeObserver(() => app.style.setProperty("--app-head-height", `${head.offsetHeight}px`));
+    ro.observe(head);
+    return () => ro.disconnect();
+  }, [mapOpen]);
 
   function openMap() {
     setSidebarOpen(false);
@@ -351,6 +363,7 @@ export default function App() {
         </div>
       ) : (
       <div className="app">
+        <div className="app-head" ref={headRef}>
         <header className="topbar">
           <IconButton className="topbar-menu" icon="menu" label="Show chats" onClick={() => setSidebarOpen(true)} />
           <div className="topbar-title">
@@ -379,6 +392,20 @@ export default function App() {
             {player ? player.username : "Load name"}
           </Button>
         </header>
+        {/* The sync reminder stays pinned under the top bar, so Sync now is always in reach. */}
+        {wikiNeedsSync(wiki.status) && wikiDismissed !== wikiSyncKey && (
+          <div className="banner-pin">
+            <div className="banners">
+              <div className="banner banner-warn" role="status">
+                <Icon name="refresh" size={16} />
+                <span className="banner-text">{describeOutOfDate(wiki.status!)}</span>
+                <Button size="sm" variant="primary" onClick={() => wiki.sync()}>{wiki.status!.partial ? "Resume" : "Sync now"}</Button>
+                <IconButton icon="x" size="sm" label="Dismiss" onClick={() => setWikiDismissed(wikiSyncKey)} />
+              </div>
+            </div>
+          </div>
+        )}
+        </div>
 
         <div className="banners">
           {active && !active.ready && (
@@ -386,14 +413,6 @@ export default function App() {
               <Icon name="alert" size={16} />
               <span className="banner-text">{active.detail}</span>
               <Button size="sm" onClick={() => setSettingsOpen(true)}>Settings</Button>
-            </div>
-          )}
-          {wikiNeedsSync(wiki.status) && wikiDismissed !== wikiSyncKey && (
-            <div className="banner banner-warn" role="status">
-              <Icon name="refresh" size={16} />
-              <span className="banner-text">{describeOutOfDate(wiki.status!)}</span>
-              <Button size="sm" variant="primary" onClick={() => wiki.sync()}>{wiki.status!.partial ? "Resume" : "Sync now"}</Button>
-              <IconButton icon="x" size="sm" label="Dismiss" onClick={() => setWikiDismissed(wikiSyncKey)} />
             </div>
           )}
           {planNotices.map((p) => (
