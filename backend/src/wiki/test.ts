@@ -935,6 +935,8 @@ try {
   check(fairy.includes("fairy ring DKS stays") && !fairy.includes("fairy code"), `already-correct "fairy ring DKS" is left alone (got ${JSON.stringify(fairy)})`);
   const bracketed = convertWikitext("Nature Spirit's grotto (fairy code BIP). Mort Myre ( Fairy code: bkr ).").markdown;
   check(bracketed.includes("grotto (fairy ring BIP).") && bracketed.includes("Myre (fairy ring BKR )") && !bracketed.includes("(("), `an already-bracketed "(fairy code BIP)" keeps one pair of brackets (got ${JSON.stringify(bracketed)})`);
+  const miscellania = convertWikitext("Travel to Miscellania (Either go to Rellekka middle dock to travel by sailor or fairy code: CIP)").markdown;
+  check(miscellania.includes("or fairy ring CIP)") && !miscellania.includes("))"), `a code at the end of a longer bracketed phrase gets no brackets of its own (got ${JSON.stringify(miscellania)})`);
   const notCode = convertWikitext("Enter the fairy code and then go. {{Fairycode}} here.").markdown;
   check(notCode.includes("fairy code and then go") && !notCode.includes("fairy ring"), `a word that isn't a code, and an empty {{Fairycode}}, add nothing (got ${JSON.stringify(notCode)})`);
 

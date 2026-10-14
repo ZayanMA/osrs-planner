@@ -479,8 +479,11 @@ function inline(text: string): string {
     .replace(/''(.+?)''/g, "*$1*")
     // Some quick guides name a fairy ring as plain "fairy code CIS" (or "fairy code: CIS") rather than
     // the {{Fairycode}} template; keep it short and consistent as "(fairy ring CIS)". Codes only use
-    // A-D, I-L, P-S in that order, so a word like "and" isn't one. Already in brackets, it keeps just those.
-    .replace(/(\(\s*)?\bfairy\s+code\s*:?\s*([a-d][i-l][p-s])\b/gi, (_m, open: string | undefined, code: string) => `(fairy ring ${code.toUpperCase()}${open ? "" : ")"}`);
+    // A-D, I-L, P-S in that order, so a word like "and" isn't one. A code already bracketed keeps just
+    // those brackets, and one at the end of a bracketed phrase (before its ")") gets none of its own.
+    .replace(/(\(\s*)?\bfairy\s+code\s*:?\s*([a-d][i-l][p-s])(\s*\))?/gi,
+      (_m, open: string | undefined, code: string, close: string | undefined) =>
+        `${close && !open ? "" : "("}fairy ring ${code.toUpperCase()}${close ?? ")"}`);
 }
 
 /**
