@@ -929,6 +929,11 @@ try {
   check(!/Treasure Trails|Item sources|Gallery|Notes|References|2004/.test(md), `empty sections and galleries are dropped (got ${JSON.stringify(md)})`);
   check(md.includes("- 1 May 2020: Renamed.") && md.includes("\n- Value changed."), "changes read cleanly with and without a date");
 
+  // Plain "fairy code CIS" (as some quick guides write it) and the {{Fairycode}} template both read inline.
+  const fairy = convertWikitext("Travel to fairy code CKP. Wait here, or use {{Fairycode|dir}} to return. fairy ring DKS stays.").markdown;
+  check(fairy.includes("(fairy ring CKP)") && fairy.includes("(fairy ring DIR)"), `a plain "fairy code" and the {{Fairycode}} template render as "(fairy ring XXX)" (got ${JSON.stringify(fairy)})`);
+  check(fairy.includes("fairy ring DKS stays") && !fairy.includes("fairy code"), `already-correct "fairy ring DKS" is left alone (got ${JSON.stringify(fairy)})`);
+
   console.log("Quest State Exporter file");
   const { config } = await import("../config.js");
   const { readQuestExport, watchQuestExport } = await import("../osrs/questExport.js");
