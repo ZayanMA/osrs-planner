@@ -383,7 +383,7 @@ function renderTemplate(t: Template): string {
       return args[1] ?? a0;
     case "fairycode":
       // {{Fairycode|CIS}} shows the code's letters as fairy ring icons on the wiki; text reads as its code.
-      return `(fairy ring ${a0.toUpperCase()})`;
+      return a0 ? `(fairy ring ${a0.toUpperCase()})` : "";
     case "chat option":
     case "chat options":
       return chatText(chatOptions(args));
@@ -478,8 +478,9 @@ function inline(text: string): string {
     .replace(/'''(.+?)'''/g, "**$1**")
     .replace(/''(.+?)''/g, "*$1*")
     // Some quick guides name a fairy ring as plain "fairy code CIS" (or "fairy code: CIS") rather than
-    // the {{Fairycode}} template; keep it short and consistent as "(fairy ring CIS)".
-    .replace(/\bfairy(?!\s+ring)\s+code\s*:?\s*([a-z]{3})\b/gi, (_m, code: string) => `(fairy ring ${code.toUpperCase()})`);
+    // the {{Fairycode}} template; keep it short and consistent as "(fairy ring CIS)". Codes only use
+    // A-D, I-L, P-S in that order, so a word like "and" isn't one. Already in brackets, it keeps just those.
+    .replace(/(\(\s*)?\bfairy\s+code\s*:?\s*([a-d][i-l][p-s])\b/gi, (_m, open: string | undefined, code: string) => `(fairy ring ${code.toUpperCase()}${open ? "" : ")"}`);
 }
 
 /**

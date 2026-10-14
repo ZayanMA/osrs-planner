@@ -933,6 +933,10 @@ try {
   const fairy = convertWikitext("Travel to fairy code CKP. Wait here, or use {{Fairycode|dir}} to return. fairy ring DKS stays.").markdown;
   check(fairy.includes("(fairy ring CKP)") && fairy.includes("(fairy ring DIR)"), `a plain "fairy code" and the {{Fairycode}} template render as "(fairy ring XXX)" (got ${JSON.stringify(fairy)})`);
   check(fairy.includes("fairy ring DKS stays") && !fairy.includes("fairy code"), `already-correct "fairy ring DKS" is left alone (got ${JSON.stringify(fairy)})`);
+  const bracketed = convertWikitext("Nature Spirit's grotto (fairy code BIP). Mort Myre ( Fairy code: bkr ).").markdown;
+  check(bracketed.includes("grotto (fairy ring BIP).") && bracketed.includes("Myre (fairy ring BKR )") && !bracketed.includes("(("), `an already-bracketed "(fairy code BIP)" keeps one pair of brackets (got ${JSON.stringify(bracketed)})`);
+  const notCode = convertWikitext("Enter the fairy code and then go. {{Fairycode}} here.").markdown;
+  check(notCode.includes("fairy code and then go") && !notCode.includes("fairy ring"), `a word that isn't a code, and an empty {{Fairycode}}, add nothing (got ${JSON.stringify(notCode)})`);
 
   console.log("Quest State Exporter file");
   const { config } = await import("../config.js");
