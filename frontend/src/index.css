@@ -37,6 +37,8 @@ input, select, textarea {
   flex-direction: column;
 }
 
+/* The top bar and the pinned sync reminder stick together; its height is mirrored to --app-head-height. */
+.app-head { position: sticky; top: 0; z-index: 5; }
 .topbar {
   position: sticky;
   top: 0;

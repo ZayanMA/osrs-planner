@@ -3,6 +3,14 @@
 /* ---------- Banners above the chat ---------- */
 .banners { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; max-width: var(--content-width); margin: 0 auto; padding: 0 var(--space-6); box-sizing: border-box; }
 .banners:not(:empty) { padding-top: var(--space-3); }
+/* The sync reminder's strip under the top bar: full width and opaque enough that scrolled content doesn't show through. */
+.banner-pin {
+  padding-bottom: var(--space-2);
+  background: color-mix(in srgb, var(--color-bg) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--color-border);
+}
+.banner-pin > .banners:not(:empty) { padding-top: var(--space-2); }
 .banner {
   display: flex;
   align-items: center;

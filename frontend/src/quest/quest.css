@@ -159,7 +159,7 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-2);
   border-radius: var(--radius-md);
-  scroll-margin: 96px;
+  scroll-margin: calc(var(--app-head-height, 56px) + 40px);
 }
 .quest-step + .quest-step { border-top: 1px solid var(--color-border); }
 .quest-step.is-current { background: var(--color-accent-soft); border-top-color: transparent; box-shadow: inset 3px 0 0 var(--color-accent); }
@@ -198,8 +198,8 @@
 .quest-dock-layout > .quest-view { margin: 0 auto; }
 .quest-dock {
   position: sticky;
-  top: 56px;
-  height: calc(100vh - 56px);
+  top: var(--app-head-height, 56px);
+  height: calc(100vh - var(--app-head-height, 56px));
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--color-border);
