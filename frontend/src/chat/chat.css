@@ -179,8 +179,13 @@
   border-radius: var(--radius-lg);
   font-size: var(--text-sm);
   color: var(--color-text-muted);
+  flex-wrap: wrap;
 }
-.empty-account span { flex: 1; }
+.empty-account label { flex: 1 1 200px; }
+.empty-account-row { display: flex; gap: var(--space-2); flex: 0 1 260px; min-width: 0; }
+.empty-account-row .control { flex: 1; min-width: 0; }
+.empty-account-error { flex-basis: 100%; display: flex; gap: var(--space-1); align-items: flex-start; margin: 0; font-size: var(--text-xs); color: var(--color-danger); }
+.empty-account-error .icon { margin-top: 2px; }
 .suggestions { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .suggestion {
   width: 100%;

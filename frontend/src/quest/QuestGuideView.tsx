@@ -8,6 +8,7 @@ import "./quest.css";
 import { DockedChat } from "./DockedChat";
 import TrackedQuests from "./TrackedQuests";
 import { useTracking, type TrackingActions } from "./tracking";
+import { WikiMissingNote } from "../WikiSync";
 
 interface Props {
   /** The quest whose guide is open (#quest/<name>); null for the landing page with the tracked quests (#quest). */
@@ -16,6 +17,9 @@ interface Props {
   onOpenAccount: () => void;
   /** Opens a quest's guide, or the landing page with null (updates the link). */
   onOpenQuest: (quest: string | null) => void;
+  /** True when there's no local wiki copy, which the guides are read from. */
+  wikiMissing: boolean;
+  onDownloadWiki: () => void;
   /** The AI the docked chat uses, and why it can't answer if it can't. */
   provider: ProviderId | undefined;
   providerUnavailable?: string;
@@ -28,7 +32,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 /** What the docked chat is about, and its heading. */
 type Dock = { target: ChatTarget; title: string };
 
-export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQuest, provider, providerUnavailable, onChatted }: Props) {
+export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQuest, wikiMissing, onDownloadWiki, provider, providerUnavailable, onChatted }: Props) {
   const { username, overview, loading, actions, setOverview } = useTracking();
   const [dock, setDock] = useState<Dock | null>(null);
 
@@ -48,8 +52,13 @@ export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQue
     setDock(next);
   }
 
+  const note = wikiMissing && (
+    <div className="banners">
+      <WikiMissingNote onDownload={onDownloadWiki}>Quest guides come from the local wiki copy, which hasn't been downloaded yet.</WikiMissingNote>
+    </div>
+  );
   const current = quest ? overview?.quests.find((q) => loose(q.quest) === loose(quest))?.current : undefined;
-  const view =
+  const page =
     quest === null ? (
       <TrackedQuests
         username={username}
@@ -75,10 +84,12 @@ export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQue
         onAsk={(title) => openDock({ target: { quest: title }, title })}
       />
     );
-  if (!dock || !username) return view;
+  if (!dock || !username) return <>{note}{page}</>;
   return (
+    <>
+    {note}
     <div className="quest-dock-layout">
-      {view}
+      {page}
       <DockedChat
         username={username}
         target={dock.target}
@@ -90,6 +101,7 @@ export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQue
         onReplied={onChatted}
       />
     </div>
+    </>
   );
 }
 

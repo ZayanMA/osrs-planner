@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type WikiStatus, type WikiSyncRun } from "./api";
 import { Button, Icon, ProgressBar, ProgressRing, Tag, useConfirm } from "./ui";
 
@@ -43,6 +43,25 @@ export function useWikiStatus() {
 /** True when it's worth nudging the user to sync. */
 export function wikiNeedsSync(s: WikiStatus | null): boolean {
   return !!s && !s.running && (!!s.partial || (s.available && (s.stale || s.needsDatabase || s.outdated > 0)));
+}
+
+/** True when there's no local wiki copy and no download running or stopped partway: a fresh install. */
+export function wikiMissing(s: WikiStatus | null): boolean {
+  return !!s && !s.running && !s.partial && !s.available;
+}
+
+/** What the first download costs, for prompts to start it. */
+export const FIRST_DOWNLOAD = "a few hundred MB, about 15 minutes";
+
+/** Says a page is working without the wiki, for when the pinned download prompt has been dismissed. */
+export function WikiMissingNote({ children, onDownload }: { children: ReactNode; onDownload: () => void }) {
+  return (
+    <div className="banner banner-warn" role="status">
+      <Icon name="alert" size={16} />
+      <span className="banner-text">{children}</span>
+      <Button size="sm" variant="primary" onClick={onDownload}>Download wiki</Button>
+    </div>
+  );
 }
 
 const n = (x: number) => x.toLocaleString("en-US");
@@ -136,7 +155,7 @@ function describeState(status: WikiStatus | null, error: string | null): SyncSta
   if (!status) return { tone: "neutral", label: "Checking…", detail: "" };
   if (status.running) return { tone: "accent", label: "Syncing", detail: "" };
   if (status.partial) return { tone: "warn", label: "Download stopped partway", detail: describeOutOfDate(status) };
-  if (!status.available) return { tone: "warn", label: "Not downloaded yet", detail: "The planner reads the wiki from a copy on this computer. The first download takes about 15 minutes." };
+  if (!status.available) return { tone: "warn", label: "Not downloaded yet", detail: `The planner reads the wiki from a copy on this computer. The first download is ${FIRST_DOWNLOAD}.` };
   const size = `${status.pages?.toLocaleString("en-US")} pages, synced ${ago(status.syncedAt!)}.`;
   if (status.last && !status.last.ok) return { tone: "danger", label: "The last sync failed", detail: `${size} ${status.last.message}` };
   if (status.checkError) return { tone: "warn", label: "Couldn't check for changes", detail: `${size} The wiki didn't answer: ${status.checkError}` };
