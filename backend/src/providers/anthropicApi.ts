@@ -23,7 +23,7 @@ export const anthropicApiProvider: Provider = {
   async status() {
     return config.anthropic.apiKey
       ? { ready: true, detail: `Pay-per-use API, model ${(await getSettings()).anthropicModel}.` }
-      : { ready: false, detail: "Set ANTHROPIC_API_KEY in backend/.env to enable." };
+      : { ready: false, detail: `Set ANTHROPIC_API_KEY in ${config.settingsLocation} to enable.` };
   },
 
   async chat(history, context, emit) {
