@@ -35,7 +35,9 @@ The desktop app needs nothing else installed: no Node.js, Git or terminal. Get t
 |---|---|---|
 | Windows (64-bit) | `OSRS-Planner-<version>-win-x64.exe` | An installer. The app isn't code signed yet, so SmartScreen may say it "protected your PC": click **More info → Run anyway**. |
 | macOS (Apple Silicon) | `OSRS-Planner-<version>-mac-arm64.dmg` | Drag it to Applications. It isn't notarized yet, so the first time, open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**. |
+| macOS (Intel) | `OSRS-Planner-<version>-mac-x64.dmg` | Same as Apple Silicon. |
 | Linux (x64) | `OSRS-Planner-<version>-linux-x86_64.AppImage` | Make it executable (`chmod +x`, or the file's Properties) and run it. |
+| Debian / Ubuntu (x64) | `OSRS-Planner-<version>-linux-amd64.deb` | `sudo apt install ./OSRS-Planner-<version>-linux-amd64.deb` |
 
 The app starts the planner's server and opens it in its own window; closing the window stops the server. Use **Settings → Open in browser** if you'd rather use a browser tab while the app is open.
 
@@ -210,7 +212,7 @@ From `desktop/`:
 | `npm run dist` | Builds the frontend and backend, stages them in `desktop/stage/` with the backend's production dependencies, and packages an installer for the current OS into `desktop/release/`. |
 | `npm run smoke` | Checks the package from `npm run dist` without opening a window: runs its backend with the packaged binary, checks the UI, API and data folder, runs the bundled Claude Code and stops the backend. CI runs it on every OS. |
 
-Packages can only be built for the OS (and CPU) you're on, because npm installs the Claude Code binary for that platform only. The [Release workflow](.github/workflows/release.yml) builds Windows, macOS and Linux packages when a `v*` tag is pushed and attaches them to a draft release, taking the app's version from the tag (`v0.2.0` → 0.2.0). It also builds (without releasing) on pull requests that change `desktop/` or the workflow.
+Packages can only be built for the OS (and CPU) you're on, because npm installs the Claude Code binary for that platform only. The [Release workflow](.github/workflows/release.yml) builds Windows, macOS (Apple Silicon and Intel) and Linux (AppImage and .deb) packages when a `v*` tag is pushed and attaches them to a draft release, taking the app's version from the tag (`v0.2.0` → 0.2.0). You can also run it by hand from the Actions tab to build the packages without releasing.
 
 ## Troubleshooting
 

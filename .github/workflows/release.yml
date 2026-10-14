@@ -1,7 +1,6 @@
 # Builds the desktop app for Windows, macOS and Linux when a version tag is pushed (e.g. v0.2.0),
 # and attaches the installers to a draft GitHub release to check and publish by hand.
-# Running it from the Actions tab, or a pull request that changes the packaging, builds the same
-# packages as workflow artifacts, without a release.
+# Running it by hand from the Actions tab builds the same packages as workflow artifacts, without a release.
 #
 # The packages aren't code signed yet: Windows SmartScreen and macOS Gatekeeper warn on first launch
 # (the README's Download section says how to get past that).
@@ -10,8 +9,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-  pull_request:
-    paths: ["desktop/**", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +24,10 @@ jobs:
             name: windows
           - os: macos-latest # Apple Silicon
             name: macos
+          # Intel Macs get their own build on an Intel runner, so the staged backend picks up the
+          # x64 Claude Code binary rather than the arm64 one.
+          - os: macos-15-intel
+            name: macos-intel
           - os: ubuntu-latest
             name: linux
     runs-on: ${{ matrix.os }}
@@ -52,9 +53,6 @@ jobs:
       - name: Build the packages
         working-directory: desktop
         # macOS builds are ad-hoc signed (no certificate), which Apple Silicon needs to run them at all.
-        # electron-builder skips signing on pull requests unless told otherwise; ad-hoc signing needs no secrets.
-        env:
-          CSC_FOR_PULL_REQUEST: "true"
         run: npm run dist
 
       # Runs the packaged backend with the app's own binary and checks it serves the UI and API,
@@ -77,6 +75,7 @@ jobs:
             desktop/release/*.dmg
             desktop/release/*.zip
             desktop/release/*.AppImage
+            desktop/release/*.deb
 
   release:
     needs: build

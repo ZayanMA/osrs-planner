@@ -5,7 +5,10 @@
   "private": true,
   "description": "Desktop app for OSRS Planner: runs the backend with the Node built into Electron and shows the UI in its own window.",
   "homepage": "https://github.com/ZayanMA/osrs-planner",
-  "author": "ZayanMA",
+  "author": {
+    "name": "Zayan",
+    "email": "zayan.m.a@outlook.com"
+  },
   "main": "src/main.cjs",
   "scripts": {
     "stage": "node scripts/stage.mjs",
@@ -69,9 +72,11 @@
     },
     "linux": {
       "target": [
-        "AppImage"
+        "AppImage",
+        "deb"
       ],
-      "category": "Game"
+      "category": "Game",
+      "maintainer": "Zayan <zayan.m.a@outlook.com>"
     }
   }
 }
