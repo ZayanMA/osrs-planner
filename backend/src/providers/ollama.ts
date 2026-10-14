@@ -83,7 +83,7 @@ export const ollamaProvider: Provider = {
   },
 
   async chat(history, context, emit) {
-    const messages: OllamaMessage[] = [{ role: "system", content: systemPrompt(context.username) }, ...history];
+    const messages: OllamaMessage[] = [{ role: "system", content: systemPrompt(context) }, ...history];
     const steps: ToolStep[] = [];
 
     for (let i = 0; i < MAX_ITERATIONS; i++) {

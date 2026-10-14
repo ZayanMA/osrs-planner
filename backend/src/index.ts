@@ -436,7 +436,7 @@ ${content}` };
     // Resume only if that session saw every earlier message; otherwise it would miss some.
     const s = chat.session;
     const session = s?.provider === provider && s.covers === kept.length - 1 ? s.id : undefined;
-    const result = await providers[provider].chat(history, { username, chatId: chat.id }, send, session);
+    const result = await providers[provider].chat(history, { username, chatId: chat.id, freeToPlay: (await getSettings()).freeToPlay }, send, session);
     chat.messages.push({ role: "assistant", content: result.reply, steps: result.steps, createdAt: now() });
     if (s && s.id !== result.session) await providers[s.provider].forgetSession?.(s.id);
     chat.session = result.session ? { provider, id: result.session, covers: kept.length + 1 } : undefined;

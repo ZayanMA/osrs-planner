@@ -19,6 +19,8 @@ export interface QueryJob {
   player?: Player;
   /** Only loaded when the query uses the money_maker tables. */
   moneyMakers?: MoneyMaker[];
+  /** Free-to-play mode: hide members pages and money makers (see f2p.ts). */
+  freeToPlay?: boolean;
   maxRows: number;
 }
 
@@ -62,7 +64,7 @@ export function runInWorker(job: QueryJob, timeoutMs = TIMEOUT_MS): Promise<{ co
   });
 }
 
-export async function queryWikiDb(sql: string, player?: Player): Promise<QueryResult> {
+export async function queryWikiDb(sql: string, player?: Player, { freeToPlay = false }: { freeToPlay?: boolean } = {}): Promise<QueryResult> {
   const statement = sql.trim().replace(/;\s*$/, "");
   if (!/^(select|with)\b/i.test(statement)) return { error: "Only a single SELECT (or WITH ... SELECT) query is allowed." };
   if (/;/.test(statement.replace(/'(?:[^']|'')*'/g, ""))) return { error: "Only one statement per query." };
@@ -73,6 +75,7 @@ export async function queryWikiDb(sql: string, player?: Player): Promise<QueryRe
     sql: statement,
     player,
     moneyMakers: /money_maker/i.test(statement) ? await loadMoneyMakers() : undefined,
+    freeToPlay,
     maxRows: MAX_ROWS,
   });
   if ("error" in result) return result;

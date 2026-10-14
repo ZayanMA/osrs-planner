@@ -33,6 +33,27 @@ function when(iso: string): string {
 
 const NEXT_THEME: Record<ThemeChoice, ThemeChoice> = { system: "light", light: "dark", dark: "system" };
 const THEME_ICON = { system: "monitor", light: "sun", dark: "moon" } as const;
+const PLANS_OPEN_KEY = "osrs-planner:sidebar-plans-open";
+
+/** Whether the My plans dropdown is open, remembered between visits. Starts open. */
+function usePlansOpen(): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(PLANS_OPEN_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const set = (next: boolean) => {
+    setOpen(next);
+    try {
+      localStorage.setItem(PLANS_OPEN_KEY, next ? "1" : "0");
+    } catch {
+      // Private mode: it falls back to open next time.
+    }
+  };
+  return [open, set];
+}
 
 function PlanItem({ plan, active, onSelect }: { plan: PlanSummary; active: boolean; onSelect: () => void }) {
   const { done, total } = plan.progress;
@@ -65,6 +86,9 @@ export default function Sidebar({ chats, activeId, plans, activePlanId, onSelect
   const [draft, setDraft] = useState("");
   const confirm = useConfirm();
   const [theme, setTheme] = useTheme();
+  const [plansOpen, setPlansOpen] = usePlansOpen();
+  // With the dropdown closed, the My plans row stands in for the open plan's active state.
+  const planHidden = !plansOpen && plans.some((p) => p.id === activePlanId);
 
   function startRename(chat: ChatSummary) {
     setEditing(chat.id);
@@ -102,8 +126,6 @@ export default function Sidebar({ chats, activeId, plans, activePlanId, onSelect
           <IconButton className="side-close" icon="x" size="sm" label="Close menu" onClick={onClose} />
         </div>
 
-        <Button icon="plus" block onClick={onNew}>New chat</Button>
-
         <nav className="side-scroll" aria-label="Navigation">
           <ul className="side-list">
             <li>
@@ -118,21 +140,34 @@ export default function Sidebar({ chats, activeId, plans, activePlanId, onSelect
                 <span className="side-item-title">Quest guide</span>
               </button>
             </li>
+            <li>
+              <button
+                type="button"
+                className={`side-item side-link side-toggle${plansOpen ? " is-open" : ""}${planHidden ? " is-active" : ""}`}
+                aria-expanded={plansOpen}
+                aria-controls="side-plans"
+                onClick={() => setPlansOpen(!plansOpen)}
+              >
+                <Icon name="listChecks" size={16} />
+                <span className="side-item-title">My plans</span>
+                {plans.length > 0 && <span className="side-heading-count">{plans.length}</span>}
+                <Icon name="chevronRight" size={16} className="icon side-toggle-chevron" />
+              </button>
+              <div id="side-plans" className="side-dropdown" hidden={!plansOpen}>
+                {plans.length === 0 ? (
+                  <p className="side-empty">Ask for a plan in chat, e.g. "Plan me towards Vorkath", and it shows up here.</p>
+                ) : (
+                  <ul className="side-list" aria-label="My plans">
+                    {plans.map((p) => <PlanItem key={p.id} plan={p} active={p.id === activePlanId} onSelect={() => onSelectPlan(p.id)} />)}
+                  </ul>
+                )}
+              </div>
+            </li>
           </ul>
 
-          <section className="side-section" aria-labelledby="side-plans">
-            <h2 id="side-plans" className="side-heading">My plans{plans.length > 0 && <span className="side-heading-count">{plans.length}</span>}</h2>
-            {plans.length === 0 ? (
-              <p className="side-empty">Ask for a plan in chat, e.g. "Plan me towards Vorkath", and it shows up here.</p>
-            ) : (
-              <ul className="side-list">
-                {plans.map((p) => <PlanItem key={p.id} plan={p} active={p.id === activePlanId} onSelect={() => onSelectPlan(p.id)} />)}
-              </ul>
-            )}
-          </section>
-
-          <section className="side-section" aria-labelledby="side-chats">
-            <h2 id="side-chats" className="sr-only">Chats</h2>
+          <section className="side-section side-chats" aria-labelledby="side-chats">
+            <h2 id="side-chats" className="side-heading side-title">Chats</h2>
+            <Button icon="plus" block onClick={onNew}>New chat</Button>
             {chats.length === 0 && <p className="side-empty">Your chats show up here.</p>}
             {groups.map(([label, items]) => (
               <div key={label} className="side-group">

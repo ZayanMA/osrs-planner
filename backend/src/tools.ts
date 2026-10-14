@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FREE_TO_PLAY_QUERY_NOTE, membersFlags, membersNote, membersSteps, membersStepsError } from "./f2p.js";
 import { getPlayer } from "./osrs/player.js";
 import { readWikiPage, searchWiki, wikiUrl } from "./osrs/wiki.js";
 import { lookupPrice } from "./osrs/prices.js";
@@ -37,6 +38,8 @@ interface ToolOutcome {
 export interface ToolContext {
   username?: string;
   chatId?: string;
+  /** Free-to-play mode (Settings): tools hide or flag members content. */
+  freeToPlay?: boolean;
 }
 
 /**
@@ -100,7 +103,7 @@ const notFound = (name: string): ToolOutcome => ({
  */
 const QUERY_TOPICS: { tables: string[]; topic: string; rows?: string; secondary?: boolean }[] = [
   // Before obsolete_money_makers, so a query looking a method up in both reads as money making guides.
-  { tables: ["money_makers", "money_maker_requirements"], topic: "money making guides", rows: "guide" },
+  { tables: ["money_makers", "money_maker_requirements", "members_money_makers"], topic: "money making guides", rows: "guide" },
   { tables: ["obsolete_money_makers"], topic: "obsolete money making guides", rows: "guide" },
   { tables: ["training_methods"], topic: "training methods", rows: "method" },
   { tables: ["quest_order"], topic: "the optimal quest order", rows: "quest" },
@@ -234,14 +237,14 @@ export const tools: PlannerTool[] = [
       help: z.boolean().optional(),
     }),
     local: true,
-    run: async ({ sql, username }) => {
+    run: async ({ sql, username }, ctx) => {
       if (!sql) return { data: { error: "Give sql, or help: true for notes and examples." }, label: "Queried the wiki database", detail: "No query" };
       if (!databaseAvailable()) return { data: { error: "The wiki database hasn't been built yet: run a full wiki sync." }, label: "Queried the wiki database", detail: "No database" };
       const player = username ? await getPlayer(username) : undefined;
       if (username && !player) return notFound(username);
-      const data = await queryWikiDb(sql, player ?? undefined);
+      const data = await queryWikiDb(sql, player ?? undefined, { freeToPlay: ctx.freeToPlay });
       return {
-        data,
+        data: ctx.freeToPlay && !("error" in data) ? { ...data, freeToPlay: FREE_TO_PLAY_QUERY_NOTE } : data,
         label: queryLabel(sql, player?.username),
         detail: "error" in data ? data.error : `${data.rowCount}${data.more ? "+" : ""} ${queryTopics(sql)[0]?.rows ?? "row"}${data.rowCount === 1 ? "" : "s"}`,
         sources: player ? [hiscoresSource(player.username)] : [],
@@ -264,7 +267,7 @@ export const tools: PlannerTool[] = [
       headerOnly: z.boolean().optional(),
     }),
     local: true,
-    run: async ({ page, section, full, headerOnly }) => {
+    run: async ({ page, section, full, headerOnly }, ctx) => {
       const data = await readWiki(page, { section, full, headerOnly });
       if (!data.found) {
         return {
@@ -273,8 +276,11 @@ export const tools: PlannerTool[] = [
           detail: "Not in the local copy",
         };
       }
+      // In free-to-play mode, say when the page is members-only or unflagged, so the model can't miss it.
+      const flag = ctx.freeToPlay ? (await membersFlags([data.title])).get(data.title.toLowerCase()) : undefined;
+      const note = flag && membersNote("what this page covers", flag.members);
       return {
-        data,
+        data: note ? { ...data, freeToPlay: note } : data,
         label: `Read "${data.title}"${readPart(data, headerOnly)}`,
         sources: [{ title: `OSRS Wiki: ${data.title}`, url: data.url }],
       };
@@ -320,12 +326,13 @@ export const tools: PlannerTool[] = [
     description:
       "Live Grand Exchange price for an item from the OSRS Wiki real-time prices API: instant buy/sell price, items traded in the last hour, and the 4-hour buy limit.",
     schema: z.object({ item: z.string().min(1) }),
-    run: async ({ item }) => {
+    run: async ({ item }, ctx) => {
       const price = await lookupPrice(item);
       if (!price) return { data: { error: `No GE item matching "${item}".` }, label: `Checked the GE price of ${item}`, detail: "Item not found" };
       const gp = (n: number | null) => (n === null ? "?" : `${n.toLocaleString("en-GB")} gp`);
+      const note = ctx.freeToPlay ? membersNote(price.name, price.members) : undefined;
       return {
-        data: price,
+        data: note ? { ...price, freeToPlay: note } : price,
         label: `Checked the GE price of ${price.name}`,
         detail: `${gp(price.instantBuy)} buy / ${gp(price.instantSell)} sell, ${price.tradedLastHour.toLocaleString("en-GB")} traded in the last hour`,
         sources: [{ title: `${price.name} GE prices`, url: price.url }],
@@ -477,7 +484,10 @@ export const tools: PlannerTool[] = [
     }),
     writes: true,
     run: async ({ title, goal, steps, username, trackQuests }, ctx) => {
-      const { plan, warnings } = await createPlan({ title, goal, steps, username: username ?? ctx.username, chatId: ctx.chatId });
+      const f2p = ctx.freeToPlay ? await membersSteps(steps) : { problems: [], warnings: [] };
+      if (f2p.problems.length) return { data: { error: membersStepsError(f2p.problems) }, label: `Didn't save plan: ${title}`, detail: "Needs members content" };
+      const { plan, warnings: built } = await createPlan({ title, goal, steps, username: username ?? ctx.username, chatId: ctx.chatId });
+      const warnings = [...built, ...f2p.warnings];
       const view = await viewPlan(plan);
       return {
         data: { ...planForModel(view), warnings: warnings.length ? warnings : undefined, ...(trackQuests ? { questGroup: await trackPlanQuests(plan) } : {}) },
@@ -526,11 +536,14 @@ export const tools: PlannerTool[] = [
       "Ticking a quest step done also finishes the quest in the quest guide. trackQuests: true tracks the plan's quests in the quest guide as a group, as in create_plan.",
     schema: z.object({ id: z.string().describe("Plan id"), ...PlanEdit.shape, trackQuests: z.boolean().optional() }),
     writes: true,
-    run: async ({ id, trackQuests, ...edit }) => {
+    run: async ({ id, trackQuests, ...edit }, ctx) => {
       const plan = await getPlan(id);
       if (!plan) return { data: { error: `No plan with id ${id}. Use list_plans for ids.` }, label: "Tried to update a plan", detail: "Not found" };
+      // Only what this edit adds or changes is checked: steps saved before the mode was turned on are the player's.
+      const f2p = ctx.freeToPlay ? await membersSteps([...(edit.add ?? []), ...(edit.edit ?? [])]) : { problems: [], warnings: [] };
+      if (f2p.problems.length) return { data: { error: membersStepsError(f2p.problems) }, label: `Didn't update plan: ${plan.title}`, detail: "Needs members content" };
       const before = doneSteps(plan);
-      const warnings = await editPlan(plan, edit);
+      const warnings = [...(await editPlan(plan, edit)), ...f2p.warnings];
       await savePlan(plan);
       await planStepsChanged(plan, before);
       const view = await viewPlan(plan);
