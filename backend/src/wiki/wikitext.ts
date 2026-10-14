@@ -381,6 +381,9 @@ function renderTemplate(t: Template): string {
     case "colour":
     case "color":
       return args[1] ?? a0;
+    case "fairycode":
+      // {{Fairycode|CIS}} shows the code's letters as fairy ring icons on the wiki; text reads as its code.
+      return `(fairy ring ${a0.toUpperCase()})`;
     case "chat option":
     case "chat options":
       return chatText(chatOptions(args));
@@ -473,7 +476,10 @@ function inline(text: string): string {
     .replace(/\[(https?:\/\/[^\s\]]+)\]/g, "$1")
     .replace(/'''''(.+?)'''''/g, "***$1***")
     .replace(/'''(.+?)'''/g, "**$1**")
-    .replace(/''(.+?)''/g, "*$1*");
+    .replace(/''(.+?)''/g, "*$1*")
+    // Some quick guides name a fairy ring as plain "fairy code CIS" (or "fairy code: CIS") rather than
+    // the {{Fairycode}} template; keep it short and consistent as "(fairy ring CIS)".
+    .replace(/\bfairy(?!\s+ring)\s+code\s*:?\s*([a-z]{3})\b/gi, (_m, code: string) => `(fairy ring ${code.toUpperCase()})`);
 }
 
 /**
