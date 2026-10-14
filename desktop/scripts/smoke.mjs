@@ -25,7 +25,8 @@ const backend = path.join(resources, "app", "backend");
 console.log(`app binary: ${exe}`);
 
 const home = mkdtempSync(path.join(os.tmpdir(), "osrs-planner-smoke-"));
-const port = 4190 + Math.floor(Math.random() * 9);
+// Not 4190: it is on fetch's blocked "bad ports" list (ManageSieve), so fetch refuses it.
+const port = 4300 + Math.floor(Math.random() * 100);
 const child = spawn(exe, [path.join(backend, "dist", "index.js")], {
   cwd: home,
   env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", OSRS_PLANNER_HOME: home, PORT: String(port) },
