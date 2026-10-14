@@ -4,29 +4,34 @@
  * the player's data, if any, goes into temporary tables that only this connection sees.
  */
 import { DatabaseSync } from "node:sqlite";
+import { FREE_TO_PLAY_VIEWS } from "../f2p.js";
 import { missingFor, requirementsText } from "../osrs/moneyMakers.js";
 import { wikiUrl } from "../osrs/wiki.js";
 import type { QueryJob } from "./query.js";
 
-function run({ file, sql, player, moneyMakers, maxRows }: QueryJob) {
+function run({ file, sql, player, moneyMakers, freeToPlay, maxRows }: QueryJob) {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
+    if (freeToPlay) db.exec(FREE_TO_PLAY_VIEWS);
     if (moneyMakers) {
       // Obsolete guides get a table of their own, so a query ranking money_makers can't recommend one by accident.
+      // In free-to-play mode so do members guides, worthwhile or not.
       const columns = "page TEXT COLLATE NOCASE, url TEXT, activity TEXT, category TEXT, members INTEGER, intensity TEXT, profit_per_hour INTEGER, " +
         "recurring INTEGER, profit_per_run INTEGER, run_minutes REAL, recurrence TEXT, requirements TEXT, other_requirements TEXT, missing TEXT, obsolete_reason TEXT";
       db.exec(`
         CREATE TEMP TABLE money_makers (${columns});
         CREATE TEMP TABLE obsolete_money_makers (${columns});
+        ${freeToPlay ? `CREATE TEMP TABLE members_money_makers (${columns});` : ""}
         CREATE TEMP TABLE money_maker_requirements (page TEXT COLLATE NOCASE, type TEXT, name TEXT COLLATE NOCASE, level INTEGER, optional INTEGER);`);
       const values = `VALUES (${Array(15).fill("?").join(", ")})`;
       const guide = db.prepare(`INSERT INTO money_makers ${values}`);
       const obsolete = db.prepare(`INSERT INTO obsolete_money_makers ${values}`);
+      const members = freeToPlay ? db.prepare(`INSERT INTO members_money_makers ${values}`) : null;
       const req = db.prepare("INSERT INTO money_maker_requirements VALUES (?, ?, ?, ?, ?)");
       for (const m of moneyMakers) {
         const row = [m.page, wikiUrl(m.page), m.activity, m.category, Number(m.members), m.intensity, m.profitPerHour,
           Number(m.recurring), m.profitPerRun, m.runMinutes, m.recurrence, requirementsText(m), m.otherRequirements, player ? missingFor(m, player) : null, m.obsolete];
-        (m.obsolete ? obsolete : guide).run(...row);
+        (members && m.members ? members : m.obsolete ? obsolete : guide).run(...row);
         for (const s of m.skills) req.run(m.page, "skill", s.name, s.level ?? null, Number(s.optional));
         for (const q of m.quests) req.run(m.page, "quest", q.name, null, Number(q.optional));
       }

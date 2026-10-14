@@ -21,6 +21,8 @@ export const MODEL_OPTIONS: Record<"claudeCode" | "anthropic", ModelOption[]> = 
 const Settings = z.object({
   claudeCodeModel: z.string().min(1).max(100),
   anthropicModel: z.string().min(1).max(100),
+  /** Keep everything the AI suggests to what a free-to-play account can do: stated in the prompt and enforced by the tools. */
+  freeToPlay: z.boolean(),
 });
 export type Settings = z.infer<typeof Settings>;
 export const SettingsPatch = Settings.partial();
@@ -31,7 +33,7 @@ let current: Settings | undefined;
 /** Saved settings win over the .env values, which are only the starting defaults. */
 export async function getSettings(): Promise<Settings> {
   if (current) return current;
-  const defaults: Settings = { claudeCodeModel: config.claudeCode.model, anthropicModel: config.anthropic.model };
+  const defaults: Settings = { claudeCodeModel: config.claudeCode.model, anthropicModel: config.anthropic.model, freeToPlay: false };
   try {
     const saved = Settings.partial().parse(JSON.parse(await readFile(file, "utf8")));
     current = { ...defaults, ...saved };

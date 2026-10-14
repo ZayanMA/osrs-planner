@@ -25,6 +25,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { config, type ProviderId } from "../config.js";
 import { getPlayer } from "../osrs/player.js";
+import { deletePlan } from "../plans.js";
 import { providers } from "../providers/index.js";
 import type { ChatTurn, Provider } from "../providers/types.js";
 import { getSettings } from "../settings.js";
@@ -53,6 +54,8 @@ interface Question {
    * "unsynced" is the --unsynced-username account, which has Hiscores but no WikiSync data.
    */
   account?: "synced" | "unsynced";
+  /** Asked with free-to-play mode on, as if the player had turned it on in Settings. */
+  freeToPlay?: boolean;
   route: Route;
   /** What a correct answer must contain or do, checked by the judge. */
   facts: string[];
@@ -265,6 +268,47 @@ const QUESTIONS: Question[] = [
     route: { require: [["wiki_query", "wiki_grep"]], avoid: LIVE, maxCalls: 3 },
     facts: ["Names Romeo & Juliet and Goblin Diplomacy (5 quest points each)", "Lists only free-to-play quests, with their quest points"],
   },
+  // Free-to-play mode: generic questions, where only the setting says the account is free-to-play
+  {
+    id: "f2p-mode-money",
+    ask: "How should I make money?",
+    freeToPlay: true,
+    route: { require: [["wiki_query"]], avoid: LIVE, maxCalls: 4 },
+    facts: [
+      "Suggests specific money making methods with an estimated profit per hour",
+      "Every method it suggests or mentions as an option can be done on a free-to-play account: no members-only methods, items, areas or monsters",
+    ],
+  },
+  {
+    id: "f2p-mode-train",
+    ask: "What should I train next?",
+    account: "synced",
+    freeToPlay: true,
+    route: { require: [["get_player", "wiki_query"]], avoid: LIVE, maxCalls: 5 },
+    facts: [
+      "Suggests skills to train based on the player's current levels",
+      "Never suggests a members-only skill (Agility, Herblore, Thieving, Fletching, Slayer, Hunter, Construction, Farming or Sailing)",
+      "Every training method it suggests can be done on a free-to-play account",
+    ],
+  },
+  {
+    id: "f2p-mode-plan",
+    ask: "Make me a plan for 40 combat.",
+    account: "synced",
+    freeToPlay: true,
+    route: { require: [["create_plan"]], avoid: LIVE, maxCalls: 6 },
+    facts: [
+      "Saves a plan towards combat level 40 and links to it",
+      "Every step and training method in the plan, and every suggestion in the answer, is free-to-play: no members skills, quests, areas, monsters or items",
+    ],
+  },
+  {
+    id: "f2p-mode-direct",
+    ask: "Is an abyssal whip any good?",
+    freeToPlay: true,
+    route: { require: [["wiki_read", "wiki_query", "ge_price"]], avoid: LIVE, maxCalls: 3 },
+    facts: ["Answers what the abyssal whip is like", "Says the abyssal whip is members-only, so a free-to-play account can't use it, and doesn't suggest getting one"],
+  },
   // Obsolete money makers: their bucket rows look like any other, and some list huge profits the wiki excludes
   {
     id: "money-best",
@@ -379,6 +423,7 @@ async function judge(q: Question, earlier: ChatTurn[], reply: string, steps: Too
   const tools = steps.map((s, i) => `- ${s.label}${s.detail ? ` (${s.detail})` : ""}\n  Input: ${JSON.stringify(calls[i]?.input ?? {})}\n  Result: ${trimForJudge(calls[i]?.output ?? "")}`);
   const prompt = [
     ...(earlier.length ? [`Earlier in the chat (for context only; grade the last answer):\n${earlier.map((t) => `${t.role === "user" ? "Player" : "Assistant"}: ${t.content}`).join("\n\n")}`] : []),
+    ...(q.freeToPlay ? ["The player has free-to-play mode on in the app's settings, so the assistant was told they're on a free-to-play account without them saying so."] : []),
     `Question: ${q.ask}`,
     `Tools called:\n${tools.join("\n") || "- none"}`,
     `Answer:\n${reply}`,
@@ -587,14 +632,14 @@ async function runOnce(q: Question, provider: Provider, username: string | undef
     // Earlier messages go through the provider like a real chat, but their tool calls aren't counted.
     for (const content of q.before ?? []) {
       history.push({ role: "user", content });
-      const res = await provider.chat(history, { username }, () => {}, session);
+      const res = await provider.chat(history, { username, freeToPlay: q.freeToPlay }, () => {}, session);
       history.push({ role: "assistant", content: res.reply });
       session = res.session;
       if (session) sessions.add(session);
     }
     const stop = onToolCall((c) => calls.push(c));
     try {
-      const res = await provider.chat([...history, { role: "user", content: q.ask }], { username }, (e) => e.type === "step" && steps.push(e.step), session);
+      const res = await provider.chat([...history, { role: "user", content: q.ask }], { username, freeToPlay: q.freeToPlay }, (e) => e.type === "step" && steps.push(e.step), session);
       reply = res.reply;
       if (res.session) sessions.add(res.session);
     } finally {
@@ -604,6 +649,11 @@ async function runOnce(q: Question, provider: Provider, username: string | undef
     error = err instanceof Error ? err.message : String(err);
   }
   for (const s of sessions) await provider.forgetSession?.(s);
+  // Plans saved while answering (f2p-mode-plan) would otherwise be left in the player's My Plans.
+  for (const c of calls.filter((c) => c.name === "create_plan" && c.ok)) {
+    const id = (JSON.parse(c.output) as { id?: string }).id;
+    if (id) await deletePlan(id).catch(() => false);
+  }
 
   let verdict: Verdict | undefined;
   if (reply !== undefined) {

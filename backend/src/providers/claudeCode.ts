@@ -92,7 +92,7 @@ async function run(history: ChatTurn[], context: ToolContext, emit: Emit, sessio
   const conversation = query({
     prompt: session ? history[history.length - 1].content : transcript(history),
     options: {
-      systemPrompt: systemPrompt(context.username),
+      systemPrompt: systemPrompt(context),
       model: (await getSettings()).claudeCodeModel,
       mcpServers: { osrs: server },
       // No built-in Claude Code tools (Bash, file edits, ...): only the OSRS tools.

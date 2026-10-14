@@ -657,6 +657,91 @@ try {
   const viaTool = JSON.parse((await runTool("update_plan", { id: plan.id, edit: [{ id: "ds1", done: true }] }, { username: "Planner" })).output);
   check(!viaTool.error && (await quests.getTracking("Planner")).quests["Dragon Slayer I"].done.length === 5, "update_plan ticking a quest step finishes it in the guide");
 
+  console.log("Free-to-play mode");
+  const f2p = await import("../f2p.js");
+  const { runInWorker: f2pWorker } = await import("./query.js");
+  // In the fixture every quest and the whip are members, Oziach and the green dragon aren't, and Quest points has no infobox flag.
+  const rowsOf = async (sql: string, freeToPlay: boolean, moneyMakers?: Parameters<typeof f2pWorker>[0]["moneyMakers"]) => {
+    const r = await f2pWorker({ file: dbPath(), sql, freeToPlay, moneyMakers, maxRows: 50 }, 20_000);
+    return "error" in r ? `error: ${r.error}` : r.rows.map((row) => row.join(":")).join(",");
+  };
+  const some = "('Dragon Slayer I', 'Abyssal whip', 'Oziach', 'Green dragon', 'Quest points')";
+  check(await rowsOf(`SELECT title FROM pages WHERE title IN ${some} ORDER BY title`, true) === "Green dragon,Oziach,Quest points",
+    `pages leaves members pages out, but keeps unflagged ones (got ${await rowsOf(`SELECT title FROM pages WHERE title IN ${some} ORDER BY title`, true)})`);
+  check(await rowsOf(`SELECT count(*) FROM main.pages WHERE title IN ${some}`, true) === "5" && await rowsOf(`SELECT count(*) FROM pages WHERE title IN ${some}`, false) === "5",
+    "main.pages still has them, and so does pages with the mode off");
+  check(await rowsOf("SELECT count(*) FROM fields WHERE title = 'Abyssal whip'", true) === "0" && await rowsOf("SELECT count(*) FROM sections WHERE title = 'Dragon Slayer I'", true) === "0",
+    "fields and sections leave members pages out");
+  check(await rowsOf("SELECT count(*) FROM drops WHERE monster = 'Green dragon'", true) === "3", "drops keep free-to-play monsters");
+  check(await rowsOf("SELECT quest FROM quest_order ORDER BY position", true) === "Cook's Assistant", "quest_order leaves members quests out");
+  check(await rowsOf("SELECT count(*) FROM training_methods", true) === "0" && await rowsOf("SELECT count(*) FROM main.training_methods", true) === "5",
+    "training_methods only has the free-to-play guides");
+  const fts = await rowsOf("SELECT s.title FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid WHERE sections_fts MATCH 'elvarg' ORDER BY s.title", false);
+  const ftsF2p = await rowsOf("SELECT s.title FROM sections_fts JOIN sections s ON s.id = sections_fts.rowid WHERE sections_fts MATCH 'elvarg' ORDER BY s.title", true);
+  check(fts.includes("Dragon Slayer II") && !ftsF2p.includes("Dragon Slayer II") && !ftsF2p.startsWith("error"), `full-text search joined to sections leaves members pages out (got ${fts} / ${ftsF2p})`);
+  const mmGuide = (page: string, members: boolean, obsolete: string | null) => ({
+    page, activity: page, category: "Skilling", members, intensity: null, profitPerHour: 500_000, recurring: false,
+    profitPerRun: null, runMinutes: null, recurrence: null, obsolete, skills: [], quests: [], otherRequirements: null,
+  });
+  const guides = [mmGuide("Money making guide/Members", true, null), mmGuide("Money making guide/Members old", true, "marked obsolete"), mmGuide("Money making guide/Free", false, null)];
+  check(await rowsOf("SELECT page FROM money_makers", true, guides) === "Money making guide/Free" && await rowsOf("SELECT count(*) FROM obsolete_money_makers", true, guides) === "0",
+    "money_makers and obsolete_money_makers only hold free-to-play guides");
+  check(await rowsOf("SELECT page FROM members_money_makers ORDER BY page", true, guides) === "Money making guide/Members,Money making guide/Members old",
+    "members guides are in members_money_makers, for direct questions");
+  check((await rowsOf("SELECT count(*) FROM members_money_makers", false, guides)).startsWith("error"), "members_money_makers only exists in free-to-play mode");
+  check(await rowsOf("SELECT page FROM money_makers ORDER BY page", false, guides) === "Money making guide/Free,Money making guide/Members", "with the mode off, money_makers is as before");
+
+  check(f2p.membersSkillIn("Reach 50 Agility") === "Agility" && f2p.membersSkillIn("Thieving level 40 at the stalls") === "Thieving" && f2p.membersSkillIn("slayer 20") === "Slayer",
+    "a members skill named with a level is found");
+  check(f2p.membersSkillIn("Complete Dragon Slayer I") === null && f2p.membersSkillIn("Dragon Slayer 2") === null && f2p.membersSkillIn("Reach 40 Mining") === null,
+    "quests named after a skill and free-to-play skills aren't");
+  check(!!f2p.membersNote("the whip", true) && !!f2p.membersNote("a page", null) && f2p.membersNote("a page", 0) === undefined && f2p.membersNote("an item", false) === undefined,
+    "members and unflagged things get a note, free-to-play ones don't");
+
+  const before3 = (await plans.listPlans()).length;
+  const f2pCtx = { username: "Planner", freeToPlay: true };
+  const refused = JSON.parse((await runTool("create_plan", {
+    title: "Members stuff", goal: "x",
+    steps: [
+      { id: "agi", text: "Reach 30 Agility", check: { type: "skill", skill: "agility", level: 30 } },
+      { id: "thv", text: "Train Thieving 25 on men" },
+      { id: "ds1", text: "Complete Dragon Slayer I", check: { type: "quest", quest: "DS1" } },
+      { id: "diary", text: "Varrock easy diary", check: { type: "diary", area: "Varrock", tier: "Easy" } },
+      { id: "att", text: "Reach 40 Attack", check: { type: "skill", skill: "Attack", level: 40 } },
+    ],
+  }, f2pCtx)).output);
+  check(typeof refused.error === "string" && ["\"agi\"", "\"thv\"", "Dragon Slayer I is a members quest", "diaries are members-only"].every((t) => refused.error.includes(t)) && !refused.error.includes("\"att\""),
+    `create_plan refuses members skills, quests and diaries, naming each step (got ${JSON.stringify(refused)})`);
+  check((await plans.listPlans()).length === before3, "and saves nothing");
+  const allowed = JSON.parse((await runTool("create_plan", {
+    title: "Free stuff", goal: "x",
+    steps: [
+      { id: "att", text: "Reach 40 Attack", check: { type: "skill", skill: "Attack", level: 40 } },
+      { id: "cook", text: "Complete Cook's Assistant", check: { type: "quest", quest: "Cook's Assistant" } },
+    ],
+  }, f2pCtx)).output);
+  check(!allowed.error && allowed.warnings?.some((w: string) => w.includes("couldn't confirm \"Cook's Assistant\"")),
+    `free-to-play steps are saved, with a warning for a quest the wiki doesn't flag (got ${JSON.stringify(allowed)})`);
+  const addMembers = JSON.parse((await runTool("update_plan", { id: allowed.id, add: [{ text: "Reach 20 Herblore" }] }, f2pCtx)).output);
+  check(typeof addMembers.error === "string" && addMembers.error.includes("Herblore") && (await plans.getPlan(allowed.id))!.steps.length === 2,
+    "update_plan refuses to add members steps");
+  const tick = JSON.parse((await runTool("update_plan", { id: plan.id, edit: [{ id: "ds1", done: false }] }, f2pCtx)).output);
+  check(!tick.error, "ticking a members step saved before the mode was on is still allowed");
+  const offPlan = JSON.parse((await runTool("create_plan", { title: "Off", goal: "x", steps: [{ text: "Reach 30 Agility", check: { type: "skill", skill: "Agility", level: 30 } }] }, { username: "Planner" })).output);
+  check(!offPlan.error, "with the mode off, members steps are fine");
+
+  const readWhip = JSON.parse((await runTool("wiki_read", { page: "Whip" }, { freeToPlay: true })).output);
+  const readOziach = JSON.parse((await runTool("wiki_read", { page: "Oziach" }, { freeToPlay: true })).output);
+  const readQp = JSON.parse((await runTool("wiki_read", { page: "Quest points" }, { freeToPlay: true })).output);
+  const readOff = JSON.parse((await runTool("wiki_read", { page: "Whip" }, {})).output);
+  check(/^Members-only/.test(readWhip.freeToPlay ?? "") && readOziach.freeToPlay === undefined && /doesn't flag/.test(readQp.freeToPlay ?? "") && readOff.freeToPlay === undefined,
+    `wiki_read flags members and unflagged pages in free-to-play mode only (got ${readWhip.freeToPlay}, ${readOziach.freeToPlay}, ${readQp.freeToPlay})`);
+  const queried = JSON.parse((await runTool("wiki_query", { sql: "SELECT title FROM pages WHERE title = 'Abyssal whip'" }, { freeToPlay: true })).output);
+  check(queried.rowCount === 0 && typeof queried.freeToPlay === "string", "wiki_query hides members pages and says so");
+  const { systemPrompt } = await import("../prompt.js");
+  check(systemPrompt({ freeToPlay: true }).includes("free-to-play account") && systemPrompt({ freeToPlay: true }).includes("Agility")
+    && !systemPrompt({}).includes("free-to-play"), "the system prompt states the rule only in free-to-play mode");
+
   console.log("Live tracking, the docked chat, requirements and prices");
   const heard: string[] = [];
   const stopHearing = quests.onTrackingChange("Live Player", () => heard.push("change"));

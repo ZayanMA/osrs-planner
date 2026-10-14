@@ -43,7 +43,7 @@ export const anthropicApiProvider: Provider = {
       const stream = client.beta.messages.stream({
         model,
         max_tokens: 64000,
-        system: systemPrompt(context.username),
+        system: systemPrompt(context),
         tools,
         messages,
         output_config: { effort: "medium" },
