@@ -255,9 +255,9 @@ function GroupBox({ group: g, done, total, menu, sub, children }: { group: Quest
           <span className="quest-group-meta">
             <span className="num">{done} / {total}</span>
             {g.state === "done" && <Tag tone="ok" icon="check">Done</Tag>}
-            {/* Short here so the name keeps its room; what it waits for is listed inside, and in the tooltip. */}
+            {/* Short here so the name keeps its room; what it waits for is listed inside. */}
             {g.state === "waiting" && (
-              <Tag tone="warn" icon="lock" title={g.waitingFor.length ? `Waiting for ${g.waitingFor.join(", ")}` : undefined}>
+              <Tag tone="warn" icon="lock">
                 <span className="quest-group-locked">Locked{g.waitingFor.length > 1 ? ` · ${g.waitingFor.length}` : ""}</span>
               </Tag>
             )}

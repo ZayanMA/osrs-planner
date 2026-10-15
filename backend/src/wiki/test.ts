@@ -566,7 +566,7 @@ try {
   await quests.createGroup("Multi", { name: "Deeper", parent: later.id }).then(() => fail("groups only nest one level"), (err) => check(err instanceof quests.QuestError, "groups only nest one level"));
   view = await quests.trackingOverview("Multi", { player: asAccount({ Attack: 52 }) });
   const sub = view.groups.find((g) => g.id === later.id);
-  check(sub?.parent === vorkath.id && sub.state === "waiting" && sub.waitingFor.join() === "60 Attack (you have 52)" && view.groups.find((g) => g.id === vorkath.id)?.state === "open",
+  check(sub?.parent === vorkath.id && sub.state === "waiting" && sub.waitingFor.join() === "60 Attack (52)" && view.groups.find((g) => g.id === vorkath.id)?.state === "open",
     `a sub-group whose condition isn't met waits, with the reason (got ${JSON.stringify(sub)})`);
   view = await quests.trackingOverview("Multi", { player: asAccount({ Attack: 60 }) });
   check(view.groups.every((g) => g.state === "open"), "it opens once the account meets it");
@@ -619,7 +619,7 @@ try {
   const top = view.groups.find((g) => !g.parent);
   const subs = view.groups.filter((g) => g.parent === top?.id);
   check(top?.name === "Towards Vorkath" && top.plan === plan.id && subs.map((g) => `${g.name}:${g.state}`).join() === "First:open,After 60 Attack:waiting"
-    && subs[1].waitingFor.join() === "60 Attack (you have 52)", `the group is named after the plan and its later sub-group waits, with the reason (got ${JSON.stringify(view.groups)})`);
+    && subs[1].waitingFor.join() === "60 Attack (52)", `the group is named after the plan and its later sub-group waits, with the reason (got ${JSON.stringify(view.groups)})`);
   check(view.quests.every((q) => q.planTitle === "Towards Vorkath" && q.plan?.id === plan.id), "each quest says which plan it came from");
   await quests.groupFromPlan("Planner", plan, planner);
   check((await quests.getTracking("Planner")).groups.length === 3, "making the group again replaces it rather than adding another");
