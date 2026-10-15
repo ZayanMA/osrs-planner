@@ -50,6 +50,10 @@
       }
     ],
     "npmRebuild": false,
+    "electronLanguages": [
+      "en-US"
+    ],
+    "compression": "maximum",
     "win": {
       "target": [
         "nsis"
