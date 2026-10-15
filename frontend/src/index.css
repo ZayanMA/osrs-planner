@@ -125,6 +125,7 @@ button.secondary { background: var(--surface-2); color: var(--text); }
 .map-empty { max-width: 560px; margin: 40px auto; text-align: center; }
 .map-empty h2 { font-size: 18px; }
 .map-empty p { color: var(--muted); }
+.map-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .map-empty .presets { justify-content: center; }
 
 .map-toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }

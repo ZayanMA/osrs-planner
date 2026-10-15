@@ -83,9 +83,11 @@ interface Props {
   wiki: WikiStatus | null;
   player: Player | null;
   onOpenSettings: () => void;
+  /** Starts the wiki download (or the sync that rebuilds its database). */
+  onDownload: () => void;
 }
 
-export default function WikiMapView({ wiki, player, onOpenSettings }: Props) {
+export default function WikiMapView({ wiki, player, onOpenSettings, onDownload }: Props) {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   // Explore's last graph, so switching tabs and back doesn't lose it.
   const [lastExplore, setLastExplore] = useState<ExploreState | null>(route.explore);
@@ -114,6 +116,14 @@ export default function WikiMapView({ wiki, player, onOpenSettings }: Props) {
   const questTree = (quest: string | null) => go({ tab: "quests", explore: null, quest });
 
   if (!wiki) return <p className="muted map-message">Loading…</p>;
+  if (wiki.running && (!wiki.available || wiki.needsDatabase)) {
+    return (
+      <div className="map-empty">
+        <h2>Downloading the wiki</h2>
+        <p>The map shows up once the local wiki copy has finished downloading. The ring in the top bar shows how far it's got.</p>
+      </div>
+    );
+  }
   if (!wiki.available || wiki.needsDatabase) {
     return (
       <div className="map-empty">
@@ -123,7 +133,10 @@ export default function WikiMapView({ wiki, player, onOpenSettings }: Props) {
             ? "Your local wiki copy is from an older version of the app and has no database for the map yet. A sync downloads it again (about 15 minutes)."
             : "The map draws the pages in your local copy of the OSRS Wiki and how they link: quests and their prerequisites, where NPCs are, what monsters drop. Download the copy first (about 15 minutes)."}
         </p>
-        <button onClick={onOpenSettings}>Open Settings → Local wiki copy</button>
+        <div className="map-empty-actions">
+          <button onClick={onDownload}>{wiki.partial ? "Resume download" : wiki.available ? "Sync now" : "Download the wiki"}</button>
+          <button onClick={onOpenSettings}>Open Settings → Local wiki copy</button>
+        </div>
       </div>
     );
   }
