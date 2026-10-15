@@ -433,6 +433,11 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
 
   const next = available.slice(0, UP_NEXT);
   const hasQuests = p.steps.some((s) => s.check?.type === "quest" && !s.autoDone);
+  // The plan's quests left to do, and how many of them the quest tracker already has.
+  const planQuests = p.steps.flatMap((s) => (s.check?.type === "quest" && !isDone(s) ? [s.check.quest] : []));
+  const trackedCount = tracking ? planQuests.filter((q) => tracking.isTracked(q)).length : 0;
+  const someTracked = trackedCount > 0;
+  const allTracked = planQuests.length > 0 && trackedCount === planQuests.length;
   const checkedAt = p.account?.checkedAt;
   const syncedAt = p.account?.syncedAt;
 
@@ -503,7 +508,10 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
 
           <div className="plan-actions">
             <Button variant="primary" icon="chat" onClick={() => onDiscuss(p)}>Discuss in chat</Button>
-            {hasQuests && p.username && <Button icon="listChecks" onClick={trackQuests}>Track these quests</Button>}
+            {hasQuests && p.username && !allTracked && <Button icon="listChecks" onClick={trackQuests}>Track these quests</Button>}
+            {planQuests.length > 0 && (
+              <Button icon="book" onClick={() => onOpenQuest(null)}>{someTracked ? "Open quest tracker" : "Quest tracker"}</Button>
+            )}
             <Button icon="refresh" loading={refreshing} onClick={() => load((n) => `${plural(n, "step")} ticked ${n === 1 ? "itself" : "themselves"} from your account.`)}>
               {refreshing ? "Checking…" : "Refresh from account"}
             </Button>
@@ -579,6 +587,7 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
           // By kind, a group lists its first few; In order is the full list, so steps can be moved about.
           const capped = prefs.layout === "kind" && !fullGroups[g.key] && shown.length > GROUP_SHOWN + 1;
           const listed = capped ? shown.slice(0, GROUP_SHOWN) : shown;
+          const toggleable = (capped || !!fullGroups[g.key]) && shown.length > GROUP_SHOWN + 1;
           const phase = g.key.startsWith("phase:") || g.key === "order";
           return (
             <Collapsible
@@ -627,17 +636,24 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
                   )}
                 </ul>
               )}
-              {(capped || fullGroups[g.key]) && shown.length > GROUP_SHOWN + 1 && (
+              {(toggleable || g.key === "kind:quests") && (
                 <div className="plan-group-foot">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    icon={capped ? "chevronDown" : "arrowUp"}
-                    className="plan-show-all"
-                    onClick={() => setFullGroups((o) => ({ ...o, [g.key]: capped }))}
-                  >
-                    {capped ? `Show all ${shown.length}` : "Show fewer"}
-                  </Button>
+                  {toggleable && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon={capped ? "chevronDown" : "arrowUp"}
+                      className="plan-show-all"
+                      onClick={() => setFullGroups((o) => ({ ...o, [g.key]: capped }))}
+                    >
+                      {capped ? `Show all ${shown.length}` : "Show fewer"}
+                    </Button>
+                  )}
+                  {g.key === "kind:quests" && (
+                    <Button variant="ghost" size="sm" icon="listChecks" className="plan-open-tracker" onClick={() => onOpenQuest(null)}>
+                      Open quest tracker
+                    </Button>
+                  )}
                 </div>
               )}
               {hiddenDone > 0 && (
