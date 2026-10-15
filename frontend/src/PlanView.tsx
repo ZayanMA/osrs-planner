@@ -26,6 +26,8 @@ const POLL_MS = 3 * 60_000;
 const FRESH_MS = 2600;
 /** How many steps the Up next box shows. */
 const UP_NEXT = 3;
+/** How many steps a group lists before "Show all": ready ones sort first, so these are what matters. */
+const GROUP_SHOWN = 5;
 const PREFS_KEY = "osrs-planner.plan-view";
 
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -128,6 +130,10 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
   // Groups the player opened or closed; others are open while they have steps left.
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<Editing>(null);
+  // Groups listing every step rather than the first few.
+  const [fullGroups, setFullGroups] = useState<Record<string, boolean>>({});
+  // Steps whose details are open.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // Auto-done ids as of the last load, to spot steps that flip while the plan is open.
   const known = useRef<Set<string> | null>(null);
   const current = useRef(planId);
@@ -183,6 +189,8 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
     setEditingName(false);
     setEditing(null);
     setOpenGroups({});
+    setFullGroups({});
+    setExpanded(new Set());
     load();
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") load();
@@ -300,10 +308,22 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
 
   function jump(id: string) {
     const key = groupOf.get(id);
-    if (key) setOpenGroups((o) => ({ ...o, [key]: true }));
+    if (key) {
+      setOpenGroups((o) => ({ ...o, [key]: true }));
+      setFullGroups((o) => ({ ...o, [key]: true }));
+    }
     pendingJump.current = id;
     // Opening the group re-renders; if it was open already, force the render that runs the jump.
     setFlash(null);
+  }
+
+  function setStepExpanded(id: string, open: boolean) {
+    setExpanded((cur) => {
+      const next = new Set(cur);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   }
 
   function move(step: PlanStep, by: -1 | 1) {
@@ -413,12 +433,17 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
 
   const next = available.slice(0, UP_NEXT);
   const hasQuests = p.steps.some((s) => s.check?.type === "quest" && !s.autoDone);
+  // The plan's quests left to do, and how many of them the quest tracker already has.
+  const planQuests = p.steps.flatMap((s) => (s.check?.type === "quest" && !isDone(s) ? [s.check.quest] : []));
+  const trackedCount = tracking ? planQuests.filter((q) => tracking.isTracked(q)).length : 0;
+  const someTracked = trackedCount > 0;
+  const allTracked = planQuests.length > 0 && trackedCount === planQuests.length;
   const checkedAt = p.account?.checkedAt;
   const syncedAt = p.account?.syncedAt;
 
   return (
     <main className="plan-view">
-      <Card as="section" padding="lg" className="plan-head" aria-labelledby="plan-title">
+      <Card as="section" padding="md" className="plan-head" aria-labelledby="plan-title">
         <div className="plan-head-top">
           <div className="plan-eyebrow">Plan · made {dateFormat.format(new Date(p.createdAt))}</div>
           {renaming ? (
@@ -483,7 +508,10 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
 
           <div className="plan-actions">
             <Button variant="primary" icon="chat" onClick={() => onDiscuss(p)}>Discuss in chat</Button>
-            {hasQuests && p.username && <Button icon="listChecks" onClick={trackQuests}>Track these quests</Button>}
+            {hasQuests && p.username && !allTracked && <Button icon="listChecks" onClick={trackQuests}>Track these quests</Button>}
+            {planQuests.length > 0 && (
+              <Button icon="book" onClick={() => onOpenQuest(null)}>{someTracked ? "Open quest tracker" : "Quest tracker"}</Button>
+            )}
             <Button icon="refresh" loading={refreshing} onClick={() => load((n) => `${plural(n, "step")} ticked ${n === 1 ? "itself" : "themselves"} from your account.`)}>
               {refreshing ? "Checking…" : "Refresh from account"}
             </Button>
@@ -502,8 +530,8 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
           className="plan-ring"
           value={p.progress.done}
           max={Math.max(1, p.progress.total)}
-          size={narrow ? 72 : 112}
-          thickness={narrow ? 7 : 10}
+          size={narrow ? 64 : 84}
+          thickness={narrow ? 6 : 8}
           tone={complete ? "ok" : "accent"}
           label="Plan progress"
           valueText={`${p.progress.done} of ${plural(p.progress.total, "step")} done`}
@@ -524,13 +552,18 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
           items={[{ id: "kind", label: "By kind" }, { id: "order", label: "In order" }]}
         />
         <Switch label="Hide done steps" checked={prefs.hideDone} onChange={(hideDone) => updatePrefs({ hideDone })} />
+        {/* Stays in view while the list scrolls, so overall progress is never far away. */}
         <span className="plan-toolbar-count" aria-live="polite">
-          {complete ? "Every step is done" : `${plural(available.length, "step")} you can do now`}
+          <span className="plan-toolbar-progress">
+            <ProgressBar value={p.progress.done} max={Math.max(1, p.progress.total)} size="xs" tone="ok" label="Plan progress" valueText={`${p.progress.done} of ${p.progress.total} done`} />
+            <span className="num">{p.progress.done}/{p.progress.total} done</span>
+          </span>
+          <span>{complete ? "Every step is done" : `${plural(available.length, "step")} you can do now`}</span>
         </span>
       </div>
 
       {!complete && (
-        <Card as="section" tone="accent" padding="md" className="plan-next" aria-labelledby="plan-next-title">
+        <Card as="section" padding="none" className="plan-next" aria-labelledby="plan-next-title">
           <h3 id="plan-next-title" className="plan-next-title">Up next</h3>
           {next.length ? (
             <ul className="plan-next-list">
@@ -551,6 +584,10 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
         {groups.map((g) => {
           const shown = prefs.hideDone ? g.steps.filter((s) => !isDone(s)) : g.steps;
           const hiddenDone = g.steps.length - shown.length;
+          // By kind, a group lists its first few; In order is the full list, so steps can be moved about.
+          const capped = prefs.layout === "kind" && !fullGroups[g.key] && shown.length > GROUP_SHOWN + 1;
+          const listed = capped ? shown.slice(0, GROUP_SHOWN) : shown;
+          const toggleable = (capped || !!fullGroups[g.key]) && shown.length > GROUP_SHOWN + 1;
           const phase = g.key.startsWith("phase:") || g.key === "order";
           return (
             <Collapsible
@@ -566,7 +603,7 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
             >
               {shown.length > 0 && (
                 <ul className="plan-steps">
-                  {shown.map((s) =>
+                  {listed.map((s) =>
                     editing?.mode === "edit" && editing.id === s.id ? (
                       <li key={s.id} id={`step-${s.id}`} className="step step-editing">
                         <StepEditor
@@ -590,12 +627,34 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
                         onJump={jump}
                         fresh={fresh.has(s.id)}
                         flash={flash === s.id}
+                        expanded={expanded.has(s.id)}
+                        onExpandedChange={(open) => setStepExpanded(s.id, open)}
                         actions={stepActions(s)}
                         onKeyDown={reorderKeys(s)}
                       />
                     ),
                   )}
                 </ul>
+              )}
+              {(toggleable || g.key === "kind:quests") && (
+                <div className="plan-group-foot">
+                  {toggleable && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon={capped ? "chevronDown" : "arrowUp"}
+                      className="plan-show-all"
+                      onClick={() => setFullGroups((o) => ({ ...o, [g.key]: capped }))}
+                    >
+                      {capped ? `Show all ${shown.length}` : "Show fewer"}
+                    </Button>
+                  )}
+                  {g.key === "kind:quests" && (
+                    <Button variant="ghost" size="sm" icon="listChecks" className="plan-open-tracker" onClick={() => onOpenQuest(null)}>
+                      Open quest tracker
+                    </Button>
+                  )}
+                </div>
               )}
               {hiddenDone > 0 && (
                 <p className="plan-group-note">
