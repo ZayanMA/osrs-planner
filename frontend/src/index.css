@@ -59,12 +59,15 @@ input, select, textarea {
 .provider .control { max-width: 240px; }
 /* Plan view and the map keep their old padding until they move to the new layout. */
 .app > .plan, .app > .wiki-map { padding: var(--space-4) var(--space-6); }
+/* The plan reads as a column, not edge to edge. */
+.app > .plan-view { width: 100%; max-width: 52rem; margin: 0 auto; padding: var(--space-6); }
 .app.app-wide > .wiki-map { padding-top: var(--space-3); }
 
 @media (max-width: 800px) {
   .topbar { padding: var(--space-2) var(--space-3); gap: var(--space-2); }
   .topbar .topbar-menu { display: inline-flex; }
   .app > .plan, .app > .wiki-map { padding: var(--space-3); }
+  .app > .plan-view { padding: var(--space-4) var(--space-3); }
 }
 @media (max-width: 520px) {
   /* On a phone the AI picker moves to its own row under the title. */
