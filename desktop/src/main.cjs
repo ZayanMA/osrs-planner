@@ -184,7 +184,7 @@ function openSettings() {
   if (settingsWindow && !settingsWindow.isDestroyed()) return settingsWindow.focus();
   settingsWindow = new BrowserWindow({
     width: 620,
-    height: 820,
+    height: 880,
     title: "App settings",
     parent: mainWindow ?? undefined,
     autoHideMenuBar: true,
@@ -192,6 +192,10 @@ function openSettings() {
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true },
   });
   settingsWindow.loadFile(path.join(__dirname, "settings.html"));
+  settingsWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
   settingsWindow.on("closed", () => (settingsWindow = null));
 }
 
@@ -205,6 +209,11 @@ ipcMain.handle("settings:save", async (_e, values) => {
 });
 ipcMain.handle("settings:browse", async () => {
   const r = await dialog.showOpenDialog(settingsWindow, { properties: ["openDirectory", "showHiddenFiles"], title: "RuneLite folder" });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle("settings:browse-claude", async () => {
+  const filters = process.platform === "win32" ? [{ name: "Claude Code", extensions: ["exe", "cmd"] }] : [];
+  const r = await dialog.showOpenDialog(settingsWindow, { properties: ["openFile", "showHiddenFiles"], title: "Claude Code (claude)", filters });
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle("settings:open-file", () => shell.openPath(configFile));

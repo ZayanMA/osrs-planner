@@ -4,11 +4,12 @@ import path from "node:path";
 import { config } from "../config.js";
 import { systemPrompt } from "../prompt.js";
 import { getSettings } from "../settings.js";
+import { findClaude } from "./claudePath.js";
 import { activeTools, runTool, type ToolContext, type ToolStep } from "../tools.js";
 import type { ChatResult, ChatTurn, Emit, Provider } from "./types.js";
 
 /**
- * Runs the conversation through the Claude Code that the Agent SDK bundles, which
+ * Runs the conversation through the user's Claude Code (claudePath.ts says which), which
  * authenticates with whatever Claude account the host user is logged into. This app
  * never sees or stores those credentials.
  */
@@ -41,6 +42,8 @@ export const claudeCodeProvider: Provider = {
   label: "Claude Code (your Claude login)",
 
   async status() {
+    const claude = findClaude();
+    if (!claude.ok) return { ready: false, detail: claude.error };
     const { claudeCodeModel } = await getSettings();
     return { ready: true, detail: `Uses the Claude account you're logged into with Claude Code on this machine, model ${claudeCodeModel}.` };
   },
@@ -67,6 +70,8 @@ export const claudeCodeProvider: Provider = {
 
 /** One reply: resuming a session sends only the new message, as the session already holds the rest. */
 async function run(history: ChatTurn[], context: ToolContext, emit: Emit, session?: string): Promise<ChatResult> {
+  const claude = findClaude();
+  if (!claude.ok) throw new Error(claude.error);
   await mkdir(SESSION_DIR, { recursive: true });
   const steps: ToolStep[] = [];
   const tools = activeTools();
@@ -105,6 +110,8 @@ async function run(history: ChatTurn[], context: ToolContext, emit: Emit, sessio
       maxTurns: 25,
       includePartialMessages: true,
       env: subprocessEnv(),
+      pathToClaudeCodeExecutable: claude.path,
+      executable: claude.executable,
     },
   });
 

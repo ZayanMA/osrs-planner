@@ -5,7 +5,6 @@
 //   stage/frontend/dist
 //
 // The backend finds the frontend at ../../frontend/dist from backend/dist, as in the repo.
-// Run it on the OS you're packaging for: npm installs the Claude Code binary for this OS and CPU only.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
@@ -39,9 +38,10 @@ cpSync(path.join(backend, "dist"), path.join(out, "dist"), { recursive: true, fi
 for (const f of ["package.json", "package-lock.json", ".env.example"]) cpSync(path.join(backend, f), path.join(out, f));
 cpSync(path.join(repo, "frontend", "dist"), path.join(stage, "frontend", "dist"), { recursive: true });
 
-// Production dependencies only, but with optional ones: the Agent SDK's Claude Code binary is an
-// optional dependency for each OS. No install scripts are needed by any of them.
-npm(out, "ci", "--omit=dev", "--include=optional", "--ignore-scripts", "--no-audit", "--no-fund");
+// Production dependencies only, without optional ones: those are just the Agent SDK's copies of Claude
+// Code for each OS, a 250 MB binary. The app runs the user's own `claude` instead (backend/src/providers/claudePath.ts).
+// No install scripts are needed by any of them.
+npm(out, "ci", "--omit=dev", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund");
 
 // Drop what Node never loads at runtime: type definitions, source maps, TypeScript sources (zod ships
 // all of its own), docs, and the Agent SDK's browser and bridge builds, which we don't import.
@@ -69,8 +69,7 @@ for (const f of ["browser-sdk.js", "bridge.mjs"]) {
 rmSync(path.join(out, "package-lock.json"));
 console.log(`\nPruned ${(pruned / 1e6).toFixed(1)} MB of files the backend doesn't load.`);
 
-const sdk = path.join(modules, "@anthropic-ai");
-const bundled = readdirSync(sdk).filter((d) => d.startsWith("claude-agent-sdk-"));
-if (!bundled.length) throw new Error("The Agent SDK's Claude Code binary wasn't installed (no @anthropic-ai/claude-agent-sdk-<os>-<arch>).");
+const bundled = readdirSync(path.join(modules, "@anthropic-ai")).filter((d) => d.startsWith("claude-agent-sdk-"));
+if (bundled.length) throw new Error(`A Claude Code binary was staged anyway (${bundled.join(", ")}); check for include=optional in an .npmrc.`);
 if (!existsSync(path.join(stage, "frontend", "dist", "index.html"))) throw new Error("frontend/dist/index.html is missing.");
-console.log(`\nStaged into ${stage} (Claude Code: ${bundled.join(", ")})`);
+console.log(`\nStaged into ${stage}`);

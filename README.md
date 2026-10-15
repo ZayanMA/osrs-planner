@@ -10,7 +10,7 @@ You choose which AI runs it:
 | **Anthropic API** | Your own `ANTHROPIC_API_KEY` | Pay per use |
 | **Local model** | [Ollama](https://ollama.com) running on your machine | Free, but weaker at following the "check the wiki first" rules |
 
-This app never asks for, sees or stores your Claude login. In Claude Code mode it runs the Claude Code bundled with the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk), which uses your existing login on your machine. You're responsible for using your own Claude account in line with Anthropic's terms.
+This app never asks for, sees or stores your Claude login. In Claude Code mode it runs Claude Code through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk), which uses your existing login on your machine. You're responsible for using your own Claude account in line with Anthropic's terms.
 
 ## What it knows
 
@@ -51,7 +51,7 @@ The app starts the planner's server and opens it in its own window; closing the 
 
 That folder also holds `data/` (chats, plans, model choices and the local wiki copy, the same as `backend/data` when running from source) and `logs/backend.log`. **Settings → Open data folder** opens it. Updating or uninstalling the app leaves it alone, so delete it yourself to remove everything.
 
-Claude Code mode works the same as below: the app includes Claude Code, but you need to have logged in once with `claude` → `/login`.
+Claude Code mode needs Claude Code installed ([instructions for each OS](https://code.claude.com/docs/en/setup)) and logged in once with `claude` → `/login`. The app doesn't include its own copy, which would more than double the download: it runs the `claude` on your PATH, or in `~/.local/bin` where the installer puts it. If yours is somewhere else, set its path under **Settings → App settings → Claude Code path**. Until it's found, the app shows a banner saying how to install it.
 
 To update, install the new version over the old one.
 
@@ -119,7 +119,7 @@ npm start
 
 ### Claude Code mode
 
-Log in to Claude Code once on the same machine, as the same user that runs the app: run `claude` in a terminal and use `/login`. If you don't have the `claude` command, install Claude Code first ([instructions for each OS](https://code.claude.com/docs/en/setup)). The app itself doesn't use your `claude` install: `npm run setup` installs the Agent SDK, which brings its own copy of Claude Code for your OS and shares the login.
+Log in to Claude Code once on the same machine, as the same user that runs the app: run `claude` in a terminal and use `/login`. If you don't have the `claude` command, install Claude Code first ([instructions for each OS](https://code.claude.com/docs/en/setup)). Run from source, the app uses the copy of Claude Code that `npm run setup` installs with the Agent SDK (it shares your login), and falls back to your own `claude` (on PATH or in `~/.local/bin`) if that copy is missing. `CLAUDE_CODE_PATH` in `.env` picks a specific one.
 
 Claude Code mode ignores any `ANTHROPIC_API_KEY` in `.env`, so it always uses your login rather than the key.
 
@@ -210,9 +210,9 @@ From `desktop/`:
 | `npm ci` | Installs Electron and electron-builder. |
 | `npm start` | Opens the app using the repo's built `backend/dist` and `frontend/dist` (run `npm run setup` first). |
 | `npm run dist` | Builds the frontend and backend, stages them in `desktop/stage/` with the backend's production dependencies, and packages an installer for the current OS into `desktop/release/`. |
-| `npm run smoke` | Checks the package from `npm run dist` without opening a window: runs its backend with the packaged binary, checks the UI, API and data folder, runs the bundled Claude Code and stops the backend. CI runs it on every OS. |
+| `npm run smoke` | Checks the package from `npm run dist` without opening a window: runs its backend with the packaged binary, checks the UI, API and data folder, checks Claude Code mode asks for Claude Code when it isn't installed and finds it when it is, and stops the backend. CI runs it on every OS. |
 
-Packages can only be built for the OS (and CPU) you're on, because npm installs the Claude Code binary for that platform only. The [Release workflow](.github/workflows/release.yml) builds Windows, macOS (Apple Silicon and Intel) and Linux (AppImage and .deb) packages when a `v*` tag is pushed and attaches them to a draft release, taking the app's version from the tag (`v0.2.0` → 0.2.0). You can also run it by hand from the Actions tab to build the packages without releasing.
+Packages don't include Claude Code (the Agent SDK's copy is a 250 MB binary); the packaged app uses the user's own install. Build packages on the OS (and CPU) they're for. The [Release workflow](.github/workflows/release.yml) builds Windows, macOS (Apple Silicon and Intel) and Linux (AppImage and .deb) packages when a `v*` tag is pushed and attaches them to a draft release, taking the app's version from the tag (`v0.2.0` → 0.2.0). You can also run it by hand from the Actions tab to build the packages without releasing.
 
 ## Troubleshooting
 
@@ -220,7 +220,9 @@ Packages can only be built for the OS (and CPU) you're on, because npm installs 
 
 **`'&&' is not a valid statement separator` in PowerShell.** Windows PowerShell 5.1 can't chain commands with `&&`. Run the commands one per line, as in [Setup](#setup).
 
-**Claude Code mode fails to start, or says it can't find the Claude Code executable.** The Agent SDK installs its copy of Claude Code as an optional dependency for your OS and CPU (for example `@anthropic-ai/claude-agent-sdk-win32-x64`, `-darwin-arm64` or `-linux-x64`, and `-musl` variants on Alpine). Check that one is in `backend/node_modules/@anthropic-ai/`. If not, it was probably installed with `--omit=optional` (or `--no-optional`, or `omit=optional` in an `.npmrc`), or `node_modules` was copied from another machine. Delete `backend/node_modules` and run `npm run setup` again, without those options.
+**The desktop app says Claude Code isn't installed.** Install it ([instructions for each OS](https://code.claude.com/docs/en/setup)), run `claude` once to log in, then restart the app. If it's installed somewhere the app doesn't look (it checks your PATH and `~/.local/bin`; an app opened from the Dock may not see your shell's PATH), set **Settings → App settings → Claude Code path** to the `claude` file (`claude.exe` on Windows; `which claude` or `where claude` in a terminal prints it).
+
+**Running from source, Claude Code mode fails to start, or says it can't find the Claude Code executable.** The Agent SDK installs its copy of Claude Code as an optional dependency for your OS and CPU (for example `@anthropic-ai/claude-agent-sdk-win32-x64`, `-darwin-arm64` or `-linux-x64`, and `-musl` variants on Alpine). Check that one is in `backend/node_modules/@anthropic-ai/`. If not, it was probably installed with `--omit=optional` (or `--no-optional`, or `omit=optional` in an `.npmrc`), or `node_modules` was copied from another machine. Delete `backend/node_modules` and run `npm run setup` again, without those options.
 
 **`npm warn allow-scripts ... esbuild ... (postinstall: node install.js)` during setup.** Newer npm versions don't run dependencies' install scripts until you approve them. This one is harmless: the backend builds and `npm run dev:backend` works without it. You can leave it, or run `npm approve-scripts esbuild` in `backend/`.
 

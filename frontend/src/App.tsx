@@ -20,7 +20,14 @@ const STORAGE_KEY = "osrs-planner:prefs";
 
 const isMapHash = () => location.hash.startsWith("#/map");
 
-function loadPrefs(): { username?: string; provider?: ProviderId } {
+/** Plain text with its web addresses as links, such as a provider's setup instructions. */
+function linkify(text: string) {
+  return text.split(/(https?:\/\/[^\s,)]+)/).map((part, i) =>
+    i % 2 ? <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part,
+  );
+}
+
+function loadPrefs():{ username?: string; provider?: ProviderId } {
   try {
     return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
   } catch {
@@ -435,7 +442,7 @@ export default function App() {
           {active && !active.ready && (
             <div className="banner banner-warn" role="status">
               <Icon name="alert" size={16} />
-              <span className="banner-text">{active.detail}</span>
+              <span className="banner-text">{linkify(active.detail)}</span>
               <Button size="sm" onClick={() => setSettingsOpen(true)}>Settings</Button>
             </div>
           )}

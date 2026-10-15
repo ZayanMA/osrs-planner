@@ -45,7 +45,12 @@
       <option value="anthropic-api">Anthropic API key</option>
       <option value="ollama">Local model (Ollama)</option>
     </select>
-    <p class="note">Claude Code mode uses the Claude account you're logged into with Claude Code on this computer: run <code>claude</code> in a terminal and use <code>/login</code> once.</p>
+    <p class="note">Claude Code mode uses the Claude account you're logged into with Claude Code on this computer: run <code>claude</code> in a terminal and use <code>/login</code> once. The app doesn't include Claude Code: <a href="https://code.claude.com/docs/en/setup" target="_blank">install it</a> first if you don't have the <code>claude</code> command.</p>
+    <label for="CLAUDE_CODE_PATH">Claude Code path (only if it isn't found on its own)</label>
+    <div class="row">
+      <input id="CLAUDE_CODE_PATH" spellcheck="false" placeholder="claude on PATH or in ~/.local/bin" />
+      <button type="button" id="browse-claude">Browse…</button>
+    </div>
 
     <label for="ANTHROPIC_API_KEY">Anthropic API key</label>
     <input id="ANTHROPIC_API_KEY" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" />

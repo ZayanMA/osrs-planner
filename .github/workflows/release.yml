@@ -24,8 +24,7 @@ jobs:
             name: windows
           - os: macos-latest # Apple Silicon
             name: macos
-          # Intel Macs get their own build on an Intel runner, so the staged backend picks up the
-          # x64 Claude Code binary rather than the arm64 one.
+          # Intel Macs get their own build on an Intel runner, which packages the x64 Electron.
           - os: macos-15-intel
             name: macos-intel
           - os: ubuntu-latest
@@ -49,14 +48,14 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       # Builds the frontend and backend, stages them with the backend's production dependencies
-      # (including the Agent SDK's Claude Code for this OS and CPU), then packages the app.
+      # (not the Agent SDK's Claude Code: the app uses the user's own), then packages the app.
       - name: Build the packages
         working-directory: desktop
         # macOS builds are ad-hoc signed (no certificate), which Apple Silicon needs to run them at all.
         run: npm run dist
 
       # Runs the packaged backend with the app's own binary and checks it serves the UI and API,
-      # saves data where it should, starts the bundled Claude Code and stops when asked.
+      # saves data where it should, asks for Claude Code or finds it, and stops when asked.
       - name: Smoke test the package
         working-directory: desktop
         run: node scripts/smoke.mjs

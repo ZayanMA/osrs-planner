@@ -43,6 +43,8 @@ export const config = {
   // Starting models only: once one is picked in the UI's settings, that wins.
   claudeCode: {
     model: env.CLAUDE_CODE_MODEL || "claude-sonnet-5-5",
+    // The `claude` to run, when it isn't on PATH or in its installer's usual place.
+    path: env.CLAUDE_CODE_PATH ? path.resolve(env.CLAUDE_CODE_PATH.replace(/^~(?=$|[\\/])/, os.homedir())) : undefined,
   },
   anthropic: {
     apiKey: env.ANTHROPIC_API_KEY || undefined,

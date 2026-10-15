@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const dotenv = require("dotenv");
 
 /** The settings the App settings window edits. */
-const KEYS = ["DEFAULT_PROVIDER", "ANTHROPIC_API_KEY", "OLLAMA_URL", "OLLAMA_MODEL", "PORT", "RUNELITE_DIR", "WIKI_USER_AGENT"];
+const KEYS = ["DEFAULT_PROVIDER", "CLAUDE_CODE_PATH", "ANTHROPIC_API_KEY", "OLLAMA_URL", "OLLAMA_MODEL", "PORT", "RUNELITE_DIR", "WIKI_USER_AGENT"];
 
 function read(file) {
   try {

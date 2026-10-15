@@ -5,5 +5,6 @@ contextBridge.exposeInMainWorld("planner", {
   load: () => ipcRenderer.invoke("settings:load"),
   save: (values) => ipcRenderer.invoke("settings:save", values),
   browse: () => ipcRenderer.invoke("settings:browse"),
+  browseClaude: () => ipcRenderer.invoke("settings:browse-claude"),
   openFile: () => ipcRenderer.invoke("settings:open-file"),
 });

@@ -1,8 +1,8 @@
 // Checks a packaged build without opening a window: runs the backend with the packaged app's own binary
-// (as the app does), waits for it to serve the UI and API, and checks the bundled Claude Code starts.
+// (as the app does), waits for it to serve the UI and API, and checks it finds (or asks for) Claude Code.
 // Run after `npm run dist` (or `electron-builder --dir`), on the OS it was built for.
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,9 +27,24 @@ console.log(`app binary: ${exe}`);
 const home = mkdtempSync(path.join(os.tmpdir(), "osrs-planner-smoke-"));
 // Not 4190: it is on fetch's blocked "bad ports" list (ManageSieve), so fetch refuses it.
 const port = 4300 + Math.floor(Math.random() * 100);
+// The app doesn't include Claude Code, so hide any installed one: a user folder of our own, and a PATH without it.
+const userHome = path.join(home, "user");
+const claudeNames = process.platform === "win32" ? ["claude.exe", "claude.cmd"] : ["claude"];
+const PATH = (process.env.PATH ?? "").split(path.delimiter).filter((d) => d && !claudeNames.some((n) => existsSync(path.join(d, n)))).join(path.delimiter);
 const child = spawn(exe, [path.join(backend, "dist", "index.js")], {
   cwd: home,
-  env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", OSRS_PLANNER_HOME: home, PORT: String(port) },
+  env: {
+    ...process.env,
+    ELECTRON_RUN_AS_NODE: "1",
+    OSRS_PLANNER_HOME: home,
+    PORT: String(port),
+    PATH,
+    Path: undefined, // Windows keeps it as Path; one name only.
+    HOME: userHome,
+    USERPROFILE: userHome,
+    APPDATA: path.join(userHome, "AppData"),
+    CLAUDE_CODE_PATH: "",
+  },
   stdio: ["ignore", "pipe", "inherit", "ipc"],
 });
 const fail = (msg) => {
@@ -54,13 +69,22 @@ if (wiki.status !== 200) fail("/api/wiki failed");
 await fetch(`${base}/api/settings`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ claudeCodeModel: "claude-haiku-5-5" }) });
 if (!existsSync(path.join(home, "data", "settings.json"))) fail(`settings weren't saved in ${home}`);
 
-// The Claude Code binary the Agent SDK will start, for this OS and CPU.
-const sdk = path.join(backend, "node_modules", "@anthropic-ai");
-const pkg = readdirSync(sdk).find((d) => d.startsWith("claude-agent-sdk-"));
-const claude = path.join(sdk, pkg, process.platform === "win32" ? "claude.exe" : "claude");
-const version = spawnSync(claude, ["--version"], { encoding: "utf8", timeout: 30_000 });
-if (version.status !== 0) fail(`bundled Claude Code didn't run: ${version.stderr || version.error}`);
-console.log(`bundled Claude Code: ${version.stdout.trim()}`);
+// No Claude Code is shipped, so without one installed, Claude Code mode says how to install it...
+if (readdirSync(path.join(backend, "node_modules", "@anthropic-ai")).some((d) => d.startsWith("claude-agent-sdk-"))) fail("a Claude Code binary was packaged");
+const claudeCode = () => fetch(`${base}/api/providers`).then((r) => r.json()).then((r) => r.providers.find((p) => p.id === "claude-code"));
+// (Unless it's in a system folder the backend always checks, which this can't hide.)
+const systemDirs = process.platform === "win32" ? [] : ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"];
+if (!systemDirs.some((d) => existsSync(path.join(d, "claude")))) {
+  const missing = await claudeCode();
+  if (missing.ready || !/isn't installed/.test(missing.detail)) fail(`Claude Code mode should say it isn't installed, got: ${JSON.stringify(missing)}`);
+}
+// ...and finds one where its installer puts it.
+const bin = path.join(userHome, ".local", "bin");
+mkdirSync(bin, { recursive: true });
+writeFileSync(path.join(bin, claudeNames[0]), "");
+const found = await claudeCode();
+if (!found.ready) fail(`Claude Code in ${bin} wasn't found: ${found.detail}`);
+console.log("Claude Code: reported missing, then found in ~/.local/bin");
 
 // Quit the way the app does, and check the backend stops.
 child.removeAllListeners("exit");

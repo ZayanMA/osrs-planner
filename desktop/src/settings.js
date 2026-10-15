@@ -1,5 +1,5 @@
 // The App settings window. Talks to the main process through window.planner (preload.cjs).
-const KEYS = ["DEFAULT_PROVIDER", "ANTHROPIC_API_KEY", "OLLAMA_URL", "OLLAMA_MODEL", "PORT", "RUNELITE_DIR", "WIKI_USER_AGENT"];
+const KEYS = ["DEFAULT_PROVIDER", "CLAUDE_CODE_PATH", "ANTHROPIC_API_KEY", "OLLAMA_URL", "OLLAMA_MODEL", "PORT", "RUNELITE_DIR", "WIKI_USER_AGENT"];
 const $ = (id) => document.getElementById(id);
 
 window.planner.load().then(({ values, file }) => {
@@ -17,6 +17,10 @@ $("cancel").addEventListener("click", () => window.close());
 $("browse").addEventListener("click", async () => {
   const dir = await window.planner.browse();
   if (dir) $("RUNELITE_DIR").value = dir;
+});
+$("browse-claude").addEventListener("click", async () => {
+  const file = await window.planner.browseClaude();
+  if (file) $("CLAUDE_CODE_PATH").value = file;
 });
 
 $("form").addEventListener("submit", async (e) => {
