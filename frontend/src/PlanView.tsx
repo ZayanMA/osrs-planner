@@ -128,6 +128,8 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
   // Groups the player opened or closed; others are open while they have steps left.
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<Editing>(null);
+  // Steps whose details are open.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // Auto-done ids as of the last load, to spot steps that flip while the plan is open.
   const known = useRef<Set<string> | null>(null);
   const current = useRef(planId);
@@ -183,6 +185,7 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
     setEditingName(false);
     setEditing(null);
     setOpenGroups({});
+    setExpanded(new Set());
     load();
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") load();
@@ -304,6 +307,15 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
     pendingJump.current = id;
     // Opening the group re-renders; if it was open already, force the render that runs the jump.
     setFlash(null);
+  }
+
+  function setStepExpanded(id: string, open: boolean) {
+    setExpanded((cur) => {
+      const next = new Set(cur);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   }
 
   function move(step: PlanStep, by: -1 | 1) {
@@ -524,8 +536,13 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
           items={[{ id: "kind", label: "By kind" }, { id: "order", label: "In order" }]}
         />
         <Switch label="Hide done steps" checked={prefs.hideDone} onChange={(hideDone) => updatePrefs({ hideDone })} />
+        {/* Stays in view while the list scrolls, so overall progress is never far away. */}
         <span className="plan-toolbar-count" aria-live="polite">
-          {complete ? "Every step is done" : `${plural(available.length, "step")} you can do now`}
+          <span className="plan-toolbar-progress">
+            <ProgressBar value={p.progress.done} max={Math.max(1, p.progress.total)} size="xs" tone="ok" label="Plan progress" valueText={`${p.progress.done} of ${p.progress.total} done`} />
+            <span className="num">{p.progress.done}/{p.progress.total} done</span>
+          </span>
+          <span>{complete ? "Every step is done" : `${plural(available.length, "step")} you can do now`}</span>
         </span>
       </div>
 
@@ -590,6 +607,8 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
                         onJump={jump}
                         fresh={fresh.has(s.id)}
                         flash={flash === s.id}
+                        expanded={expanded.has(s.id)}
+                        onExpandedChange={(open) => setStepExpanded(s.id, open)}
                         actions={stepActions(s)}
                         onKeyDown={reorderKeys(s)}
                       />
