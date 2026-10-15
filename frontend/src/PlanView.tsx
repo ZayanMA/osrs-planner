@@ -26,6 +26,8 @@ const POLL_MS = 3 * 60_000;
 const FRESH_MS = 2600;
 /** How many steps the Up next box shows. */
 const UP_NEXT = 3;
+/** How many steps a group lists before "Show all": ready ones sort first, so these are what matters. */
+const GROUP_SHOWN = 5;
 const PREFS_KEY = "osrs-planner.plan-view";
 
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -128,6 +130,8 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
   // Groups the player opened or closed; others are open while they have steps left.
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<Editing>(null);
+  // Groups listing every step rather than the first few.
+  const [fullGroups, setFullGroups] = useState<Record<string, boolean>>({});
   // Steps whose details are open.
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // Auto-done ids as of the last load, to spot steps that flip while the plan is open.
@@ -185,6 +189,7 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
     setEditingName(false);
     setEditing(null);
     setOpenGroups({});
+    setFullGroups({});
     setExpanded(new Set());
     load();
     const timer = setInterval(() => {
@@ -303,7 +308,10 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
 
   function jump(id: string) {
     const key = groupOf.get(id);
-    if (key) setOpenGroups((o) => ({ ...o, [key]: true }));
+    if (key) {
+      setOpenGroups((o) => ({ ...o, [key]: true }));
+      setFullGroups((o) => ({ ...o, [key]: true }));
+    }
     pendingJump.current = id;
     // Opening the group re-renders; if it was open already, force the render that runs the jump.
     setFlash(null);
@@ -430,7 +438,7 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
 
   return (
     <main className="plan-view">
-      <Card as="section" padding="lg" className="plan-head" aria-labelledby="plan-title">
+      <Card as="section" padding="md" className="plan-head" aria-labelledby="plan-title">
         <div className="plan-head-top">
           <div className="plan-eyebrow">Plan · made {dateFormat.format(new Date(p.createdAt))}</div>
           {renaming ? (
@@ -514,8 +522,8 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
           className="plan-ring"
           value={p.progress.done}
           max={Math.max(1, p.progress.total)}
-          size={narrow ? 72 : 112}
-          thickness={narrow ? 7 : 10}
+          size={narrow ? 64 : 84}
+          thickness={narrow ? 6 : 8}
           tone={complete ? "ok" : "accent"}
           label="Plan progress"
           valueText={`${p.progress.done} of ${plural(p.progress.total, "step")} done`}
@@ -547,7 +555,7 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
       </div>
 
       {!complete && (
-        <Card as="section" tone="accent" padding="md" className="plan-next" aria-labelledby="plan-next-title">
+        <Card as="section" padding="none" className="plan-next" aria-labelledby="plan-next-title">
           <h3 id="plan-next-title" className="plan-next-title">Up next</h3>
           {next.length ? (
             <ul className="plan-next-list">
@@ -568,6 +576,9 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
         {groups.map((g) => {
           const shown = prefs.hideDone ? g.steps.filter((s) => !isDone(s)) : g.steps;
           const hiddenDone = g.steps.length - shown.length;
+          // By kind, a group lists its first few; In order is the full list, so steps can be moved about.
+          const capped = prefs.layout === "kind" && !fullGroups[g.key] && shown.length > GROUP_SHOWN + 1;
+          const listed = capped ? shown.slice(0, GROUP_SHOWN) : shown;
           const phase = g.key.startsWith("phase:") || g.key === "order";
           return (
             <Collapsible
@@ -583,7 +594,7 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
             >
               {shown.length > 0 && (
                 <ul className="plan-steps">
-                  {shown.map((s) =>
+                  {listed.map((s) =>
                     editing?.mode === "edit" && editing.id === s.id ? (
                       <li key={s.id} id={`step-${s.id}`} className="step step-editing">
                         <StepEditor
@@ -615,6 +626,19 @@ export default function PlanView({ planId, onChanged, onDeleted, onDiscuss, onOp
                     ),
                   )}
                 </ul>
+              )}
+              {(capped || fullGroups[g.key]) && shown.length > GROUP_SHOWN + 1 && (
+                <div className="plan-group-foot">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={capped ? "chevronDown" : "arrowUp"}
+                    className="plan-show-all"
+                    onClick={() => setFullGroups((o) => ({ ...o, [g.key]: capped }))}
+                  >
+                    {capped ? `Show all ${shown.length}` : "Show fewer"}
+                  </Button>
+                </div>
               )}
               {hiddenDone > 0 && (
                 <p className="plan-group-note">

@@ -19,7 +19,7 @@
 .plan-eyebrow { font-size: var(--text-xs); color: var(--color-text-muted); }
 .plan-title {
   margin: 0;
-  font-size: var(--text-2xl);
+  font-size: var(--text-xl);
   font-weight: var(--weight-bold);
   line-height: var(--leading-tight);
   letter-spacing: -0.015em;
@@ -55,7 +55,7 @@
 .plan-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 
 .plan-ring .ring-label { display: flex; flex-direction: column; align-items: center; }
-.plan-ring-count { font-size: var(--text-xl); font-weight: var(--weight-medium); }
+.plan-ring-count { font-size: var(--text-md); font-weight: var(--weight-medium); }
 .plan-ring-caption { font-size: var(--text-2xs); color: var(--color-text-muted); }
 
 /* ---------- Toolbar ---------- */
@@ -77,10 +77,12 @@
 .plan-toolbar-progress .progress { width: 5rem; }
 
 /* ---------- Up next ---------- */
-.plan-next { display: flex; flex-direction: column; gap: var(--space-3); }
-.plan-next-title { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); color: var(--color-accent); }
-.plan-next-list { container-type: inline-size; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.plan-next-empty, .plan-next-more { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
+/* A plain list in a card, like a group: the next few things to do, not a second wall of boxes. */
+.plan-next { display: flex; flex-direction: column; }
+.plan-next-title { margin: 0; padding: var(--space-3) var(--space-4) var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--color-accent); }
+.plan-next-list { container-type: inline-size; list-style: none; margin: 0; padding: 0; }
+.plan-next-list > .step + .step { border-top: 1px solid var(--color-border); }
+.plan-next-empty, .plan-next-more { margin: 0; padding: var(--space-2) var(--space-4) var(--space-3); font-size: var(--text-sm); color: var(--color-text-muted); }
 
 /* ---------- Groups ---------- */
 .plan-groups { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -116,7 +118,7 @@
 .step-row.is-expandable:not(.is-open):hover { background: var(--color-surface-2); }
 .step-row.is-blocked:not(.is-open):not(:hover):not(:focus-within) > .step-line > :not(.step-tools) { opacity: 0.6; }
 
-.step-next .step-line { grid-template-columns: auto minmax(0, 1fr) auto; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); }
+.step-next .step-line { grid-template-columns: auto minmax(0, 1fr) auto; padding-right: var(--space-4); }
 
 /* Checkbox: a real input, so Space ticks it and it's in the tab order. */
 .step-check-wrap { position: relative; display: grid; place-items: center; width: var(--space-5); height: var(--space-5); }
