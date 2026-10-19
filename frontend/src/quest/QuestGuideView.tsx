@@ -326,18 +326,7 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
             )}
             {stage.notes.map((n) => <div key={n} className="quest-note"><Markdown>{n}</Markdown></div>)}
             <Images quest={guide.quest} images={stage.images} />
-            <ol className="quest-steps">
-              {stage.steps.map((step) => (
-                <Step
-                  key={step.id}
-                  ref={step === current ? currentRef : undefined}
-                  quest={guide.quest}
-                  step={step}
-                  current={step === current}
-                  onTick={(value) => setDone([step.id], value)}
-                />
-              ))}
-            </ol>
+            <Steps quest={guide.quest} steps={stage.steps} current={current} currentRef={currentRef} onTick={(id, value) => setDone([id], value)} />
           </Collapsible>
         );
       })}
@@ -366,6 +355,37 @@ function Images({ quest, images }: { quest: string; images: QuestStep["images"] 
   );
 }
 
+/** How many ticked steps in a row, at the top of a stage, fold into one "Steps 1–4 ticked" line. */
+const FOLD_DONE = 2;
+
+/** A stage's steps. Ticked ones at the top fold into one line until shown; the rest follow, the current one in full. */
+function Steps({ quest, steps, current, currentRef, onTick }: {
+  quest: string;
+  steps: QuestStep[];
+  current: QuestStep | null;
+  currentRef: Ref<HTMLLIElement>;
+  onTick: (id: string, done: boolean) => void;
+}) {
+  const [showDone, setShowDone] = useState(false);
+  const lead = steps.findIndex((s) => !s.done);
+  // Only while the stage has steps left: a finished stage is folded away whole.
+  const folded = !showDone && lead >= FOLD_DONE ? lead : 0;
+  return (
+    <ol className="quest-steps">
+      {folded > 0 && (
+        <li className="quest-steps-folded">
+          <Icon name="check" size={14} strokeWidth={3} className="quest-row-tick" />
+          <span>Steps {steps[0].id}–{steps[folded - 1].id} ticked</span>
+          <Button size="sm" variant="ghost" onClick={() => setShowDone(true)}>Show</Button>
+        </li>
+      )}
+      {steps.slice(folded).map((step) => (
+        <Step key={step.id} ref={step === current ? currentRef : undefined} quest={quest} step={step} current={step === current} onTick={(value) => onTick(step.id, value)} />
+      ))}
+    </ol>
+  );
+}
+
 interface StepProps {
   quest: string;
   step: QuestStep;
@@ -374,30 +394,50 @@ interface StepProps {
   ref?: Ref<HTMLLIElement>;
 }
 
+/** A guide step. The current one shows everything; others show their text, with the rest a click away; ticked ones are a line. */
 function Step({ quest, step, current, onTick, ref }: StepProps) {
+  const [open, setOpen] = useState(false);
   const loc = step.location;
+  // Options the wiki gives only as numbers ({{Chat options|1|2|1}}) read as a key sequence; ones with words as a list.
+  const said = step.chat.filter((c) => c.text);
+  const keys = step.chat.filter((c) => !c.text && c.key);
+  const extra = step.chat.length > 0 || step.details.length > 0 || !!loc || step.npcs.length > 0 || step.items.length > 0 || step.images.length > 0;
+  const full = current || (open && !step.done);
   return (
-    <li ref={ref} className={cx("quest-step", step.done && "is-done", current && "is-current")} aria-current={current ? "step" : undefined}>
+    <li ref={ref} className={cx("quest-step", step.done && "is-done", current && "is-current", full && "is-open")} aria-current={current ? "step" : undefined}>
       <span className="step-check-wrap">
         <input type="checkbox" className="step-check" checked={step.done} aria-label={`Step ${step.id}: ${step.text}`} onChange={(e) => onTick(e.target.checked)} />
         {step.done && <Icon name="check" size={12} strokeWidth={3} className="step-check-tick" />}
       </span>
       <div className="quest-step-body">
         {current && <span className="quest-now">Current step</span>}
-        <div className="quest-step-text"><span className="quest-step-num num">{step.id}.</span> <Markdown>{step.text}</Markdown></div>
-        {step.chat.length > 0 && (
+        <div className="quest-step-text">
+          <span className="quest-step-num num">{step.id}.</span> <Markdown>{step.text}</Markdown>
+        </div>
+        {!current && !step.done && extra && (
+          <button type="button" className="quest-step-more link-button" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? "Less" : step.chat.length ? "Dialogue and details" : "Details"}
+          </button>
+        )}
+        {full && keys.length > 0 && (
+          <p className="quest-chat-keys" aria-label={`Dialogue options, in order: ${keys.map((c) => c.key).join(", ")}`}>
+            <span className="muted">Options</span>
+            {keys.map((c, i) => <kbd key={i}>{c.key}</kbd>)}
+          </p>
+        )}
+        {full && said.length > 0 && (
           <ol className="quest-chat" aria-label="Dialogue options, in order">
-            {step.chat.map((c, i) => (
+            {said.map((c, i) => (
               <li key={i}><kbd>{c.key || "•"}</kbd><span>{c.text}</span></li>
             ))}
           </ol>
         )}
-        {step.details.length > 0 && (
+        {full && step.details.length > 0 && (
           <ul className="quest-sub">
             {step.details.map((d, i) => <li key={i} style={{ marginLeft: `${(d.length - d.trimStart().length) * 6}px` }}><Markdown>{d.trim()}</Markdown></li>)}
           </ul>
         )}
-        {(loc || step.npcs.length > 0 || step.items.length > 0) && (
+        {full && (loc || step.npcs.length > 0 || step.items.length > 0) && (
           <div className="quest-step-meta">
             {loc && (
               <a href={mapLink(loc)} target="_blank" rel="noopener noreferrer" title="Open on the wiki's world map">
@@ -413,7 +453,7 @@ function Step({ quest, step, current, onTick, ref }: StepProps) {
             ))}
           </div>
         )}
-        <Images quest={quest} images={step.images} />
+        {full && <Images quest={quest} images={step.images} />}
       </div>
     </li>
   );
@@ -445,7 +485,7 @@ function Requirements({ reqs, canTrack, onTrack, onOpen, isTracked }: {
             <Icon name={r.status === "met" ? "check" : r.status === "unmet" ? "x" : "info"} size={14} strokeWidth={2.5} label={r.status === "met" ? "Met" : r.status === "unmet" ? "Not met" : "Can't check"} />
             <span>
               {r.check.type === "quest" && r.hasGuide ? <button type="button" className="link-button" onClick={() => onOpen(r.label)}>{r.label}</button> : r.label}
-              {r.have !== undefined && r.status === "unmet" && <span className="muted"> (you have {r.have})</span>}
+              {r.have !== undefined && r.status === "unmet" && <span className="muted"> (<span className="sr-only">you have </span>{r.have})</span>}
               {r.boostable && <span className="muted"> · boostable</span>}
             </span>
             {r.check.type === "quest" && r.status === "unmet" && r.hasGuide && canTrack && !isTracked(r.label) && (
