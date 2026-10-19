@@ -60,6 +60,14 @@ jobs:
         working-directory: desktop
         run: node scripts/smoke.mjs
 
+      # Download sizes, and the installed size of the unpacked app, so size changes show up in the log.
+      - name: Report package sizes
+        shell: bash
+        working-directory: desktop/release
+        run: |
+          ls -l *.exe *.dmg *.zip *.AppImage *.deb 2>/dev/null | awk '{ printf "%-45s %6.1f MB\n", $NF, $5 / 1e6 }'
+          du -sk *-unpacked mac*/*.app 2>/dev/null | awk '{ printf "installed: %-34s %6.1f MB\n", $2, $1 * 1024 / 1e6 }'
+
       - name: Check the macOS signature
         if: runner.os == 'macOS'
         working-directory: desktop/release
