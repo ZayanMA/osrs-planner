@@ -481,6 +481,8 @@ try {
   check((await read(`${questDir}/overview.md`)).includes("title: Dragon Slayer I\n"), "a quest's page is overview.md in its own folder");
   check(guideMd.includes('(options: 2 → "Can I have a quest?")') && guideMd.includes('(options: 1 → "Can you sell me a rune platebody?", 3 → "A dragon, that sounds like fun.")'),
     "dialogue options read as numbered options");
+  const { chatOptions, chatText } = await import("./wikitext.js");
+  check(chatText(chatOptions(["1", "2", "1"])) === "(options: 1, 2, 1)", "options the wiki gives only as numbers read as numbers, without empty quotes");
   check(guideMd.includes("on the 1st floor (UK) / 2nd floor (US) of [Lumbridge Castle](<Lumbridge Castle>)"), "a floor number names the floor in UK and US terms");
   check(guideMd.includes("[Oziach](<Oziach>)") && guideMd.includes("[Duke Horacio](<Duke Horacio>)") && guideMd.includes("[Oracle](<Oracle>)"), "the guide keeps its links");
   check(guideMd.includes("![A map of the maze](<images/Melzar's Maze map.png>)"), "an image is shown from the quest's images folder");
