@@ -1,9 +1,9 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { config } from "../config.js";
-import { dbPath, SCHEMA_VERSION } from "./db.js";
+import { dbChangedAt, dbPath, readDb, SCHEMA_VERSION } from "./db.js";
 import { runInWorker } from "./query.js";
 
 /**
@@ -64,7 +64,7 @@ const topFolder = (folder: string) => folder.split("/")[0];
 /** Opens the database read-only for one request; null if there's none, or it's from an older app version. */
 function openDb(): DatabaseSync | null {
   if (!existsSync(dbPath())) return null;
-  const db = new DatabaseSync(dbPath(), { readOnly: true });
+  const db = readDb();
   if ((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version !== SCHEMA_VERSION) {
     db.close();
     return null;
@@ -405,7 +405,7 @@ async function readSavedMap(mtimeMs: number): Promise<MapCache | null> {
  */
 async function loadMap(): Promise<MapCache | null> {
   if (!existsSync(dbPath()) || !withDb(() => true)) return null;
-  const mtimeMs = statSync(dbPath()).mtimeMs;
+  const mtimeMs = dbChangedAt();
   if (mapCache?.mtimeMs === mtimeMs) return mapCache;
   if (mapBuilding) return mapBuilding;
   const saved = await readSavedMap(mtimeMs);

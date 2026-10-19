@@ -2,14 +2,13 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { createChat, getChat, saveChat } from "./chats.js";
 import { config } from "./config.js";
 import { pricesByName } from "./osrs/prices.js";
 import { getPlayer, type Player } from "./osrs/player.js";
 import { checkLabel, evaluateCheck, getPlan, SKILLS, listPlans, savePlan, type Check, type Plan, type PlanStep } from "./plans.js";
-import { dbPath, type PlacePoint } from "./wiki/db.js";
+import { dbChangedAt, dbPath, readDb, type PlacePoint } from "./wiki/db.js";
 import { findPage, readWiki } from "./wiki/local.js";
 import { PLACES_FILE, QUEST_FILES, WIKI_DIR } from "./wiki/mirror.js";
 import type { QuestStage, QuestStep, QuestSteps } from "./wiki/questGuide.js";
@@ -71,7 +70,7 @@ const key = (s: string) => s.toLowerCase();
 function pagesFor(titles: string[]): Map<string, { title: string; folder: string }> {
   const out = new Map<string, { title: string; folder: string }>();
   if (!titles.length || !existsSync(dbPath())) return out;
-  const db = new DatabaseSync(dbPath(), { readOnly: true });
+  const db = readDb();
   try {
     const marks = titles.map(() => "?").join(",");
     const rows = db.prepare(
@@ -567,9 +566,9 @@ export async function groupFromPlan(username: string, plan: Plan, player?: Playe
 /** Titles of the quests (and miniquests) the wiki copy has a quick guide for. */
 export function guideTitles(): string[] {
   if (!existsSync(dbPath())) return [];
-  const mtime = statSync(dbPath()).mtimeMs;
+  const mtime = dbChangedAt();
   if (guideTitlesCache?.mtime === mtime) return guideTitlesCache.titles;
-  const db = new DatabaseSync(dbPath(), { readOnly: true });
+  const db = readDb();
   try {
     const rows = db.prepare("SELECT title FROM pages WHERE title LIKE '%/Quick guide' ORDER BY title").all() as { title: string }[];
     guideTitlesCache = { mtime, titles: rows.map((r) => r.title.replace(/\/Quick guide$/, "")) };
@@ -855,7 +854,7 @@ export interface QuestRequirement {
 export async function questRequirements(quest: string, username?: string): Promise<QuestRequirement[] | null> {
   const found = await locateGuide(quest);
   if (!found || !existsSync(dbPath())) return null;
-  const db = new DatabaseSync(dbPath(), { readOnly: true });
+  const db = readDb();
   let rows: { type: string; name: string; level: number; boostable: number | null }[];
   let prereqs: string[];
   try {

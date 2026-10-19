@@ -229,15 +229,15 @@ async function fullSync(progress: (p: SyncProgress) => void, restart: boolean): 
   await rm(CHECKPOINT_FILE, { force: true });
   const summary = await summarise(NEW_DIR, ctx);
   report("Swapping in the new copy");
-  await rm(WIKI_DIR, { recursive: true, force: true });
-  // Windows refuses to rename a folder something has open (a terminal, antivirus); wait and retry.
+  // Windows refuses to remove or rename a folder something has open (a reading query, a terminal, antivirus); wait and retry.
   for (let attempt = 1; ; attempt++) {
     try {
+      await rm(WIKI_DIR, { recursive: true, force: true });
       await rename(NEW_DIR, WIKI_DIR);
       break;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EBUSY" && (err as NodeJS.ErrnoException).code !== "EPERM") throw err;
-      if (attempt === 10) throw new Error(`Couldn't rename ${NEW_DIR} to ${WIKI_DIR}: is a terminal or program using that folder? Close it and rename it yourself.`);
+      if (attempt === 10) throw new Error(`Couldn't swap ${NEW_DIR} in for ${WIKI_DIR}: is a terminal or program using that folder? Close it and rename it yourself.`);
       await sleep(3000);
     }
   }

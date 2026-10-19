@@ -1,8 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
-import { dbPath } from "./db.js";
+import { dbPath, readDb } from "./db.js";
 import { INDEX_FILE, WIKI_DIR, type IndexEntry, type WikiIndex } from "./mirror.js";
 import { noticeSections, outOfDateSections, ownText, sectionsOf, type Section } from "./sections.js";
 import { OUT_OF_DATE } from "./wikitext.js";
@@ -93,7 +92,7 @@ function textMatches(query: string, limit: number): string[] {
   const words = query.toLowerCase().replace(/['’"]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOP_WORDS.has(w));
   const match = [...new Set(words)].map((w) => `"${w}"`).join(" ");
   if (!match || !existsSync(dbPath())) return [];
-  const db = new DatabaseSync(dbPath(), { readOnly: true });
+  const db = readDb();
   try {
     // Words in a page's title count for more than in its headings, and both more than in its text. bm25()
     // can't be used in an aggregate, so the best sections are picked first, then grouped by page.

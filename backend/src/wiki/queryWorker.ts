@@ -3,14 +3,14 @@
  * thread can't be stopped while SQLite is busy in native code. The database is opened read-only;
  * the player's data, if any, goes into temporary tables that only this connection sees.
  */
-import { DatabaseSync } from "node:sqlite";
 import { FREE_TO_PLAY_VIEWS } from "../f2p.js";
 import { missingFor, requirementsText } from "../osrs/moneyMakers.js";
 import { wikiUrl } from "../osrs/wiki.js";
+import { readDb } from "./db.js";
 import type { QueryJob } from "./query.js";
 
 function run({ file, sql, player, moneyMakers, freeToPlay, maxRows }: QueryJob) {
-  const db = new DatabaseSync(file, { readOnly: true });
+  const db = readDb(file);
   try {
     if (freeToPlay) db.exec(FREE_TO_PLAY_VIEWS);
     if (moneyMakers) {

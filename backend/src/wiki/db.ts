@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import type { PageFacts } from "./facts.js";
@@ -18,11 +18,48 @@ export const dbPath = (dir = WIKI_DIR) => path.join(dir, DB_FILE);
 /** Bump when SCHEMA or what's extracted changes, so the next sync rebuilds the database from scratch. */
 export const SCHEMA_VERSION = 7;
 
+/** How long a connection waits for another's lock before failing, in milliseconds. */
+export const BUSY_TIMEOUT = 10_000;
+
+/** What every connection gets: waiting for a brief lock rather than failing at once. */
+function connect(db: DatabaseSync): DatabaseSync {
+  db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT};`);
+  return db;
+}
+
+/**
+ * A connection that only reads the copy. The database is in WAL mode (see WikiDbWriter), so this sees
+ * the last committed copy while a sync is writing; the busy timeout outlasts checkpoints and schema changes.
+ */
+export function readDb(file = dbPath()): DatabaseSync {
+  return connect(new DatabaseSync(file, { readOnly: true }));
+}
+
+/**
+ * A connection that writes the copy, in WAL mode: readers keep seeing the last commit while a sync
+ * writes, instead of failing with "database is locked". The mode is stored in the file, so opening an
+ * incremental sync's copy this way also converts one made by an older version. Not inside a transaction.
+ */
+function writeDb(file: string): DatabaseSync {
+  const db = connect(new DatabaseSync(file));
+  db.exec("PRAGMA journal_mode = WAL;");
+  return db;
+}
+
+/**
+ * When the copy's database last changed, for caches keyed on it. In WAL mode commits can sit in the
+ * -wal file until a checkpoint, so that file's time counts too.
+ */
+export function dbChangedAt(dir = WIKI_DIR): number {
+  const mtime = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  return Math.max(mtime(dbPath(dir)), mtime(`${dbPath(dir)}-wal`));
+}
+
 /** Whether the mirror has a database an incremental sync can update. */
 export function dbIsCurrent(dir = WIKI_DIR): boolean {
   if (!existsSync(dbPath(dir))) return false;
-  // Not read-only: if a sync was killed mid-write, opening it has to roll back the unfinished transaction.
-  const db = new DatabaseSync(dbPath(dir));
+  // Not read-only: if a sync was killed mid-write, opening it has to roll back or recover the unfinished write.
+  const db = connect(new DatabaseSync(dbPath(dir)));
   try {
     return (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version === SCHEMA_VERSION;
   } finally {
@@ -132,7 +169,7 @@ export interface PlacePoint {
  * one write the same file.
  */
 export function placesFrom(dir = WIKI_DIR): Record<string, PlacePoint> {
-  const db = new DatabaseSync(dbPath(dir), { readOnly: true });
+  const db = readDb(dbPath(dir));
   try {
     const rows = db.prepare("SELECT title, x, y, plane, map_id FROM places ORDER BY title COLLATE BINARY, rowid").all() as
       { title: string; x: number; y: number; plane: number; map_id: number | null }[];
@@ -148,7 +185,7 @@ export class WikiDbWriter {
   private db: DatabaseSync;
 
   private constructor(file: string, create: boolean) {
-    this.db = new DatabaseSync(file);
+    this.db = writeDb(file);
     if (create) this.db.exec(`${SCHEMA}\n${INDEXES}\n${RESOLVED}\nPRAGMA user_version = ${SCHEMA_VERSION};`);
     this.db.exec("BEGIN");
   }

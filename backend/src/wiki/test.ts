@@ -19,7 +19,7 @@ const tmp = await mkdtemp(path.join(os.tmpdir(), "osrs-wiki-test-"));
 // Before the app's modules load: config reads DATA_DIR once, and dotenv doesn't override it.
 process.env.DATA_DIR = tmp;
 const { syncWiki } = await import("./sync.js");
-const { dbIsCurrent, dbPath } = await import("./db.js");
+const { dbIsCurrent, dbPath, readDb } = await import("./db.js");
 const { WIKI_DIR, INDEX_FILE } = await import("./mirror.js");
 const { wikiStatus } = await import("./service.js");
 
@@ -345,7 +345,7 @@ async function snapshot(): Promise<Snapshot> {
   const raw = JSON.parse(await readFile(path.join(WIKI_DIR, INDEX_FILE), "utf8")) as WikiIndex;
   // Alias order is whatever the wiki returned and means nothing.
   const index = new Map(raw.pages.map((e) => [e.title, JSON.stringify({ ...e, aliases: [...e.aliases].sort() })]));
-  const db = new DatabaseSync(dbPath(), { readOnly: true });
+  const db = readDb();
   const tables = new Map(TABLES.map((t) => [t, db.prepare(`SELECT ${COLUMNS[t] ?? "*"} FROM ${t}`).all().map((r) => JSON.stringify(Object.values(r))).sort()]));
   // The full-text index must match the sections it indexes, however the rows got there.
   db.close();
@@ -425,7 +425,7 @@ async function incrementalThenFull(label: string) {
 }
 
 const query = <T>(sql: string, ...params: string[]) => {
-  const db = new DatabaseSync(dbPath(), { readOnly: true });
+  const db = readDb();
   try {
     return db.prepare(sql).all(...params) as T[];
   } finally {
@@ -873,6 +873,29 @@ try {
   check(!dbIsCurrent(), "a missing database isn't current");
   check((await wikiStatus()).needsDatabase, "the app says a missing database needs a full sync");
   check((await syncWiki()).mode === "full", "a sync rebuilds a missing database in full");
+
+  console.log("Reading while a sync writes");
+  const { WikiDbWriter } = await import("./db.js");
+  const pageCount = () => query<{ n: number }>("SELECT count(*) AS n FROM pages")[0].n;
+  check(query<{ journal_mode: string }>("PRAGMA journal_mode")[0]?.journal_mode === "wal", "the copy's database is in WAL mode");
+  const beforeCount = pageCount();
+  const writer = WikiDbWriter.open(WIKI_DIR);
+  try {
+    // A sync holds its transaction open from the first page it writes to the next save.
+    writer.remove("Taverley Dungeon");
+    check(pageCount() === beforeCount, "a read during a sync sees the copy as it was before the sync");
+  } finally {
+    writer.abort();
+  }
+  // Saving takes a write lock of its own: readers must carry on, not fail with "database is locked".
+  const locker = new DatabaseSync(dbPath());
+  try {
+    locker.exec("PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE; UPDATE pages SET summary = summary WHERE title = 'Quest points'");
+    check(pageCount() === beforeCount, "a read while another connection holds the write lock still works");
+  } finally {
+    locker.exec("ROLLBACK");
+    locker.close();
+  }
 
   console.log("Obsolete money makers");
   const { obsoleteReason } = await import("../osrs/moneyMakers.js");
