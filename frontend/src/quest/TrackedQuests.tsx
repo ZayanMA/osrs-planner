@@ -259,43 +259,43 @@ export default function TrackedQuests({ username, overview, loading, questNames,
   );
 }
 
-/** The quest to do next: its name, the step it's at and how far through it is. */
+/** The step to do next across everything tracked (#77): the step itself first, then its quest and how far through it is. */
 function NextQuest({ quest: q, group, onOpen }: { quest: TrackedQuest; group: string | undefined; onOpen: () => void }) {
   const status = q.status === "in progress" ? STATUS_TAG[q.status] : null;
   return (
     <div className="quest-next-body">
-      <div className="quest-next-head">
-        <button type="button" className="quest-next-name link-button" onClick={onOpen}>{q.quest}</button>
+      <p className="quest-next-where">
+        <span>{q.current ? `Step ${q.current.id} of ${q.total}` : `${q.total} steps`}</span>
+        <span aria-hidden>·</span>
+        <button type="button" className="link-button" onClick={onOpen}>{q.quest}</button>
         {group && <span className="quest-next-group"><Icon name="folder" size={12} />{group}</span>}
         {status && <Tag tone={status.tone} icon={status.icon}>{status.label}</Tag>}
-      </div>
-      <p className="quest-next-step">
-        {q.current ? <><span className="num">Step {q.current.id}</span> · {plainText(q.current.text)}</> : "Every step ticked"}
       </p>
+      <p className="quest-next-step">{q.current ? plainText(q.current.text) : "Every step ticked"}</p>
       <div className="quest-next-foot">
-        <ProgressBar size="xs" value={q.done} max={q.total || 1} label={`${q.quest} progress`} valueText={`${q.done} of ${q.total} steps ticked`} />
+        <ProgressBar size="xs" value={q.done} max={q.total || 1} label={`${q.quest} progress`} valueText={`${q.done} of ${q.total} steps done`} />
         <span className="num muted">{q.done} / {q.total}</span>
-        <Button size="sm" variant="primary" icon="book" onClick={onOpen}>{q.done ? "Carry on" : "Start"}</Button>
+        <button type="button" className="qg-done" onClick={onOpen}>{q.done ? "Carry on" : "Start"}</button>
       </div>
     </div>
   );
 }
 
-/** One tracked quest on a line: its name and how many steps are ticked. Clicking it opens the guide; hovering shows the step it's at. */
+/** One tracked quest: its name, the step it's at and how many steps are done. Clicking it opens the guide. */
 function QuestRow({ quest: q, next, menu, onOpen }: { quest: TrackedQuest; next: boolean; menu: MenuItem[]; onOpen: () => void }) {
   const started = q.status === "in progress" && !q.finished;
   return (
     <li className={cx("quest-row", q.finished && "is-finished", next && "is-next")}>
-      <button
-        type="button"
-        className="quest-row-main"
-        onClick={onOpen}
-        title={!q.finished && q.current ? `Step ${q.current.id}: ${plainText(q.current.text)}` : undefined}
-      >
+      <button type="button" className="quest-row-main" onClick={onOpen}>
         {q.finished ? <Icon name="check" size={14} strokeWidth={3} className="quest-row-tick" /> : <span className="quest-row-dot" aria-hidden />}
-        <span className="quest-row-name">{q.quest}</span>
-        {next && <span className="quest-row-next">Up next</span>}
-        {started && <Icon name="sparkle" size={12} className="quest-row-started" label="Started in game" />}
+        <span className="quest-row-text">
+          <span className="quest-row-title">
+            <span className="quest-row-name">{q.quest}</span>
+            {next && <span className="quest-row-next">Up next</span>}
+            {started && <Icon name="sparkle" size={12} className="quest-row-started" label="Started in game" />}
+          </span>
+          {!q.finished && q.current && <span className="quest-row-step">Step {q.current.id} · {plainText(q.current.text)}</span>}
+        </span>
       </button>
       {q.finished ? (
         <span className="quest-row-count muted">Finished</span>
