@@ -91,6 +91,13 @@ const PATHS = {
     </>
   ),
   sparkle: <path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z" />,
+  clock: (
+    <>
+      <circle cx="12" cy="13" r="8" />
+      <path d="M12 9v4l2 2M9 2h6" />
+    </>
+  ),
+  chevronLeft: <path d="m15 18-6-6 6-6" />,
   panelRight: (
     <>
       <rect x="3" y="3" width="18" height="18" rx="2" />
