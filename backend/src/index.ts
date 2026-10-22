@@ -9,7 +9,7 @@ import { watchQuestExport } from "./osrs/questExport.js";
 import { Check, deletePlan, editPlan, getPlan, isStepId, listPlanViews, markSeen, PlanEdit, savePlan, summarise, viewPlan } from "./plans.js";
 import { providers } from "./providers/index.js";
 import {
-  chatFocus, createGroup, doneSteps, guideChat, onTrackingChange, questItemPrices, questRequirements, groupFromPlan, guideTitles, isGroupId, moveGroup, moveQuest, planStepsChanged, playerGuide, QuestError, questGuide, questImage, removeGroup, tickSteps, trackingOverview, trackQuest, untrackQuest,
+  chatFocus, createGroup, doneSteps, guideChat, onTrackingChange, questItemPrices, questReadiness, questRequirements, groupFromPlan, guideTitles, isGroupId, moveGroup, moveQuest, planStepsChanged, playerGuide, QuestError, questGuide, questImage, removeGroup, tickSteps, trackingOverview, trackQuest, untrackQuest,
   updateGroup,
 } from "./quests.js";
 import { getSettings, MODEL_OPTIONS, SettingsPatch, updateSettings } from "./settings.js";
@@ -176,6 +176,10 @@ app.get("/api/quest-guide/:quest/images/:file", async (req, res) => {
 // The player's tracked quests and groups. Every change answers with the whole overview, so the view just redraws.
 app.get("/api/quests/:username", async (req, res) => {
   res.json(await trackingOverview(req.params.username));
+});
+
+app.get("/api/quests/:username/readiness", async (req, res) => {
+  res.json(await questReadiness(req.params.username));
 });
 
 // Server-sent events with the overview each time the player's tracking changes (a tick in the guide,

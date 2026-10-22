@@ -448,6 +448,10 @@ export default function App() {
             provider={provider}
             providerUnavailable={!active ? "Pick an AI that's set up to send messages." : !active.ready ? active.detail : undefined}
             onChatted={refreshChats}
+            onPlan={(message) => {
+              newChat();
+              setDraft(message);
+            }}
           />
         ) : (
           <>
