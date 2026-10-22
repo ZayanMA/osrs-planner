@@ -242,6 +242,20 @@ export interface QuestGroup {
 /** What a docked chat is about. */
 export type ChatTarget = { quest: string } | { group: string };
 
+/** A requirement a quest has that the account doesn't meet yet. */
+export interface QuestBlocker {
+  label: string;
+  have?: number;
+  boostable?: boolean;
+}
+
+/** What the account can do across the quests: what holds each tracked quest back, quests it could start, and levels worth training. */
+export interface QuestReadiness {
+  tracked: Record<string, QuestBlocker[]>;
+  ready: string[];
+  gaps: { skill: string; have: number; need: number; boostable: boolean; quests: { quest: string; level: number }[] }[];
+}
+
 export interface QuestRequirement {
   check: PlanCheck;
   label: string;
@@ -330,6 +344,7 @@ export const api = {
     request<QuestRequirement[]>(`/api/quest-guide/${encodeURIComponent(quest)}/requirements${username ? `?${qs({ username })}` : ""}`),
   questPrices: (quest: string) => request<QuestPrices>(`/api/quest-guide/${encodeURIComponent(quest)}/prices`),
   questTracking: (username: string) => request<TrackingOverview>(quests(username)),
+  questReadiness: (username: string) => request<QuestReadiness>(`${quests(username)}/readiness`),
   trackQuest: (username: string, quest: string, opts: { group?: string | null; before?: string } = {}) =>
     request<TrackingOverview>(quests(username, "tracked"), json("PUT", { quest, ...opts })),
   untrackQuest: (username: string, quest: string) => request<TrackingOverview>(quests(username, `tracked/${encodeURIComponent(quest)}`), { method: "DELETE" }),

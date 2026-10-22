@@ -3,7 +3,7 @@ import { api, type ChatTarget, type Player, type ProviderId, type QuestGuide, ty
 import { Markdown } from "../chat/Markdown";
 import "../plan/plan.css";
 import { Button, Card, Collapsible, Icon, Input, ProgressBar, Tag, cx, formatGp, useToast } from "../ui";
-import { groupLabel, loose, plainText, STATUS_TAG, statusOf, wikiLink } from "./model";
+import { groupLabel, levelsPlanPrompt, loose, plainText, STATUS_TAG, statusOf, wikiLink } from "./model";
 import { detailsItems, fairyCodes, splitDetails, stepWhere, waitMinutes } from "./steps";
 import "./quest.css";
 import { DockedChat } from "./DockedChat";
@@ -22,6 +22,8 @@ interface Props {
   providerUnavailable?: string;
   /** The docked chat answered: the chat list needs refreshing. */
   onChatted: () => void;
+  /** Starts a new chat with this message ready to send, to make a plan. */
+  onPlan: (message: string) => void;
 }
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -29,7 +31,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 /** What the docked chat is about, and its heading. */
 type Dock = { target: ChatTarget; title: string };
 
-export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQuest, provider, providerUnavailable, onChatted }: Props) {
+export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQuest, provider, providerUnavailable, onChatted, onPlan }: Props) {
   const { username, overview, loading, actions, setOverview } = useTracking();
   const [dock, setDock] = useState<Dock | null>(null);
 
@@ -61,6 +63,7 @@ export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQue
         onOpenQuest={onOpenQuest}
         onOpenAccount={onOpenAccount}
         onChatGroup={(g) => openDock({ target: { group: g.id }, title: g.name })}
+        onPlan={onPlan}
       />
     ) : (
       <Guide
@@ -74,6 +77,7 @@ export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQue
         onOpenAccount={onOpenAccount}
         onOpenQuest={onOpenQuest}
         onAsk={(title) => openDock({ target: { quest: title }, title })}
+        onPlan={onPlan}
       />
     );
   if (!dock || !username) return view;
@@ -112,13 +116,14 @@ interface GuideProps {
   onOpenQuest: (quest: string | null) => void;
   /** Opens the chat docked beside the guide. */
   onAsk: (quest: string) => void;
+  onPlan: (message: string) => void;
 }
 
 /**
  * One quest's guide, laid out for playing alongside the game (#77): the step to do now in full, the next two,
  * every step by stage, and beside them whether the account can do the quest and what to bring.
  */
-function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenAccount, onOpenQuest, onAsk }: GuideProps) {
+function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenAccount, onOpenQuest, onAsk, onPlan }: GuideProps) {
   const toast = useToast();
   const username = player?.username;
   const [guide, setGuide] = useState<QuestGuide | null>(null);
@@ -346,7 +351,7 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
 
         <AllSteps stages={guide.stages} quest={guide.quest} focus={focus} current={current} onView={view} onTick={(id, value) => setDone([id], value)} />
 
-        <aside className="qg-side">
+        <aside className="qg-side" id="qg-side">
           {reqs && reqs.length > 0 && (
             <Requirements
               reqs={reqs}
@@ -354,6 +359,7 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
               onTrack={(q) => actions.track(q, { before: guide.quest })}
               onOpen={(q) => onOpenQuest(q)}
               isTracked={(q) => !!overview?.quests.some((x) => loose(x.quest) === loose(q))}
+              onPlan={username ? (levels) => onPlan(levelsPlanPrompt(levels, [guide.quest])) : undefined}
             />
           )}
           <Bring quest={guide.quest} stages={guide.stages} prices={prices} />
@@ -369,6 +375,13 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
         <h3>Another quest</h3>
         {picker}
       </Card>
+
+      <nav className="qg-phone-nav" aria-label="Guide sections">
+        <button type="button" onClick={() => document.getElementById("qg-now")?.scrollIntoView({ behavior: "smooth" })}>Now</button>
+        <button type="button" onClick={() => document.getElementById("qg-all")?.scrollIntoView({ behavior: "smooth" })}>All steps</button>
+        <button type="button" onClick={() => document.getElementById("qg-side")?.scrollIntoView({ behavior: "smooth" })}>Bring</button>
+        {username && <button type="button" onClick={() => onAsk(guide.quest)}>Ask</button>}
+      </nav>
     </section>
   );
 }
@@ -416,12 +429,13 @@ function NowCard({ quest, step, stage, total, isCurrent, wikiItems, canBack, onD
   const said = step.chat.filter((c) => c.text);
   const keys = step.chat.filter((c) => !c.text && c.key);
   return (
-    <section ref={ref} className={cx("qg-now", !isCurrent && "is-viewing")} aria-labelledby="qg-now-title">
+    <section ref={ref} id="qg-now" className={cx("qg-now", !isCurrent && "is-viewing")} aria-labelledby="qg-now-title">
       <div className="qg-now-top">
         <span className="qg-now-label">{isCurrent ? "Now" : step.done ? "Done" : "Looking ahead"}</span>
         <span>Step {step.id} of {total}{stage ? ` · ${stage}` : ""}</span>
       </div>
-      <h3 id="qg-now-title" className="qg-now-text"><Markdown>{step.text}</Markdown></h3>
+      {/* A div rather than an h3: the step's markdown comes as paragraphs, which a heading can't hold. */}
+      <div id="qg-now-title" className="qg-now-text" role="heading" aria-level={3}><Markdown>{step.text}</Markdown></div>
 
       {(loc || step.npcs.length > 0 || codes.length > 0 || step.items.length > 0) && (
         <div className="qg-chips">
@@ -469,7 +483,7 @@ function NowCard({ quest, step, stage, total, isCurrent, wikiItems, canBack, onD
       {wait !== null && <Timer minutes={wait} />}
 
       {warnings.map((w) => (
-        <p key={w} className="qg-warning"><Icon name="alert" size={16} /><span><Markdown>{w}</Markdown></span></p>
+        <div key={w} className="qg-warning" role="note"><Icon name="alert" size={16} /><div><Markdown>{w}</Markdown></div></div>
       ))}
       {tips.length > 0 && (
         <ul className="qg-tips">
@@ -537,7 +551,7 @@ function AllSteps({ stages, quest, focus, current, onView, onTick }: {
   onTick: (id: string, done: boolean) => void;
 }) {
   return (
-    <Card as="section" className="qg-all" aria-labelledby="qg-all-title">
+    <Card as="section" id="qg-all" className="qg-all" aria-labelledby="qg-all-title">
       <h3 id="qg-all-title">All steps</h3>
       {stages.map((stage, i) => {
         const stageDone = stage.steps.length > 0 && stage.steps.every((s) => s.done);
@@ -638,12 +652,14 @@ function Bring({ quest, stages, prices }: { quest: string; stages: QuestStage[];
 }
 
 /** The quest's own requirements, met or not on the account; a missing prerequisite quest can be tracked ahead of this one. */
-function Requirements({ reqs, canTrack, onTrack, onOpen, isTracked }: {
+function Requirements({ reqs, canTrack, onTrack, onOpen, isTracked, onPlan }: {
   reqs: QuestRequirement[];
   canTrack: boolean;
   onTrack: (quest: string) => void;
   onOpen: (quest: string) => void;
   isTracked: (quest: string) => boolean;
+  /** Asks the AI for a plan to get these levels; absent without a name loaded. */
+  onPlan?: (levels: string[]) => void;
 }) {
   const unmet = reqs.filter((r) => r.status === "unmet");
   const unknown = reqs.every((r) => r.status === "unknown");
@@ -672,6 +688,11 @@ function Requirements({ reqs, canTrack, onTrack, onOpen, isTracked }: {
           </li>
         ))}
       </ul>
+      {onPlan && unmet.some((r) => r.check.type === "skill") && (
+        <Button size="sm" icon="chat" className="qg-reqs-plan" onClick={() => onPlan(unmet.filter((r) => r.check.type === "skill").map((r) => r.label))}>
+          Plan for these levels
+        </Button>
+      )}
       {unknown && <p className="muted quest-hint">Load your name, with WikiSync or Quest State Exporter for quests, to see which of these you have.</p>}
     </Card>
   );

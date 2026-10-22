@@ -1,8 +1,8 @@
-import { useState, type FormEvent, type ReactNode } from "react";
-import type { QuestGroup, TrackedQuest, TrackingOverview } from "../api";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { api, type QuestBlocker, type QuestGroup, type QuestReadiness, type TrackedQuest, type TrackingOverview } from "../api";
 import { Button, Card, Collapsible, Icon, Input, Menu, ProgressBar, Tag, cx, type MenuItem } from "../ui";
 import { AddToGroupDialog, ConditionsDialog } from "./GroupDialogs";
-import { STATUS_TAG, groupLabel, plainText } from "./model";
+import { STATUS_TAG, groupLabel, levelsPlanPrompt, plainText } from "./model";
 import type { TrackingActions } from "./tracking";
 
 interface Props {
@@ -16,15 +16,32 @@ interface Props {
   onOpenAccount: () => void;
   /** Opens the chat docked beside the page, about a group. */
   onChatGroup: (group: QuestGroup) => void;
+  /** Starts a new chat with this message ready to send, to make a plan. */
+  onPlan: (message: string) => void;
 }
+
+/** How many of the quests the account could start show before "Show all". */
+const READY_SHOWN = 8;
 
 /**
  * The quest guide's landing page: the quest to do next, the Tracked box (a line per tracked quest, in groups
  * once there are any, with groups not open yet folded away), quests started in game but not tracked, and a
  * search box to track another.
  */
-export default function TrackedQuests({ username, overview, loading, questNames, actions, onOpenQuest, onOpenAccount, onChatGroup }: Props) {
+export default function TrackedQuests({ username, overview, loading, questNames, actions, onOpenQuest, onOpenAccount, onChatGroup, onPlan }: Props) {
   const [pick, setPick] = useState("");
+  const [readiness, setReadiness] = useState<QuestReadiness | null>(null);
+  const [allReady, setAllReady] = useState(false);
+  // Checked again when the tracked quests change; finishing a quest changes what's ready too.
+  const trackedKey = overview?.quests.map((q) => `${q.quest}:${q.finished}`).join("|") ?? "";
+  useEffect(() => {
+    if (!username) return;
+    let stale = false;
+    api.questReadiness(username).then((r) => !stale && setReadiness(r), () => !stale && setReadiness(null));
+    return () => {
+      stale = true;
+    };
+  }, [username, trackedKey]);
   const [grouping, setGrouping] = useState<TrackedQuest | null>(null);
   const [conditions, setConditions] = useState<QuestGroup | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
@@ -99,7 +116,7 @@ export default function TrackedQuests({ username, overview, loading, questNames,
     list.length > 0 && (
       <ul className="quest-rows">
         {[...list.filter((q) => !q.finished), ...list.filter((q) => q.finished)].map((q) => (
-          <QuestRow key={q.quest} quest={q} next={q === next} menu={cardMenu(q)} onOpen={() => onOpenQuest(q.quest)} />
+          <QuestRow key={q.quest} quest={q} next={q === next} blockers={readiness?.tracked[q.quest]} menu={cardMenu(q)} onOpen={() => onOpenQuest(q.quest)} />
         ))}
       </ul>
     );
@@ -213,6 +230,54 @@ export default function TrackedQuests({ username, overview, loading, questNames,
         )}
       </Card>
 
+      {!!readiness?.gaps.length && (
+        <Card as="section" className="quest-gaps" aria-labelledby="quest-gaps-title">
+          <h3 id="quest-gaps-title">What's holding you back</h3>
+          <p className="muted">Levels your tracked quests need, the ones that unlock the most first.</p>
+          <ul>
+            {readiness.gaps.map((g) => (
+              <li key={g.skill}>
+                <span className="quest-gap-head">
+                  <span className="quest-gap-skill">{g.skill} <span className="num">{g.have} → {g.need}</span></span>
+                  <span className="muted">{g.quests.length} quest{g.quests.length === 1 ? "" : "s"}{g.boostable ? " · boostable" : ""}</span>
+                </span>
+                <span className="muted">{g.quests.map((q) => `${q.quest} (${q.level})`).join(", ")}</span>
+              </li>
+            ))}
+          </ul>
+          <Button
+            size="sm"
+            icon="chat"
+            className="quest-gaps-plan"
+            onClick={() => onPlan(levelsPlanPrompt(readiness.gaps.map((g) => `${g.need} ${g.skill}`), [...new Set(readiness.gaps.flatMap((g) => g.quests.map((q) => q.quest)))]))}
+          >
+            Make a plan for these
+          </Button>
+        </Card>
+      )}
+
+      {!!readiness?.ready.length && (
+        <section className="quest-ready" aria-labelledby="quest-ready-title">
+          <div className="quest-tracked-head">
+            <h3 id="quest-ready-title">You could start these now</h3>
+            <span className="muted">You meet every requirement · {readiness.ready.length}</span>
+          </div>
+          <ul>
+            {(allReady ? readiness.ready : readiness.ready.slice(0, READY_SHOWN)).map((q) => (
+              <li key={q}>
+                <button type="button" className="link-button" onClick={() => onOpenQuest(q)}>{q}</button>
+                <Button size="sm" variant="ghost" icon="plus" onClick={() => actions.track(q)} aria-label={`Track ${q}`}>Track</Button>
+              </li>
+            ))}
+          </ul>
+          {readiness.ready.length > READY_SHOWN && (
+            <Button size="sm" variant="ghost" className="quest-ready-more" onClick={() => setAllReady(!allReady)}>
+              {allReady ? "Show fewer" : `Show all ${readiness.ready.length}`}
+            </Button>
+          )}
+        </section>
+      )}
+
       {!!overview?.inGame.length && (
         <section className="quest-ingame" aria-labelledby="quest-ingame-title">
           <h3 id="quest-ingame-title">In progress in game</h3>
@@ -282,7 +347,9 @@ function NextQuest({ quest: q, group, onOpen }: { quest: TrackedQuest; group: st
 }
 
 /** One tracked quest: its name, the step it's at and how many steps are done. Clicking it opens the guide. */
-function QuestRow({ quest: q, next, menu, onOpen }: { quest: TrackedQuest; next: boolean; menu: MenuItem[]; onOpen: () => void }) {
+function QuestRow({ quest: q, next, blockers, menu, onOpen }: { quest: TrackedQuest; next: boolean; blockers: QuestBlocker[] | undefined; menu: MenuItem[]; onOpen: () => void }) {
+  const blocked = !q.finished && !!blockers?.length;
+  const why = blockers?.map((b) => (b.have !== undefined ? `${b.label} (${b.have})` : b.label)).join(", ");
   const started = q.status === "in progress" && !q.finished;
   return (
     <li className={cx("quest-row", q.finished && "is-finished", next && "is-next")}>
@@ -294,9 +361,18 @@ function QuestRow({ quest: q, next, menu, onOpen }: { quest: TrackedQuest; next:
             {next && <span className="quest-row-next">Up next</span>}
             {started && <Icon name="sparkle" size={12} className="quest-row-started" label="Started in game" />}
           </span>
-          {!q.finished && q.current && <span className="quest-row-step">Step {q.current.id} · {plainText(q.current.text)}</span>}
+          {blocked ? (
+            <span className="quest-row-step">Needs {why}</span>
+          ) : (
+            !q.finished && q.current && <span className="quest-row-step">Step {q.current.id} · {plainText(q.current.text)}</span>
+          )}
         </span>
       </button>
+      {blocked ? (
+        <Tag tone="warn" icon="lock" className="quest-row-tag" title={`Needs ${why}`}>{blockers!.length === 1 ? "1 requirement" : `${blockers!.length} requirements`}</Tag>
+      ) : !q.finished && blockers && !q.done ? (
+        <Tag tone="ok" className="quest-row-tag">Can do now</Tag>
+      ) : null}
       {q.finished ? (
         <span className="quest-row-count muted">Finished</span>
       ) : (

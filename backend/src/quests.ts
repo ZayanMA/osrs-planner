@@ -851,12 +851,28 @@ export interface QuestRequirement {
   hasGuide?: boolean;
 }
 
+type RequirementRow = { type: string; name: string; level: number; boostable: number | null };
+
+/** A quest's requirement rows and prerequisite quests as checks: levels, combat, quest points, then quests. */
+function checksFor(rows: RequirementRow[], prereqs: string[]): { check: Check; boostable?: boolean }[] {
+  const checks: { check: Check; boostable?: boolean }[] = [];
+  for (const r of rows) {
+    if (r.type === "skill") {
+      const skill = SKILLS.find((s) => key(s) === key(r.name));
+      if (skill) checks.push({ check: { type: "skill", skill, level: r.level }, ...(r.boostable !== null ? { boostable: !!r.boostable } : {}) });
+    } else if (r.type === "combat") checks.push({ check: { type: "combat", level: r.level } });
+    else if (r.type === "quest_points") checks.push({ check: { type: "quest_points", points: r.level } });
+  }
+  for (const q of prereqs) checks.push({ check: { type: "quest", quest: q } });
+  return checks;
+}
+
 /** A quest's levels, quest points and prerequisite quests (its own, not inherited ones), each checked against the account. */
 export async function questRequirements(quest: string, username?: string): Promise<QuestRequirement[] | null> {
   const found = await locateGuide(quest);
   if (!found || !existsSync(dbPath())) return null;
   const db = new DatabaseSync(dbPath(), { readOnly: true });
-  let rows: { type: string; name: string; level: number; boostable: number | null }[];
+  let rows: RequirementRow[];
   let prereqs: string[];
   try {
     rows = db.prepare("SELECT type, name, level, boostable FROM requirements WHERE title = ?").all(found.title) as typeof rows;
@@ -866,16 +882,8 @@ export async function questRequirements(quest: string, username?: string): Promi
   } finally {
     db.close();
   }
-  const checks: { check: Check; boostable?: boolean }[] = [];
-  for (const r of rows) {
-    if (r.type === "skill") {
-      const skill = SKILLS.find((s) => key(s) === key(r.name));
-      if (skill) checks.push({ check: { type: "skill", skill, level: r.level }, ...(r.boostable !== null ? { boostable: !!r.boostable } : {}) });
-    } else if (r.type === "combat") checks.push({ check: { type: "combat", level: r.level } });
-    else if (r.type === "quest_points") checks.push({ check: { type: "quest_points", points: r.level } });
-  }
+  const checks = checksFor(rows, prereqs);
   const guides = new Set(guideTitles().map(key));
-  for (const q of prereqs) checks.push({ check: { type: "quest", quest: q } });
   const player = username ? await lookUp(username) : null;
   return Promise.all(checks.map(async ({ check, boostable }) => {
     const e = await evaluateCheck(check, player);
@@ -886,6 +894,96 @@ export async function questRequirements(quest: string, username?: string): Promi
       ...(check.type === "quest" ? { hasGuide: guides.has(key(check.quest)) } : {}),
     };
   }));
+}
+
+/** A requirement a quest has that the account doesn't meet yet. */
+export interface QuestBlocker {
+  label: string;
+  have?: number;
+  boostable?: boolean;
+}
+
+/** A skill level the tracked quests need, and which quests need it. */
+export interface SkillGap {
+  skill: string;
+  have: number;
+  /** The highest level any of them needs. */
+  need: number;
+  /** Whether every quest that needs it allows a boost. */
+  boostable: boolean;
+  quests: { quest: string; level: number }[];
+}
+
+export interface QuestReadiness {
+  /** Each tracked quest's requirements the account doesn't meet yet, by quest; an empty list when it meets them all. */
+  tracked: Record<string, QuestBlocker[]>;
+  /** Quests with a guide that the account hasn't started, isn't tracking and meets every requirement for. */
+  ready: string[];
+  /** Skill levels the tracked quests not yet finished still need, the ones holding back the most quests first. */
+  gaps: SkillGap[];
+}
+
+/**
+ * What the account can do across the quests (#77): what's holding each tracked quest back, which quests it
+ * could start now, and the levels worth training. Reads every quest's requirements in one go.
+ */
+export async function questReadiness(username: string): Promise<QuestReadiness> {
+  const empty: QuestReadiness = { tracked: {}, ready: [], gaps: [] };
+  const player = await lookUp(username);
+  if (!player || !existsSync(dbPath())) return empty;
+  const titles = guideTitles();
+  const wanted = new Set(titles.map(key));
+  const rows = new Map<string, RequirementRow[]>();
+  const prereqs = new Map<string, string[]>();
+  const db = new DatabaseSync(dbPath(), { readOnly: true });
+  try {
+    for (const r of db.prepare("SELECT title, type, name, level, boostable FROM requirements").all() as (RequirementRow & { title: string })[]) {
+      if (wanted.has(key(r.title))) rows.set(key(r.title), [...(rows.get(key(r.title)) ?? []), r]);
+    }
+    const links = db.prepare(
+      "SELECT DISTINCT l.source, l.target FROM links l JOIN pages p ON p.title = l.target AND p.folder LIKE 'quests%' WHERE l.kind = 'requires' AND l.depth = 1",
+    ).all() as { source: string; target: string }[];
+    for (const l of links) if (wanted.has(key(l.source))) prereqs.set(key(l.source), [...(prereqs.get(key(l.source)) ?? []), l.target]);
+  } finally {
+    db.close();
+  }
+
+  // Requirements not met, or null when one can't be checked (so the quest isn't offered as ready).
+  async function unmet(quest: string): Promise<{ check: Check; blocker: QuestBlocker }[] | null> {
+    const out: { check: Check; blocker: QuestBlocker }[] = [];
+    for (const { check, boostable } of checksFor(rows.get(key(quest)) ?? [], prereqs.get(key(quest)) ?? [])) {
+      const e = await evaluateCheck(check, player);
+      if (e.status === "unknown") return null;
+      if (e.status === "unmet") out.push({ check, blocker: { label: checkLabel(check), ...(e.current !== undefined ? { have: e.current } : {}), ...(boostable !== undefined ? { boostable } : {}) } });
+    }
+    return out;
+  }
+
+  const tracking = await getTracking(username);
+  const trackedNames = new Set(tracking.tracked.map((t) => key(t.quest)));
+  const result: QuestReadiness = { tracked: {}, ready: [], gaps: [] };
+  const gaps = new Map<string, SkillGap>();
+  for (const t of tracking.tracked) {
+    const missing = await unmet(t.quest);
+    if (!missing) continue;
+    result.tracked[t.quest] = missing.map((m) => m.blocker);
+    if (questStatus(player, t.quest) === "completed") continue;
+    for (const { check, blocker } of missing) {
+      if (check.type !== "skill") continue;
+      const gap = gaps.get(check.skill) ?? { skill: check.skill, have: blocker.have ?? 1, need: 0, boostable: true, quests: [] };
+      gap.need = Math.max(gap.need, check.level);
+      gap.boostable &&= !!blocker.boostable;
+      gap.quests.push({ quest: t.quest, level: check.level });
+      gaps.set(check.skill, gap);
+    }
+  }
+  for (const title of titles) {
+    if (trackedNames.has(key(title)) || questStatus(player, title) !== "not started") continue;
+    const missing = await unmet(title);
+    if (missing && !missing.length) result.ready.push(title);
+  }
+  result.gaps = [...gaps.values()].sort((a, b) => b.quests.length - a.quests.length || (a.need - a.have) - (b.need - b.have));
+  return result;
 }
 
 export interface PricedItem {
