@@ -374,7 +374,7 @@ export const tools: PlannerTool[] = [
     name: "quest_steps",
     description:
       "A quest's quick guide from the local wiki copy as numbered steps under its stages (headings): each step's text, dialogue options in order (key is what to press), " +
-      "location (coordinates of the NPC or place), NPCs, items and images, and each stage's items required and recommended. " +
+      "location (coordinates of the NPC or place), NPCs, items and images, each stage's items required and recommended, and the quest's start, items, recommended and kills. " +
       "from and count pick a range of steps (default: all of them, which can be long); with username, steps the player has ticked are marked done. " +
       "Quicker and more structured than wiki_read of the quick guide.",
     schema: z.object({
@@ -396,7 +396,12 @@ export const tools: PlannerTool[] = [
         .map(({ pins: _pins, itemLinks: _links, ...s }) => ({ ...s, steps: s.steps.filter((st) => wanted.has(st.id)).map(({ links: _l, ...st }) => st) }))
         .filter((s) => s.steps.length);
       return {
-        data: { quest: guide.quest, url: guide.url, total: guide.total, ...(name ? { done: guide.stages.flatMap((s) => s.steps).filter((s) => s.done).length } : {}), stages },
+        data: {
+          quest: guide.quest, url: guide.url, total: guide.total, ...(name ? { done: guide.stages.flatMap((s) => s.steps).filter((s) => s.done).length } : {}),
+          // Where to start and what to bring, from the quest page; the steps assume them.
+          ...(guide.questDetails ? { start: guide.questDetails.start?.text, items: guide.questDetails.items.map((i) => i.text), recommended: guide.questDetails.recommended.map((i) => i.text), kills: guide.questDetails.kills.map((i) => i.text) } : {}),
+          stages,
+        },
         label: `Read ${guide.quest}'s quick guide${wanted.size < ids.length ? ` (steps ${[...wanted][0]}–${[...wanted].pop()})` : ""}`,
         detail: `${guide.total} steps in ${guide.stages.length} stages`,
         sources: [{ title: `OSRS Wiki: ${guide.guide}`, url: guide.url }],

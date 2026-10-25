@@ -200,6 +200,9 @@ export interface QuestGuide {
   questUrl?: string;
   /** The quest page's Details section, as markdown. */
   details?: string;
+  questDetails?: QuestDetails;
+  /** The steps are the quest page's walkthrough, a paragraph each: there's no quick guide. */
+  fromWalkthrough?: boolean;
   stages: QuestStage[];
   total: number;
 }
@@ -266,9 +269,36 @@ export interface QuestRequirement {
   hasGuide?: boolean;
 }
 
+export interface PricedItem {
+  text: string;
+  item: string;
+  quantity: number;
+  price: number;
+}
+
 export interface QuestPrices {
-  stages: { heading: string; items: { text: string; item: string; quantity: number; price: number }[]; total: number }[];
+  stages: { heading: string; items: PricedItem[]; total: number }[];
   total: number;
+  /** The quest page's items to bring, and their total. */
+  items?: PricedItem[];
+  itemsTotal?: number;
+}
+
+/** One line of a quest page's items, recommended or kills. */
+export interface DetailItem {
+  text: string;
+  links: string[];
+  /** Picked up during the quest rather than brought. */
+  obtained?: boolean;
+}
+
+/** Where a quest starts and what to bring, from its wiki page. */
+export interface QuestDetails {
+  quest: string;
+  start?: { text: string; links: string[]; map?: { x: number; y: number; plane: number } };
+  items: DetailItem[];
+  recommended: DetailItem[];
+  kills: DetailItem[];
 }
 
 /** The player's tracked quests and groups, and quests they've started in game without tracking. */

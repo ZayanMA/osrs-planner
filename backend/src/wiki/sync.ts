@@ -21,8 +21,8 @@ import { changesSince, isPending, tooOldForChanges } from "./changes.js";
 import { dbIsCurrent, placesFrom, WikiDbWriter } from "./db.js";
 import { extractFacts } from "./facts.js";
 import { imageTotals, mirrorImages, pruneQuestFolders, type ImageStats } from "./images.js";
-import { classify, INDEX_FILE, isQuickGuide, pagePath, PLACES_FILE, QUEST_FILES, readIndex, uniquePath, WIKI_DIR, type IndexEntry, type WikiIndex } from "./mirror.js";
-import { allSteps, questSteps } from "./questGuide.js";
+import { classify, INDEX_FILE, isQuestFolder, isQuickGuide, pagePath, PLACES_FILE, QUEST_FILES, QUEST_FILES_VERSION, questFilesToRefresh, readIndex, uniquePath, WIKI_DIR, type IndexEntry, type WikiIndex } from "./mirror.js";
+import { allSteps, questDetails, questSteps, walkthroughSteps } from "./questGuide.js";
 import { convertWikitext } from "./wikitext.js";
 
 export type SyncMode = "full" | "incremental";
@@ -152,6 +152,16 @@ async function writePage(dir: string, page: ApiPage, taken: Set<string>, db: Wik
     await writeFile(path.join(dir, questDir, QUEST_FILES.steps), `${JSON.stringify(steps, null, 2)}\n`);
     await mirrorImages(dir, questDir, converted.images, ctx.images, ctx.reuse);
   }
+  if (isQuestFolder(folder)) {
+    const questDir = path.join(dir, path.posix.dirname(file));
+    const details = questDetails(rev.slots.main.content, page.title);
+    if (details) await writeFile(path.join(questDir, QUEST_FILES.details), `${JSON.stringify(details, null, 2)}\n`);
+    else await rm(path.join(questDir, QUEST_FILES.details), { force: true });
+    // Only read when there's no quick guide, but kept up to date in case the guide goes.
+    const walkthrough = walkthroughSteps(rev.slots.main.content, page.title, url);
+    if (walkthrough) await writeFile(path.join(questDir, QUEST_FILES.walkthrough), `${JSON.stringify(walkthrough, null, 2)}\n`);
+    else await rm(path.join(questDir, QUEST_FILES.walkthrough), { force: true });
+  }
   const entry: IndexEntry = {
     title: page.title, path: file, folder, url, summary: converted.summary,
     aliases: (page.redirects ?? []).map((r) => r.title), revid: rev.revid,
@@ -161,8 +171,9 @@ async function writePage(dir: string, page: ApiPage, taken: Set<string>, db: Wik
   return entry;
 }
 
-async function saveIndex(dir: string, entries: Map<string, IndexEntry>, syncedAt: string, latestRevid?: number): Promise<void> {
-  const index: WikiIndex = { syncedAt, latestRevid, pages: [...entries.values()].sort((a, b) => a.path.localeCompare(b.path)) };
+/** questFiles: the version the quest files are now written at; a save part way through a sync passes the old one. */
+async function saveIndex(dir: string, entries: Map<string, IndexEntry>, syncedAt: string, latestRevid?: number, questFiles: number | undefined = QUEST_FILES_VERSION): Promise<void> {
+  const index: WikiIndex = { syncedAt, latestRevid, ...(questFiles !== undefined ? { questFiles } : {}), pages: [...entries.values()].sort((a, b) => a.path.localeCompare(b.path)) };
   // Write then rename, so the app never reads a half-written index.
   const file = path.join(dir, INDEX_FILE);
   await writeFile(`${file}.tmp`, JSON.stringify(index));
@@ -210,7 +221,7 @@ async function fullSync(progress: (p: SyncProgress) => void, restart: boolean): 
       if (next && ++batches % SAVE_EVERY === 0) {
         // Database and index first: if we stop before the checkpoint, the older one just re-reads a few pages.
         db.commit();
-        await saveIndex(NEW_DIR, entries, startedAt, latest);
+        await saveIndex(NEW_DIR, entries, startedAt, latest, undefined);
         const checkpoint: Checkpoint = { startedAt, latestRevid: latest, seen, kept: entries.size, next };
         await writeFile(CHECKPOINT_FILE, JSON.stringify(checkpoint));
       }
@@ -316,7 +327,7 @@ async function refetch(index: WikiIndex, titles: string[], gone: string[], progr
       const done = Math.min(i + 50, titles.length);
       if (done < titles.length && (i / 50) % SAVE_EVERY === SAVE_EVERY - 1) {
         db.commit();
-        await saveIndex(WIKI_DIR, entries, index.syncedAt, revidAtSync(index));
+        await saveIndex(WIKI_DIR, entries, index.syncedAt, revidAtSync(index), index.questFiles);
       }
       progress({ mode: "incremental", phase: "Updating changed pages", done, total: titles.length });
     }
@@ -341,6 +352,7 @@ async function incrementalSync(index: WikiIndex, progress: (p: SyncProgress) => 
   const byTitle = new Map(index.pages.map((e) => [e.title, e]));
   // Pages the mirror already has at their newest revision are skipped.
   const titles = [...changes].filter(([title, change]) => isPending(change, byTitle.get(title))).map(([title]) => title);
+  titles.push(...questFilesToRefresh(index).filter((t) => !titles.includes(t)));
   const ctx = newContext();
   const entries = await refetch(index, titles, [], progress, ctx);
   await saveIndex(WIKI_DIR, entries, started, latest);
@@ -377,6 +389,7 @@ async function compareSync(index: WikiIndex, progress: (p: SyncProgress) => void
   const gone = index.pages.filter((p) => !listed.has(p.title)).map((p) => p.title);
   // So have redirects to them, which would otherwise stay aliases of their old pages.
   gone.push(...index.pages.flatMap((p) => p.aliases).filter((a) => !listed.has(a)));
+  titles.push(...questFilesToRefresh(index).filter((t) => !titles.includes(t)));
   const ctx = newContext();
   const entries = await refetch(index, titles, gone, progress, ctx);
   await saveIndex(WIKI_DIR, entries, started, latest);

@@ -129,7 +129,7 @@ export async function imageTotals(dir: string): Promise<{ files: number; bytes: 
 
 /**
  * Tidies the quest folders after pages were dropped: images and steps go with a removed quick guide,
- * and a folder left with nothing in it goes too.
+ * details and walkthrough steps with a removed quest page, and a folder left with nothing in it goes too.
  */
 export async function pruneQuestFolders(dir: string): Promise<void> {
   const quests = await readdir(path.join(dir, QUESTS_DIR), { withFileTypes: true }).catch(() => []);
@@ -139,6 +139,11 @@ export async function pruneQuestFolders(dir: string): Promise<void> {
     if (!(await exists(path.join(folder, QUEST_FILES.guide)))) {
       await rm(path.join(folder, QUEST_FILES.images), { recursive: true, force: true });
       await rm(path.join(folder, QUEST_FILES.steps), { force: true });
+    }
+    // Read from the quest's own page, so they go with it.
+    if (!(await exists(path.join(folder, QUEST_FILES.overview)))) {
+      await rm(path.join(folder, QUEST_FILES.details), { force: true });
+      await rm(path.join(folder, QUEST_FILES.walkthrough), { force: true });
     }
     if (!(await readdir(folder)).length) await rm(folder, { recursive: true, force: true });
   }

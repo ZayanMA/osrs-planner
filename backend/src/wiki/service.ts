@@ -2,6 +2,7 @@ import { changesSince, summarise, tooOldForChanges } from "./changes.js";
 import { dbIsCurrent } from "./db.js";
 import { warmWikiMap } from "./graph.js";
 import { mirrorIndex } from "./local.js";
+import { questFilesToRefresh } from "./mirror.js";
 import { readCheckpoint, syncWiki, type SyncProgress } from "./sync.js";
 
 /** Runs wiki syncs in the background for the app, and reports how up to date the mirror is. */
@@ -43,6 +44,8 @@ export async function wikiStatus(): Promise<WikiStatus> {
   try {
     const { changes, checkedAt } = await changesSince(index);
     Object.assign(status, summarise(index, changes), { checkedAt: new Date(checkedAt).toISOString() });
+    // Quest pages this version of the app reads more from count as changed, so the copy offers to update.
+    status.outdated += questFilesToRefresh(index).length;
   } catch (err) {
     status.checkError = err instanceof Error ? err.message : String(err);
   }
