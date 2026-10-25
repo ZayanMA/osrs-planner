@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
-import { api, type ChatTarget, type Player, type ProviderId, type QuestGuide, type QuestPrices, type QuestRequirement, type QuestStage, type QuestStep, type TrackingOverview } from "../api";
+import { api, type ChatTarget, type Player, type ProviderId, type QuestGuide, type QuestPrices, type QuestDetails, type QuestRequirement, type QuestStage, type QuestStep, type TrackingOverview } from "../api";
 import { Markdown } from "../chat/Markdown";
 import "../plan/plan.css";
 import { Button, Card, Collapsible, Icon, Input, ProgressBar, Tag, cx, formatGp, useToast } from "../ui";
@@ -268,6 +268,15 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
             {tracked?.plan && tracked.planTitle && <a href={`#plan/${tracked.plan.id}`}><Icon name="listChecks" size={12} />{tracked.planTitle}</a>}
           </div>
           <h2 className="qg-title">{guide.quest}</h2>
+          {guide.questDetails?.start && (
+            <p className="qg-start">
+              <span className="qg-label">Start</span>
+              <span>{guide.questDetails.start.text}</span>
+              {guide.questDetails.start.map && (
+                <a href={mapLink({ title: "", ...guide.questDetails.start.map })} target="_blank" rel="noopener noreferrer">Map<Icon name="external" size={11} /></a>
+              )}
+            </p>
+          )}
         </div>
         <div className="qg-head-side">
           <div className="qg-progress-label">
@@ -286,6 +295,15 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
 
       {!username && (
         <p className="muted quest-hint">Tracking and ticks need your name loaded; until then they aren't saved. <Button size="sm" variant="ghost" onClick={onOpenAccount}>Load name</Button></p>
+      )}
+      {guide.fromWalkthrough && (
+        <p className="banner quest-banner" role="note">
+          <Icon name="info" size={16} />
+          <span className="banner-text">
+            The wiki has no quick guide for {guide.quest}, so these steps are its walkthrough, a paragraph each.
+            {guide.questUrl && <> <a href={guide.questUrl} target="_blank" rel="noopener noreferrer">Quest page</a></>}
+          </span>
+        </p>
       )}
       {status === "completed" && !allDone && (
         <div className="banner banner-ok quest-banner" role="status">
@@ -306,7 +324,7 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
               stage={stageOf(focus)?.heading}
               total={guide.total}
               isCurrent={focus === current}
-              wikiItems={guide.details ? detailsItems(guide.details) ?? undefined : undefined}
+              wikiItems={guide.details && !guide.questDetails ? detailsItems(guide.details) ?? undefined : undefined}
               canBack={!!previous}
               onDone={() => {
                 setDone([focus.id], true);
@@ -362,8 +380,8 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
               onPlan={username ? (levels) => onPlan(levelsPlanPrompt(levels, [guide.quest])) : undefined}
             />
           )}
-          <Bring quest={guide.quest} stages={guide.stages} prices={prices} />
-          {guide.details && (
+          <Bring quest={guide.quest} stages={guide.stages} details={guide.questDetails} prices={prices} />
+          {guide.details && !guide.questDetails && (
             <Collapsible title="From the wiki: requirements and items" headingLevel={3} defaultOpen={false} className="quest-details">
               <div className="answer"><Markdown>{guide.details}</Markdown></div>
             </Collapsible>
@@ -435,7 +453,7 @@ function NowCard({ quest, step, stage, total, isCurrent, wikiItems, canBack, onD
         <span>Step {step.id} of {total}{stage ? ` · ${stage}` : ""}</span>
       </div>
       {/* A div rather than an h3: the step's markdown comes as paragraphs, which a heading can't hold. */}
-      <div id="qg-now-title" className="qg-now-text" role="heading" aria-level={3}><Markdown>{step.text}</Markdown></div>
+      <div id="qg-now-title" className={cx("qg-now-text", step.text.length > 160 && "is-long")} role="heading" aria-level={3}><Markdown>{step.text}</Markdown></div>
 
       {(loc || step.npcs.length > 0 || codes.length > 0 || step.items.length > 0) && (
         <div className="qg-chips">
@@ -591,8 +609,18 @@ function AllSteps({ stages, quest, focus, current, onView, onTick }: {
   );
 }
 
-/** What to take: each stage's items with GE prices, ticked off as they're packed (kept on this device). */
-function Bring({ quest, stages, prices }: { quest: string; stages: QuestStage[]; prices: QuestPrices | null }) {
+/** How many recommendations show before "Show all": some quests list a dozen, some of them paragraphs. */
+const SHORT_LIST = 4;
+
+/** "Silk (can be bought from Thessalia…)" -> "Silk", and its note "can be bought from Thessalia…". */
+const itemName = (text: string) => text.replace(/\s*\(.*$/, "") || text;
+const itemNote = (text: string) => text.slice(itemName(text).length).trim().replace(/^\(/, "").replace(")", "").trim();
+
+/**
+ * What to take, ticked off as it's packed (kept on this device): the quest page's items with GE prices, or
+ * each stage's when the page lists none. Then what's picked up on the way, what's recommended and what to kill.
+ */
+function Bring({ quest, stages, details, prices }: { quest: string; stages: QuestStage[]; details: QuestDetails | undefined; prices: QuestPrices | null }) {
   const storeKey = `quest-packed:${loose(quest)}`;
   const [packed, setPacked] = useState<Set<string>>(() => {
     try {
@@ -601,9 +629,17 @@ function Bring({ quest, stages, prices }: { quest: string; stages: QuestStage[];
       return new Set();
     }
   });
-  const items = stages.flatMap((s, i) => s.itemsRequired.map((text) => ({ text, stage: s.heading, price: prices?.stages[i]?.items.find((x) => x.text === text) })));
-  const recommended = [...new Set(stages.flatMap((s) => s.recommended))];
-  if (!items.length && !recommended.length) return null;
+  const [allRecommended, setAllRecommended] = useState(false);
+  const fromPage = details?.items.filter((i) => !i.obtained) ?? [];
+  const obtained = details?.items.filter((i) => i.obtained) ?? [];
+  const byStage = stages.flatMap((s, i) => s.itemsRequired.map((text) => ({ text, stage: s.heading, price: prices?.stages[i]?.items.find((x) => x.text === text) })));
+  const items = fromPage.length
+    ? fromPage.map((i) => ({ text: i.text, stage: undefined, price: prices?.items?.find((x) => x.text === i.text) }))
+    : byStage;
+  const recommended = [...new Set([...(details?.recommended.map((r) => r.text) ?? []), ...stages.flatMap((s) => s.recommended)])];
+  const kills = details?.kills.map((k) => k.text) ?? [];
+  const stageLists = fromPage.length ? stages.filter((s) => s.itemsRequired.length) : [];
+  if (!items.length && !obtained.length && !recommended.length && !kills.length) return null;
 
   function toggle(text: string) {
     const next = new Set(packed);
@@ -618,34 +654,66 @@ function Bring({ quest, stages, prices }: { quest: string; stages: QuestStage[];
 
   const seen = new Set<string>();
   const unique = items.filter((it) => !seen.has(it.text) && seen.add(it.text));
-  const total = prices?.total ?? 0;
+  const total = (fromPage.length ? prices?.itemsTotal : prices?.total) ?? 0;
   return (
     <Card as="section" className="qg-bring" aria-labelledby="qg-bring-title">
       <div className="qg-card-head">
         <h3 id="qg-bring-title">Bring</h3>
         {unique.length > 0 && <span className="muted">{unique.filter((it) => packed.has(it.text)).length} of {unique.length} packed</span>}
       </div>
-      {unique.length > 0 && (
+      {unique.length > 0 ? (
         <ul className="qg-bring-list">
           {unique.map((it) => (
             <li key={it.text}>
               <label>
                 <input type="checkbox" checked={packed.has(it.text)} onChange={() => toggle(it.text)} />
-                <span className="qg-bring-name">{it.text}{stages.length > 1 && <span className="muted">{it.stage}</span>}</span>
+                <span className="qg-bring-name">
+                  {itemName(it.text)}
+                  {itemNote(it.text) && <span className="muted">{itemNote(it.text)}</span>}
+                  {it.stage && stages.length > 1 && <span className="muted">{it.stage}</span>}
+                </span>
                 {it.price && it.price.item !== "Coins" && <span className="num muted">{formatGp(it.price.price * it.price.quantity)}</span>}
               </label>
             </li>
           ))}
         </ul>
+      ) : (
+        <p className="muted">Nothing you need to bring.</p>
       )}
       {total > 0 && (
         <div className="qg-bring-total"><span className="muted">On the GE</span><span className="num">≈ {formatGp(total)}</span></div>
       )}
+      {obtained.length > 0 && (
+        <div className="qg-bring-more">
+          <span className="qg-label">You'll get during the quest</span>
+          <ul>{obtained.map((o) => <li key={o.text}>{o.text.replace(/\s*\((obtained|obtainable|given|received|provided|acquired|found)\b[^)]*\)/i, "")}</li>)}</ul>
+        </div>
+      )}
       {recommended.length > 0 && (
         <div className="qg-bring-more">
           <span className="qg-label">Recommended</span>
-          <ul>{recommended.map((r) => <li key={r}>{r}</li>)}</ul>
+          <ul>{(allRecommended ? recommended : recommended.slice(0, SHORT_LIST)).map((r) => <li key={r}>{r}</li>)}</ul>
+          {recommended.length > SHORT_LIST && (
+            <Button size="sm" variant="ghost" onClick={() => setAllRecommended(!allRecommended)}>
+              {allRecommended ? "Show fewer" : `Show all ${recommended.length}`}
+            </Button>
+          )}
         </div>
+      )}
+      {kills.length > 0 && (
+        <div className="qg-bring-more">
+          <span className="qg-label">You'll fight</span>
+          <ul>{kills.map((k) => <li key={k}>{k}</li>)}</ul>
+        </div>
+      )}
+      {stageLists.length > 0 && (
+        <Collapsible title="What each stage needs" variant="plain" headingLevel={4} defaultOpen={false} className="qg-bring-stages">
+          <dl>
+            {stageLists.map((s) => (
+              <div key={s.path}><dt>{s.heading}</dt><dd>{s.itemsRequired.join(", ")}</dd></div>
+            ))}
+          </dl>
+        </Collapsible>
       )}
     </Card>
   );

@@ -190,7 +190,7 @@ globalThis.fetch = (async (input: string | URL | Request) => {
 
 // --- Fixture pages ---------------------------------------------------------------------------
 
-const quest = (name: string, requirements: string, requiredFor = "") => `{{Infobox Quest
+const quest = (name: string, requirements: string, requiredFor = "", details = "", walkthrough = "") => `{{Infobox Quest
 |name = ${name}
 |members = Yes
 }}
@@ -198,8 +198,9 @@ const quest = (name: string, requirements: string, requiredFor = "") => `{{Infob
 {{Quest details
 |difficulty = Experienced
 |length = Long
-|requirements = ${requirements}
+|requirements = ${requirements}${details}
 }}
+${walkthrough}
 ==Rewards==
 {{Quest rewards
 |qp = 2
@@ -260,7 +261,21 @@ const FILLERS = 600;
 const filler = (n: number) => `Filler item ${String(n).padStart(3, "0")}`;
 
 wiki.set("Dragon Slayer I", quest("Dragon Slayer I", "* {{SCP|Quest|32}} [[quest points]]\n* [[Rune Mysteries]]",
-  "* [[DS2]] (completion of [[Monkey Madness I]] may be used instead)"), ["Quests"]);
+  "* [[DS2]] (completion of [[Monkey Madness I]] may be used instead)",
+  "\n|start = Talk to the [[Guildmaster]] in the [[Champions' Guild]].\n|startmap = 3191,3362" +
+  "\n|items = *[[Dramen staff|Dramen]] or [[Lunar staff]]\n*2,000 [[coins]]\n*[[Anti-dragon shield]] (obtainable during the quest)" +
+  "\n|recommended = *{{SCP|Combat|45|link=yes}}\n|kills = *[[Elvarg]] ''(level 83)''"), ["Quests"]);
+// A miniquest with no quick guide: its steps come from the walkthrough on its own page.
+wiki.set("Hidden Path", quest("Hidden Path", "None", "", "", `==Walkthrough==
+===Start===
+[[File:Oracle chathead.png|left|80px]]
+Speak to the [[Oracle]] on [[Ice Mountain]]. She asks you to find a path.
+
+{{Map|name=Oracle|x:3013,y:3501|plane=0}}
+Walk north and search the bush.
+===End===
+Return to the Oracle to finish the miniquest.
+`), ["Miniquests"]);
 // Prerequisites of prerequisites are nested under the quest needing them.
 wiki.set("Dragon Slayer II", quest("Dragon Slayer II",
   "* {{SCP|Magic|75}}\n* Completion of the following quests:\n** [[DS1]]\n*** [[Cook's Assistant]]\n** [[Lost City]]\n* The ability to defeat [[Elvarg]] with [[Melee]] or [[Magic]]"), ["Quests"]);
@@ -314,6 +329,19 @@ wiki.set("Rune Mysteries/Quick guide", `{{Quick Guide}}
 *Take the air talisman to the [[Oracle]].
 *'''Congratulations, quest complete!'''
 }}
+`, ["Quick guides"]);
+// A quick guide with the wiki's awkward lines: a filler step, an item list with a choice and a run of
+// words sharing a noun, an aside on its own line and a note indented under a step.
+wiki.set("Golem Trouble/Quick guide", `{{Quick Guide}}
+==Walkthrough==
+===The golems===
+'''Items required:''' ''Tele Grab runes, needle and thread, ranged weapon and ammo OR runes for magic, crush, slash and stab weapon.''
+* Take all required items with you.
+* Talk to [[Oracle]] on [[Ice Mountain]].
+* '''''(You can find a bronze pickaxe south of the cave)'''''
+* Kill the golems.
+*:'''Note:''' The door can stick.
+* ''' Congratulations, quest complete!'''
 `, ["Quick guides"]);
 wiki.redirect("DS1", "Dragon Slayer I");
 wiki.redirect("Green dragons", "Green dragon");
@@ -445,7 +473,7 @@ try {
   console.log("Full sync of the fake wiki");
   await syncWiki({ full: true });
   await checkConsistent();
-  check(query("SELECT 1 FROM pages").length === 16 + FILLERS, "every content page is in the database");
+  check(query("SELECT 1 FROM pages").length === 18 + FILLERS, "every content page is in the database");
   const methods = query<{ method: string; min_level: number; max_level: number | null; xp_rate: number | null }>(
     "SELECT method, min_level, max_level, xp_rate FROM training_methods WHERE skill = 'Agility' ORDER BY min_level, method");
   check(methods.length === 5, `Agility training has 5 methods (got ${methods.length})`);
@@ -511,11 +539,41 @@ try {
     check(r.found && r.title === "Dragon Slayer I/Quick guide", `wiki_read("${name}") finds the quick guide`);
   }
 
+  console.log("Quest details, walkthrough steps and awkward guide lines");
+  const details = JSON.parse(await read(`${questDir}/details.json`)) as import("./questGuide.js").QuestDetails;
+  check(details.start?.text === "Talk to the Guildmaster in the Champions' Guild." && details.start.links.join() === "Guildmaster,Champions' Guild"
+    && JSON.stringify(details.start.map) === JSON.stringify({ x: 3191, y: 3362, plane: 0 }), `a quest's start is read with its map point (got ${JSON.stringify(details.start)})`);
+  check(details.items.map((i) => `${i.text}${i.obtained ? " [obtained]" : ""}`).join("|") === "Dramen or Lunar staff|2,000 coins|Anti-dragon shield (obtainable during the quest) [obtained]"
+    && details.items[0].links.join() === "Dramen staff,Lunar staff", `a quest's items are read, with what's obtained during it (got ${JSON.stringify(details.items)})`);
+  check(details.recommended[0]?.text === "45 Combat" && details.kills[0]?.text === "Elvarg (level 83)", `recommended and kills are read (got ${JSON.stringify([details.recommended, details.kills])})`);
+  const golem = JSON.parse(await read("quests/Golem Trouble/steps.json")) as import("./questGuide.js").QuestSteps;
+  const golemSteps = golem.stages.flatMap((st) => st.steps);
+  check(golem.stages[0].itemsRequired.join("|") === "Tele Grab runes|needle|thread|ranged weapon and ammo or runes for magic|crush, slash and stab weapon",
+    `an item list keeps a choice and a run of words sharing a noun together (got ${golem.stages[0].itemsRequired.join("|")})`);
+  check(golemSteps.map((st) => st.text).join("|") === "Talk to Oracle on Ice Mountain.|Kill the golems.|**Congratulations, quest complete!**",
+    `filler, asides and notes aren't steps (got ${golemSteps.map((st) => st.text).join("|")})`);
+  check(golemSteps[0].details.join("|") === "You can find a bronze pickaxe south of the cave" && golemSteps[1].details.join("|") === "**Note:** The door can stick.",
+    `an aside and a note go with the step before (got ${JSON.stringify(golemSteps.map((st) => st.details))})`);
+  const hidden = JSON.parse(await read("quests/Hidden Path/walkthrough.json")) as import("./questGuide.js").QuestSteps;
+  check(hidden.stages.map((st) => `${st.heading}:${st.steps.length}`).join() === "Start:2,End:1" && hidden.stages[0].steps[0].links.includes("Oracle"),
+    `a quest page's walkthrough becomes steps, a paragraph each (got ${JSON.stringify(hidden.stages.map((st) => st.steps.map((x) => x.text)))})`);
+  check(hidden.stages.every((st) => !st.images.length && st.steps.every((x) => !x.images.length)), "a walkthrough's images are left out, since only a quick guide's are downloaded");
+  const { questFilesToRefresh, QUEST_FILES_VERSION } = await import("./mirror.js");
+  const synced = JSON.parse(await read("index.json")) as WikiIndex;
+  check(synced.questFiles === QUEST_FILES_VERSION && questFilesToRefresh(synced).length === 0, "a sync records the version its quest files were written at");
+  const older = questFilesToRefresh({ ...synced, questFiles: undefined });
+  check(older.includes("Dragon Slayer I") && older.includes("Dragon Slayer I/Quick guide") && older.includes("Hidden Path") && !older.includes("Green dragon"),
+    `a copy from an older version fetches its quest pages and quick guides again (got ${older.join()})`);
+
   console.log("Quest tracking");
   const quests = await import("../quests.js");
   const dsGuide = await quests.questGuide("DS1");
   const horacio = dsGuide?.stages[0].steps[2];
   check(dsGuide?.quest === "Dragon Slayer I" && dsGuide.total === 5, "a guide is found by alias");
+  check(dsGuide?.questDetails?.items.length === 3 && !dsGuide.fromWalkthrough, "a guide carries the quest page's details");
+  const hiddenGuide = await quests.questGuide("Hidden Path");
+  check(hiddenGuide?.fromWalkthrough === true && hiddenGuide.total === 3 && quests.guideTitles().includes("Hidden Path"),
+    "a quest with only a walkthrough has a guide, and is listed with the others");
   check(JSON.stringify(horacio?.location) === JSON.stringify({ title: "Duke Horacio", x: 3210, y: 3222, plane: 1 }) && horacio?.npcs.join() === "Duke Horacio",
     `a step's location is its NPC's coordinates (got ${JSON.stringify(horacio?.location)}, npcs ${horacio?.npcs})`);
   check(await quests.trackQuest("Some Player", "DS1") === "Dragon Slayer I", "tracking starts with the quest's title");

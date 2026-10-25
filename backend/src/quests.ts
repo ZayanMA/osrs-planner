@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
@@ -11,8 +11,8 @@ import { getPlayer, type Player } from "./osrs/player.js";
 import { checkLabel, evaluateCheck, getPlan, SKILLS, listPlans, savePlan, type Check, type Plan, type PlanStep } from "./plans.js";
 import { dbPath, type PlacePoint } from "./wiki/db.js";
 import { findPage, readWiki } from "./wiki/local.js";
-import { PLACES_FILE, QUEST_FILES, WIKI_DIR } from "./wiki/mirror.js";
-import type { QuestStage, QuestStep, QuestSteps } from "./wiki/questGuide.js";
+import { PLACES_FILE, QUEST_FILES, QUESTS_DIR, WIKI_DIR } from "./wiki/mirror.js";
+import type { QuestDetails, QuestStage, QuestStep, QuestSteps } from "./wiki/questGuide.js";
 
 /**
  * Quest guides from the mirror's steps.json, with each step's pages sorted into NPCs, items and places
@@ -48,6 +48,10 @@ export interface GuideView {
   questUrl?: string;
   /** The quest page's Details section (requirements, items needed), as markdown. */
   details?: string;
+  /** Where to start and what to bring, from the quest page's {{Quest details}}. */
+  questDetails?: QuestDetails;
+  /** The steps come from the quest page's walkthrough: the quest has no quick guide. */
+  fromWalkthrough?: boolean;
   stages: StageView[];
   total: number;
 }
@@ -89,23 +93,37 @@ function pagesFor(titles: string[]): Map<string, { title: string; folder: string
 const isNpc = (folder: string) => /^(npcs|monsters|bosses)(\/|$)/.test(folder);
 const isItem = (folder: string) => /^items(\/|$)/.test(folder);
 
-/** The quest a name, alias or guide title is about, and where its steps are; null if the mirror has no quick guide for it. */
-async function locateGuide(quest: string): Promise<{ title: string; dir: string; questUrl?: string } | null> {
+/**
+ * The quest a name, alias or guide title is about, and the file its steps are in: the quick guide's, or
+ * failing that the quest page's own walkthrough. Null if the mirror has neither.
+ */
+async function locateGuide(quest: string): Promise<{ title: string; dir: string; stepsFile: string; questUrl?: string } | null> {
   const name = quest.trim().replace(/\/Quick guide$/i, "");
   const entry = (await findPage(`${name}/Quick guide`)) ?? (await findPage(name));
   if (!entry) return null;
   const dir = path.posix.dirname(entry.path);
-  if (!existsSync(path.join(WIKI_DIR, dir, QUEST_FILES.steps))) return null;
+  const stepsFile = [QUEST_FILES.steps, QUEST_FILES.walkthrough].find((f) => existsSync(path.join(WIKI_DIR, dir, f)));
+  if (!stepsFile) return null;
   const title = entry.title.replace(/\/Quick guide$/, "");
   const page = await findPage(title);
-  return { title, dir, questUrl: page && page.title === title ? page.url : undefined };
+  return { title, dir, stepsFile, questUrl: page && page.title === title ? page.url : undefined };
+}
+
+/** What the quest page says to bring and where to start; undefined for a copy synced before details.json was written. */
+async function readDetails(dir: string): Promise<QuestDetails | undefined> {
+  try {
+    return JSON.parse(await readFile(path.join(WIKI_DIR, dir, QUEST_FILES.details), "utf8")) as QuestDetails;
+  } catch {
+    return undefined;
+  }
 }
 
 /** A quest's quick guide as stages and steps, ticked as `done` says; null if the mirror has no quick guide for it. */
 export async function questGuide(quest: string, done: Set<string> = new Set()): Promise<GuideView | null> {
   const found = await locateGuide(quest);
   if (!found) return null;
-  const steps = JSON.parse(await readFile(path.join(WIKI_DIR, found.dir, QUEST_FILES.steps), "utf8")) as QuestSteps;
+  const steps = JSON.parse(await readFile(path.join(WIKI_DIR, found.dir, found.stepsFile), "utf8")) as QuestSteps;
+  const questDetails = await readDetails(found.dir);
   const allLinks = [...new Set(steps.stages.flatMap((s) => s.steps.flatMap((st) => st.links)))];
   const pages = pagesFor(allLinks);
   const coords = places();
@@ -134,7 +152,8 @@ export async function questGuide(quest: string, done: Set<string> = new Set()): 
   }
   return {
     quest: found.title, guide: steps.guide, url: steps.url, ...(found.questUrl ? { questUrl: found.questUrl } : {}),
-    ...(details ? { details } : {}), stages, total: stages.reduce((n, s) => n + s.steps.length, 0),
+    ...(found.stepsFile === QUEST_FILES.walkthrough ? { fromWalkthrough: true } : {}),
+    ...(details ? { details } : {}), ...(questDetails ? { questDetails } : {}), stages, total: stages.reduce((n, s) => n + s.steps.length, 0),
   };
 }
 
@@ -564,18 +583,28 @@ export async function groupFromPlan(username: string, plan: Plan, player?: Playe
   };
 }
 
-/** Titles of the quests (and miniquests) the wiki copy has a quick guide for. */
+/** Titles of the quests (and miniquests) the wiki copy has a guide for: a quick guide, or a walkthrough on the quest's own page. */
 export function guideTitles(): string[] {
   if (!existsSync(dbPath())) return [];
   const mtime = statSync(dbPath()).mtimeMs;
   if (guideTitlesCache?.mtime === mtime) return guideTitlesCache.titles;
   const db = new DatabaseSync(dbPath(), { readOnly: true });
+  let titles: string[];
   try {
     const rows = db.prepare("SELECT title FROM pages WHERE title LIKE '%/Quick guide' ORDER BY title").all() as { title: string }[];
-    guideTitlesCache = { mtime, titles: rows.map((r) => r.title.replace(/\/Quick guide$/, "")) };
+    titles = rows.map((r) => r.title.replace(/\/Quick guide$/, ""));
   } finally {
     db.close();
   }
+  const have = new Set(titles.map(key));
+  const questsDir = path.join(WIKI_DIR, QUESTS_DIR);
+  for (const dir of existsSync(questsDir) ? readdirSync(questsDir) : []) {
+    const file = path.join(questsDir, dir, QUEST_FILES.walkthrough);
+    if (!existsSync(file)) continue;
+    const quest = (JSON.parse(readFileSync(file, "utf8")) as QuestSteps).quest;
+    if (!have.has(key(quest))) titles.push(quest);
+  }
+  guideTitlesCache = { mtime, titles: titles.sort((a, b) => a.localeCompare(b)) };
   return guideTitlesCache.titles;
 }
 
@@ -1007,19 +1036,23 @@ export function parseItem(text: string): { name: string; quantity: number } {
  * GE prices for each stage's items needed, and the stage's total. Items are matched to GE names
  * exactly (or without a plural "s"); ones that don't match (gear, "food", untradeables) are left out.
  */
-export async function questItemPrices(quest: string): Promise<{ stages: { heading: string; items: PricedItem[]; total: number }[]; total: number } | null> {
+export async function questItemPrices(quest: string): Promise<{ stages: { heading: string; items: PricedItem[]; total: number }[]; total: number; items: PricedItem[]; itemsTotal: number } | null> {
   const guide = await questGuide(quest);
   if (!guide) return null;
   const parsed = guide.stages.map((s) => s.itemsRequired.map((text) => ({ text, ...parseItem(text) })));
-  const names = parsed.flat().flatMap((p) => [p.name, p.name.replace(/s$/i, "")]);
+  // The quest page's items to bring, by the item each links to first ("[[Dramen staff|Dramen]] or ..."), else their text.
+  const brought = (guide.questDetails?.items ?? []).filter((i) => !i.obtained).map((i) => ({ text: i.text, ...parseItem(i.links[0] ?? i.text), quantity: parseItem(i.text).quantity }));
+  const names = [...parsed.flat(), ...brought].flatMap((p) => [p.name, p.name.replace(/s$/i, "")]);
   const prices = await pricesByName(names);
+  const price = (p: { text: string; name: string; quantity: number }): PricedItem[] => {
+    if (/^coins?$/i.test(p.name)) return [{ text: p.text, item: "Coins", quantity: p.quantity, price: 1 }];
+    const hit = prices.get(p.name.toLowerCase()) ?? prices.get(p.name.replace(/s$/i, "").toLowerCase());
+    return hit ? [{ text: p.text, item: hit.name, quantity: p.quantity, price: hit.price }] : [];
+  };
   const stages = guide.stages.map((s, i) => {
-    const items = parsed[i].flatMap((p): PricedItem[] => {
-      if (/^coins?$/i.test(p.name)) return [{ text: p.text, item: "Coins", quantity: p.quantity, price: 1 }];
-      const hit = prices.get(p.name.toLowerCase()) ?? prices.get(p.name.replace(/s$/i, "").toLowerCase());
-      return hit ? [{ text: p.text, item: hit.name, quantity: p.quantity, price: hit.price }] : [];
-    });
+    const items = parsed[i].flatMap(price);
     return { heading: s.heading, items, total: items.reduce((n, x) => n + x.price * x.quantity, 0) };
   });
-  return { stages, total: stages.reduce((n, s) => n + s.total, 0) };
+  const items = brought.flatMap(price);
+  return { stages, total: stages.reduce((n, s) => n + s.total, 0), items, itemsTotal: items.reduce((n, x) => n + x.price * x.quantity, 0) };
 }

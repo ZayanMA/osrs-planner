@@ -1,4 +1,4 @@
-import { chatOptions, convertFragment, findClose, imageName, isIcon, mapPoints, pageTitle, splitTopLevel, unwrapChecklists, type ChatOption, type MapPoint } from "./wikitext.js";
+import { chatOptions, convertFragment, findClose, imageName, isIcon, mapPoints, pageTitle, rawTemplateParams, splitTopLevel, unwrapChecklists, type ChatOption, type MapPoint } from "./wikitext.js";
 
 /**
  * A quest's quick guide as structured steps, written next to its guide.md as steps.json by every sync.
@@ -151,16 +151,62 @@ function takeMaps(text: string): { rest: string; pins: MapPoint[] } {
   return { rest: rest + text.slice(i), pins };
 }
 
-/** "''Silk, lobster pot, and Wizard's mind bomb''" -> ["Silk", "lobster pot", "Wizard's mind bomb"]. Commas inside numbers ("2,000") stay. */
+/** Splits at commas and semicolons outside brackets. Commas inside numbers ("2,000") stay. */
+function splitList(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "(") depth++;
+    else if (c === ")") depth = Math.max(0, depth - 1);
+    else if (depth === 0 && (c === ";" || (c === "," && !/\d/.test(text[i - 1] ?? "") || c === "," && !/\d/.test(text[i + 1] ?? "")))) {
+      out.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(text.slice(start));
+  return out.map((s) => s.trim().replace(/^(and|or)\s+/i, "").replace(/[.:,]+$/, "").trim()).filter(Boolean);
+}
+
+/**
+ * "''Silk, lobster pot, and Wizard's mind bomb''" -> ["Silk", "lobster pot", "Wizard's mind bomb"].
+ * A choice stays one item ("ranged weapon and ammo OR runes for magic"), and so does a run of words
+ * sharing a noun ("crush, slash and stab weapon"); otherwise a last "and" separates two items.
+ */
 function itemList(raw: string): string[] {
-  return convertFragment(raw)
-    .replace(/\*+/g, "")
-    .split(/,\s+(?:and\s+)?|;\s*|\s+and\s+(?=[^,]*$)/)
-    .map((s) => s.trim().replace(/^(and|or)\s+/i, "").replace(/[.:,]+$/, "").trim())
-    .filter(Boolean);
+  const parts = splitList(convertFragment(raw).replace(/\*+/g, ""));
+  const out: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    // Single words followed by "x and y noun": one item naming a kind of thing several ways.
+    let j = i;
+    while (j < parts.length - 1 && /^[a-z]+$/.test(parts[j])) j++;
+    if (j > i && /^\w+ and \w+ \w+/.test(parts[j])) {
+      out.push(parts.slice(i, j + 1).join(", "));
+      i = j;
+      continue;
+    }
+    const part = parts[i].replace(/\bOR\b/g, "or");
+    const and = /^(.+?)\s+and\s+(.+)$/.exec(part);
+    if (and && !/\bor\b/i.test(part) && !/\(/.test(part)) out.push(and[1], and[2]);
+    else out.push(part);
+  }
+  return out;
 }
 
 const unique = (xs: string[]) => [...new Set(xs)];
+
+/** "** Note:** text" -> "**Note:** text": the wiki's bold sometimes has a space inside it. */
+const tidy = (md: string) => md.replace(/\*\*\s*([^*]+?)\s*\*\*/g, "**$1**").trim();
+
+/** A step that only says to bring the items listed elsewhere ("Take all required items with you."). */
+const FILLER = /^(take|bring|get|gather|grab|collect|have)\b[^.]{0,30}\b(required|needed|listed|necessary)\s+items?\b[^.]{0,30}\.?$/i;
+
+/** A bullet that's only an aside in brackets ("''(You can find bronze arrows south of the cave)''"). */
+const ASIDE = /^('{2,5})?\s*\(([\s\S]*)\)\s*('{2,5})?\.?$/;
+
+/** A bullet that's a note rather than something to do: indented with ":" or starting "Note:". */
+const NOTE = /^(:+|('{2,5})?\s*(note|warning|important)\b)/i;
 
 /** Builds the structured steps from a quick guide's wikitext; a guide without list items comes back with no stages. */
 export function questSteps(wikitext: string, guide: string, url: string): QuestSteps {
@@ -207,15 +253,28 @@ export function questSteps(wikitext: string, guide: string, url: string): QuestS
         const last = stage.steps[stage.steps.length - 1];
         if (depth > 1 && last) {
           // A sub-point: its dialogue options stay in its text, since they may be an alternative's.
-          const detail = convertFragment(body);
+          const detail = tidy(convertFragment(body.replace(/^:+\s*/, "")));
           if (detail) last.details.push(`${"  ".repeat(depth - 2)}${detail}`);
           last.links = unique([...last.links, ...linksIn(body)]);
           last.images.push(...imagesIn(body));
           continue;
         }
+        // Asides and notes aren't steps: they go with the step before, or the stage when there's none.
+        const aside = ASIDE.exec(body.trim());
+        if (aside || NOTE.test(body)) {
+          // An aside's own italics or bold wrap the brackets; a note keeps its bold "Note:".
+          const text = aside ? tidy(convertFragment(aside[2]).replace(/^\*+|\*+$/g, "")) : tidy(convertFragment(body.replace(/^:+\s*/, "")));
+          if (!text) continue;
+          if (last) {
+            last.details.push(text);
+            last.links = unique([...last.links, ...linksIn(body)]);
+          } else stage.notes.push(text);
+          continue;
+        }
         const { rest: words, chat } = takeChat(body);
-        const textOf = convertFragment(words);
+        const textOf = tidy(convertFragment(words));
         if (!textOf && !chat.length) continue;
+        if (!chat.length && FILLER.test(textOf.replace(/\*+/g, "").trim())) continue;
         stage.steps.push({ id: String(++n), text: textOf, links: unique(linksIn(body)), chat, images: imagesIn(body), details: [] });
         continue;
       }
@@ -231,7 +290,7 @@ export function questSteps(wikitext: string, guide: string, url: string): QuestS
         continue;
       }
       stage.images.push(...imagesIn(line));
-      const note = convertFragment(line);
+      const note = tidy(convertFragment(line));
       if (note) stage.notes.push(note);
     }
     if (stage.steps.length || stage.itemsRequired.length || stage.images.length) stages.push(stage);
@@ -242,3 +301,81 @@ export function questSteps(wikitext: string, guide: string, url: string): QuestS
 
 /** Every step in order. */
 export const allSteps = (steps: QuestSteps) => steps.stages.flatMap((s) => s.steps);
+
+/**
+ * Steps from a quest page's own walkthrough, for a quest with no quick guide: each paragraph becomes a step,
+ * under the walkthrough's headings, without images. Null when the page has no walkthrough with anything to do.
+ */
+export function walkthroughSteps(wikitext: string, quest: string, url: string): QuestSteps | null {
+  const start = /^==\s*Walkthrough\s*==\s*$/im.exec(wikitext);
+  if (!start) return null;
+  const after = wikitext.slice(start.index + start[0].length);
+  const end = /^==[^=].*==\s*$/m.exec(after);
+  const body = (end ? after.slice(0, end.index) : after)
+    .split("\n")
+    .map((line) => (/^\s*$|^\s*([=*#:;|!<]|\{\{|\{\||\[\[\s*(file|image)\s*:)/i.test(line) ? line : `* ${line.trim()}`))
+    .join("\n");
+  const steps = questSteps(`==Walkthrough==\n${body}`, quest, url);
+  // Only a quick guide's images are downloaded; a walkthrough's are mostly chatheads anyway.
+  for (const stage of steps.stages) {
+    stage.images = [];
+    for (const step of stage.steps) step.images = [];
+  }
+  return allSteps(steps).length ? steps : null;
+}
+
+/** One line of a quest page's items, recommended or kills. */
+export interface DetailItem {
+  /** As the page lists it, e.g. "Dramen or Lunar staff". */
+  text: string;
+  /** Pages it links to, in order: the item first, then alternatives and where to get it. */
+  links: string[];
+  /** Picked up during the quest rather than brought ("(obtained during quest)"). */
+  obtained?: boolean;
+}
+
+/** What a quest page's {{Quest details}} says to bring and where to start, written next to its overview as details.json. */
+export interface QuestDetails {
+  quest: string;
+  start?: { text: string; links: string[]; map?: { x: number; y: number; plane: number } };
+  items: DetailItem[];
+  recommended: DetailItem[];
+  kills: DetailItem[];
+}
+
+const OBTAINED = /\(\s*(obtained|obtainable|given|received|provided|acquired|found)\b[^)]*\)/i;
+
+/** A list parameter's items, one per top-level bullet; deeper bullets and plain lines join the item above. */
+function detailItems(raw: string | undefined): DetailItem[] {
+  if (!raw) return [];
+  const lines = raw.replace(/<!--[\s\S]*?-->/g, "").replace(/<ref[^>/]*\/>/gi, "").replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, "").split("\n");
+  const raws: string[] = [];
+  for (const line of lines) {
+    const m = /^\s*(\*+)\s*(.*)$/.exec(line);
+    // Deeper bullets belong to the item above; a line without a bullet is a note of its own.
+    if (m && m[1].length > 1 && raws.length) raws[raws.length - 1] += ` ${m[2].trim()}`;
+    else if (m) raws.push(m[2]);
+    else if (line.trim()) raws.push(line.trim());
+  }
+  return raws.flatMap((r): DetailItem[] => {
+    // "{{SCP|Crafting|8}} [[Crafting]]" reads "8 Crafting Crafting": the skill once is enough.
+    const text = convertFragment(r).replace(/^\*+\s*/, "").replace(/\*/g, "").replace(/\s+/g, " ").replace(/\b(\d+ ([A-Z][a-z]+)) \2\b/g, "$1").trim();
+    if (!text || /^(none|n\/a|-)\.?$/i.test(text)) return [];
+    return [{ text, links: unique(linksIn(r)), ...(OBTAINED.test(text) ? { obtained: true } : {}) }];
+  });
+}
+
+/** Reads a quest page's {{Quest details}}: where to start and what to bring. Undefined when it has none. */
+export function questDetails(wikitext: string, quest: string): QuestDetails | undefined {
+  const d = rawTemplateParams(wikitext, "Quest details");
+  if (!d) return undefined;
+  const startText = d.start ? convertFragment(d.start).replace(/\*/g, "").replace(/\s+/g, " ").trim() : "";
+  const map = /^\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(\d+))?/.exec(d.startmap ?? "");
+  return {
+    quest,
+    ...(startText ? { start: { text: startText, links: unique(linksIn(d.start)), ...(map ? { map: { x: Number(map[1]), y: Number(map[2]), plane: Number(map[3] ?? 0) } } : {}) } } : {}),
+    items: detailItems(d.items),
+    recommended: detailItems(d.recommended),
+    kills: detailItems(d.kills),
+  };
+}
