@@ -238,7 +238,7 @@ export interface QuestGroup {
   plan?: string;
   /** waiting: a condition isn't met yet. done: every quest in it is finished. */
   state: "open" | "waiting" | "done";
-  /** Unmet conditions in words, e.g. "60 Attack (you have 52)". */
+  /** Unmet conditions in words, e.g. "60 Attack (52)": the level needed, then the current one. */
   waitingFor: string[];
 }
 

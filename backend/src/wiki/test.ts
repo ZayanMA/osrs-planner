@@ -626,7 +626,7 @@ try {
   await quests.createGroup("Multi", { name: "Deeper", parent: later.id }).then(() => fail("groups only nest one level"), (err) => check(err instanceof quests.QuestError, "groups only nest one level"));
   view = await quests.trackingOverview("Multi", { player: asAccount({ Attack: 52 }) });
   const sub = view.groups.find((g) => g.id === later.id);
-  check(sub?.parent === vorkath.id && sub.state === "waiting" && sub.waitingFor.join() === "60 Attack (you have 52)" && view.groups.find((g) => g.id === vorkath.id)?.state === "open",
+  check(sub?.parent === vorkath.id && sub.state === "waiting" && sub.waitingFor.join() === "60 Attack (52)" && view.groups.find((g) => g.id === vorkath.id)?.state === "open",
     `a sub-group whose condition isn't met waits, with the reason (got ${JSON.stringify(sub)})`);
   view = await quests.trackingOverview("Multi", { player: asAccount({ Attack: 60 }) });
   check(view.groups.every((g) => g.state === "open"), "it opens once the account meets it");
@@ -679,7 +679,7 @@ try {
   const top = view.groups.find((g) => !g.parent);
   const subs = view.groups.filter((g) => g.parent === top?.id);
   check(top?.name === "Towards Vorkath" && top.plan === plan.id && subs.map((g) => `${g.name}:${g.state}`).join() === "First:open,After 60 Attack:waiting"
-    && subs[1].waitingFor.join() === "60 Attack (you have 52)", `the group is named after the plan and its later sub-group waits, with the reason (got ${JSON.stringify(view.groups)})`);
+    && subs[1].waitingFor.join() === "60 Attack (52)", `the group is named after the plan and its later sub-group waits, with the reason (got ${JSON.stringify(view.groups)})`);
   check(view.quests.every((q) => q.planTitle === "Towards Vorkath" && q.plan?.id === plan.id), "each quest says which plan it came from");
   await quests.groupFromPlan("Planner", plan, planner);
   check((await quests.getTracking("Planner")).groups.length === 3, "making the group again replaces it rather than adding another");
@@ -988,6 +988,21 @@ try {
   check(md.includes("Brimstone key × 1 (1/50)") && md.includes("Brimstone key × 1 (1/139)"), "brimstone key rates are worked out from the combat level");
   check(!/Treasure Trails|Item sources|Gallery|Notes|References|2004/.test(md), `empty sections and galleries are dropped (got ${JSON.stringify(md)})`);
   check(md.includes("- 1 May 2020: Renamed.") && md.includes("\n- Value changed."), "changes read cleanly with and without a date");
+
+  // Plain "fairy code CIS" (as some quick guides write it) and the {{Fairycode}} template both read inline.
+  const fairy = convertWikitext("Travel to fairy code CKP. Wait here, or use {{Fairycode|dir}} to return. fairy ring DKS stays.").markdown;
+  check(fairy.includes("(fairy ring CKP)") && fairy.includes("(fairy ring DIR)"), `a plain "fairy code" and the {{Fairycode}} template render as "(fairy ring XXX)" (got ${JSON.stringify(fairy)})`);
+  check(fairy.includes("fairy ring DKS stays") && !fairy.includes("fairy code"), `already-correct "fairy ring DKS" is left alone (got ${JSON.stringify(fairy)})`);
+  const bracketed = convertWikitext("Nature Spirit's grotto (fairy code BIP). Mort Myre ( Fairy code: bkr ).").markdown;
+  check(bracketed.includes("grotto (fairy ring BIP).") && bracketed.includes("Myre (fairy ring BKR )") && !bracketed.includes("(("), `an already-bracketed "(fairy code BIP)" keeps one pair of brackets (got ${JSON.stringify(bracketed)})`);
+  const miscellania = convertWikitext("Travel to Miscellania (Either go to Rellekka middle dock to travel by sailor or fairy code: CIP)").markdown;
+  check(miscellania.includes("or fairy ring CIP)") && !miscellania.includes("))"), `a code at the end of a longer bracketed phrase gets no brackets of its own (got ${JSON.stringify(miscellania)})`);
+  const openLater = convertWikitext("(fairy code CKR, then run east)").markdown;
+  check(openLater === "(fairy ring CKR, then run east)", `an opening bracket that closes later keeps exactly one pair (got ${JSON.stringify(openLater)})`);
+  const wholeWord = convertWikitext("Enter the fairy code also shown below.").markdown;
+  check(wholeWord.includes("fairy code also") && !wholeWord.includes("fairy ring"), `a word that only starts with code letters isn't matched (got ${JSON.stringify(wholeWord)})`);
+  const notCode = convertWikitext("Enter the fairy code and then go. {{Fairycode}} here.").markdown;
+  check(notCode.includes("fairy code and then go") && !notCode.includes("fairy ring"), `a word that isn't a code, and an empty {{Fairycode}}, add nothing (got ${JSON.stringify(notCode)})`);
 
   console.log("Quest State Exporter file");
   const { config } = await import("../config.js");

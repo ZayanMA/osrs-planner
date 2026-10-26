@@ -14,6 +14,7 @@ import {
 } from "./quests.js";
 import { getSettings, MODEL_OPTIONS, SettingsPatch, updateSettings } from "./settings.js";
 import { EDGE_KINDS, hubPages, linksBetween, MAX_NODES, questTree, searchTitles, subgraph, warmWikiMap, wikiMap } from "./wiki/graph.js";
+import { mirrorAvailable } from "./wiki/local.js";
 import { startSync, wikiStatus } from "./wiki/service.js";
 
 const app = express();
@@ -146,7 +147,12 @@ app.get("/api/quest-guide/:quest", async (req, res) => {
   // With a username: ticked as far as that player has got.
   const username = typeof req.query.username === "string" && req.query.username ? req.query.username : null;
   const guide = username ? await playerGuide(username, req.params.quest) : await questGuide(req.params.quest);
-  if (!guide) return res.status(404).json({ error: `There's no quick guide for "${req.params.quest}" in the local wiki copy.` });
+  if (!guide) {
+    const error = mirrorAvailable()
+      ? `There's no quick guide for "${req.params.quest}" in the local wiki copy.`
+      : "Quest guides come from the local wiki copy, which hasn't been downloaded yet. Download it from Settings → Local wiki copy.";
+    return res.status(404).json({ error });
+  }
   res.json(guide);
 });
 
