@@ -215,10 +215,10 @@ export function chatOptions(args: string[]): ChatOption[] {
   });
 }
 
-/** How a step's dialogue options read in markdown: (options: 2 → "Can I have a quest?", 1 → "Yes"). */
+/** How a step's dialogue options read in markdown: (options: 2 → "Can I have a quest?", 1 → "Yes"), or just the key when the wiki gives only that. */
 export function chatText(opts: ChatOption[]): string {
   if (!opts.length) return "";
-  return `(options: ${opts.map((o) => (o.key === "✓" || o.key === "~" ? `${o.key} (${o.text.toLowerCase()})` : o.key ? `${o.key} → "${o.text}"` : `"${o.text}"`)).join(", ")})`;
+  return `(options: ${opts.map((o) => (o.key === "✓" || o.key === "~" ? `${o.key} (${o.text.toLowerCase()})` : !o.text ? o.key : o.key ? `${o.key} → "${o.text}"` : `"${o.text}"`)).join(", ")})`;
 }
 
 const ordinal = (n: number) => {

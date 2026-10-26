@@ -34,7 +34,15 @@ export interface WikiIndex {
   syncedAt: string;
   /** The newest revision on the wiki when the sync started; pages edited since have higher ones. */
   latestRevid?: number;
+  /** QUEST_FILES_VERSION when the quest files were last written; missing in older copies. */
+  questFiles?: number;
   pages: IndexEntry[];
+}
+
+/** Quest pages and quick guides whose files were written by an older version of the app, to fetch again. */
+export function questFilesToRefresh(index: WikiIndex): string[] {
+  if ((index.questFiles ?? 1) >= QUEST_FILES_VERSION) return [];
+  return index.pages.filter((p) => isQuestFolder(p.folder) || isQuickGuide(p.folder)).map((p) => p.title);
 }
 
 /** Equipment slots, by the wiki's "<Slot> slot items" categories. */
@@ -175,11 +183,23 @@ export function fileName(title: string, folder: string): string {
 /** Every quest has a folder of its own, holding its page and quick guide; miniquests too, so a guide always finds its quest's. */
 export const QUESTS_DIR = "quests";
 /** In a quest's folder: the quest's page, its quick guide, the guide's steps and the guide's images. */
-export const QUEST_FILES = { overview: "overview.md", guide: "guide.md", steps: "steps.json", images: "images" } as const;
+export const QUEST_FILES = {
+  overview: "overview.md", guide: "guide.md", steps: "steps.json", images: "images",
+  /** From the quest page's {{Quest details}}: where to start and what to bring. */
+  details: "details.json",
+  /** Steps from the quest page's own walkthrough, used when there's no quick guide. */
+  walkthrough: "walkthrough.json",
+} as const;
+
+/**
+ * Bumped when what's read from quest pages and quick guides into the files above changes, so the next
+ * sync fetches those pages again (a few hundred) instead of the whole wiki.
+ */
+export const QUEST_FILES_VERSION = 2;
 /** Coordinates of every mirrored page whose infobox has a map, at the top of the mirror. */
 export const PLACES_FILE = "places.json";
 
-const isQuestFolder = (folder: string) => folder === "quests" || folder === "quests/miniquests";
+export const isQuestFolder = (folder: string) => folder === "quests" || folder === "quests/miniquests";
 export const isQuickGuide = (folder: string) => folder === "guides/quick-guides";
 
 /**

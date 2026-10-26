@@ -1,8 +1,8 @@
-import { useState, type FormEvent, type ReactNode } from "react";
-import type { QuestGroup, TrackedQuest, TrackingOverview } from "../api";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { api, type QuestBlocker, type QuestGroup, type QuestReadiness, type TrackedQuest, type TrackingOverview } from "../api";
 import { Button, Card, Collapsible, Icon, Input, Menu, ProgressBar, Tag, cx, type MenuItem } from "../ui";
 import { AddToGroupDialog, ConditionsDialog } from "./GroupDialogs";
-import { STATUS_TAG, plainText } from "./model";
+import { STATUS_TAG, groupLabel, levelsPlanPrompt, plainText } from "./model";
 import type { TrackingActions } from "./tracking";
 
 interface Props {
@@ -16,14 +16,32 @@ interface Props {
   onOpenAccount: () => void;
   /** Opens the chat docked beside the page, about a group. */
   onChatGroup: (group: QuestGroup) => void;
+  /** Starts a new chat with this message ready to send, to make a plan. */
+  onPlan: (message: string) => void;
 }
 
+/** How many of the quests the account could start show before "Show all". */
+const READY_SHOWN = 8;
+
 /**
- * The quest guide's landing page: the Tracked box (a card per tracked quest, in groups once there are any),
- * quests started in game but not tracked, and a search box to track another.
+ * The quest guide's landing page: the quest to do next, the Tracked box (a line per tracked quest, in groups
+ * once there are any, with groups not open yet folded away), quests started in game but not tracked, and a
+ * search box to track another.
  */
-export default function TrackedQuests({ username, overview, loading, questNames, actions, onOpenQuest, onOpenAccount, onChatGroup }: Props) {
+export default function TrackedQuests({ username, overview, loading, questNames, actions, onOpenQuest, onOpenAccount, onChatGroup, onPlan }: Props) {
   const [pick, setPick] = useState("");
+  const [readiness, setReadiness] = useState<QuestReadiness | null>(null);
+  const [allReady, setAllReady] = useState(false);
+  // Checked again when the tracked quests change; finishing a quest changes what's ready too.
+  const trackedKey = overview?.quests.map((q) => `${q.quest}:${q.finished}`).join("|") ?? "";
+  useEffect(() => {
+    if (!username) return;
+    let stale = false;
+    api.questReadiness(username).then((r) => !stale && setReadiness(r), () => !stale && setReadiness(null));
+    return () => {
+      stale = true;
+    };
+  }, [username, trackedKey]);
   const [grouping, setGrouping] = useState<TrackedQuest | null>(null);
   const [conditions, setConditions] = useState<QuestGroup | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
@@ -84,21 +102,47 @@ export default function TrackedQuests({ username, overview, loading, questNames,
     ];
   }
 
-  // Quests on the go as cards; finished ones after them, a line each.
-  const cards = (list: TrackedQuest[]) => (
-    <>
-      {list.some((q) => !q.finished) && (
-        <ul className="quest-cards">
-          {list.filter((q) => !q.finished).map((q) => <QuestCard key={q.quest} quest={q} menu={cardMenu(q)} onOpen={() => onOpenQuest(q.quest)} />)}
-        </ul>
-      )}
-      {list.some((q) => q.finished) && (
-        <ul className="quest-cards is-finished">
-          {list.filter((q) => q.finished).map((q) => <QuestCard key={q.quest} quest={q} menu={cardMenu(q)} onOpen={() => onOpenQuest(q.quest)} />)}
-        </ul>
-      )}
-    </>
-  );
+  // Every tracked quest in the order the page lists them: ungrouped first, then each group's own before its sub-groups'.
+  const ordered = [...ungrouped, ...groups.filter((g) => !g.parent).flatMap((g) => [...inGroup(g.id), ...groups.filter((s) => s.parent === g.id).flatMap((s) => inGroup(s.id))])];
+  const stateOf = (q: TrackedQuest) => groups.find((g) => g.id === q.group)?.state;
+  const next = ordered.find((q) => !q.finished && stateOf(q) !== "waiting");
+  const nextGroup = groups.find((g) => g.id === next?.group);
+  // The groups holding the next quest start open, so it's in view below too.
+  const nextPath = new Set([nextGroup?.id, nextGroup?.parent].filter(Boolean));
+  const firstWaiting = next ? undefined : ordered.find((q) => !q.finished);
+
+  // A line per quest: the ones on the go first, finished ones after them.
+  const rows = (list: TrackedQuest[]) =>
+    list.length > 0 && (
+      <ul className="quest-rows">
+        {[...list.filter((q) => !q.finished), ...list.filter((q) => q.finished)].map((q) => (
+          <QuestRow key={q.quest} quest={q} next={q === next} blockers={readiness?.tracked[q.quest]} menu={cardMenu(q)} onOpen={() => onOpenQuest(q.quest)} />
+        ))}
+      </ul>
+    );
+
+  // Open groups first; ones waiting on a level or quest folded away below them, then finished ones.
+  function groupList(list: QuestGroup[], sub: boolean): ReactNode {
+    const waiting = list.filter((g) => g.state === "waiting");
+    return (
+      <>
+        {list.filter((g) => g.state === "open").map(groupBox)}
+        {waiting.length > 0 && (
+          <Collapsible
+            variant="plain"
+            headingLevel={sub ? 4 : 3}
+            className={cx("quest-locked", sub && "is-sub")}
+            title={<><Icon name="lock" size={14} /> Not open yet</>}
+            meta={`${waiting.length} group${waiting.length === 1 ? "" : "s"}`}
+            defaultOpen={false}
+          >
+            {waiting.map(groupBox)}
+          </Collapsible>
+        )}
+        {list.filter((g) => g.state === "done").map(groupBox)}
+      </>
+    );
+  }
 
   function groupMenu(g: QuestGroup): MenuItem[] {
     const peers = groups.filter((x) => x.parent === g.parent);
@@ -121,7 +165,7 @@ export default function TrackedQuests({ username, overview, loading, questNames,
     const all = [...inGroup(g.id), ...subs.flatMap((s) => inGroup(s.id))];
     const finished = all.filter((q) => q.finished).length;
     return (
-      <GroupBox key={g.id} group={g} done={finished} total={all.length} menu={groupMenu(g)} sub={!!g.parent}>
+      <GroupBox key={g.id} group={g} done={finished} total={all.length} menu={groupMenu(g)} sub={!!g.parent} defaultOpen={nextPath.has(g.id)}>
         {renaming?.id === g.id && (
           <form
             className="quest-pick"
@@ -135,8 +179,8 @@ export default function TrackedQuests({ username, overview, loading, questNames,
             <Button type="submit" size="sm" variant="primary">Rename</Button>
           </form>
         )}
-        {cards(inGroup(g.id))}
-        {subs.map(groupBox)}
+        {rows(inGroup(g.id))}
+        {groupList(subs, true)}
       </GroupBox>
     );
   }
@@ -148,6 +192,24 @@ export default function TrackedQuests({ username, overview, loading, questNames,
         <span className="plan-eyebrow">Quest guide</span>
         <h2 className="plan-title">Your quests</h2>
       </header>
+
+      {(next || firstWaiting) && (
+        <Card as="section" tone="accent" padding="md" className="plan-next quest-next" aria-labelledby="quest-next-title">
+          <h3 id="quest-next-title" className="plan-next-title">Up next</h3>
+          {next ? (
+            <NextQuest quest={next} group={groupLabel(groups, next.group)} onOpen={() => onOpenQuest(next.quest)} />
+          ) : (
+            <p className="plan-next-empty">
+              Everything left is in a group that isn't open yet
+              {(() => {
+                const g = groups.find((x) => x.id === firstWaiting?.group);
+                const why = g?.waitingFor.length ? g.waitingFor : groups.find((x) => x.id === g?.parent)?.waitingFor;
+                return why?.length ? `: it's waiting for ${why.join(", ")}.` : ".";
+              })()}
+            </p>
+          )}
+        </Card>
+      )}
 
       <Card as="section" className="quest-tracked" aria-labelledby="quest-tracked-title">
         <div className="quest-tracked-head">
@@ -162,11 +224,59 @@ export default function TrackedQuests({ username, overview, loading, questNames,
           </p>
         ) : (
           <>
-            {cards(ungrouped)}
-            {groups.filter((g) => !g.parent).map(groupBox)}
+            {rows(ungrouped)}
+            {groupList(groups.filter((g) => !g.parent), false)}
           </>
         )}
       </Card>
+
+      {!!readiness?.gaps.length && (
+        <Card as="section" className="quest-gaps" aria-labelledby="quest-gaps-title">
+          <h3 id="quest-gaps-title">What's holding you back</h3>
+          <p className="muted">Levels your tracked quests need, the ones that unlock the most first.</p>
+          <ul>
+            {readiness.gaps.map((g) => (
+              <li key={g.skill}>
+                <span className="quest-gap-head">
+                  <span className="quest-gap-skill">{g.skill} <span className="num">{g.have} → {g.need}</span></span>
+                  <span className="muted">{g.quests.length} quest{g.quests.length === 1 ? "" : "s"}{g.boostable ? " · boostable" : ""}</span>
+                </span>
+                <span className="muted">{g.quests.map((q) => `${q.quest} (${q.level})`).join(", ")}</span>
+              </li>
+            ))}
+          </ul>
+          <Button
+            size="sm"
+            icon="chat"
+            className="quest-gaps-plan"
+            onClick={() => onPlan(levelsPlanPrompt(readiness.gaps.map((g) => `${g.need} ${g.skill}`), [...new Set(readiness.gaps.flatMap((g) => g.quests.map((q) => q.quest)))]))}
+          >
+            Make a plan for these
+          </Button>
+        </Card>
+      )}
+
+      {!!readiness?.ready.length && (
+        <section className="quest-ready" aria-labelledby="quest-ready-title">
+          <div className="quest-tracked-head">
+            <h3 id="quest-ready-title">You could start these now</h3>
+            <span className="muted">You meet every requirement · {readiness.ready.length}</span>
+          </div>
+          <ul>
+            {(allReady ? readiness.ready : readiness.ready.slice(0, READY_SHOWN)).map((q) => (
+              <li key={q}>
+                <button type="button" className="link-button" onClick={() => onOpenQuest(q)}>{q}</button>
+                <Button size="sm" variant="ghost" icon="plus" onClick={() => actions.track(q)} aria-label={`Track ${q}`}>Track</Button>
+              </li>
+            ))}
+          </ul>
+          {readiness.ready.length > READY_SHOWN && (
+            <Button size="sm" variant="ghost" className="quest-ready-more" onClick={() => setAllReady(!allReady)}>
+              {allReady ? "Show fewer" : `Show all ${readiness.ready.length}`}
+            </Button>
+          )}
+        </section>
+      )}
 
       {!!overview?.inGame.length && (
         <section className="quest-ingame" aria-labelledby="quest-ingame-title">
@@ -214,36 +324,71 @@ export default function TrackedQuests({ username, overview, loading, questNames,
   );
 }
 
-/** One tracked quest: its name, current step and progress, or one line once it's finished. Clicking it opens the guide. */
-function QuestCard({ quest: q, menu, onOpen }: { quest: TrackedQuest; menu: MenuItem[]; onOpen: () => void }) {
-  const status = q.status && q.status !== "not started" ? STATUS_TAG[q.status] : null;
+/** The step to do next across everything tracked (#77): the step itself first, then its quest and how far through it is. */
+function NextQuest({ quest: q, group, onOpen }: { quest: TrackedQuest; group: string | undefined; onOpen: () => void }) {
+  const status = q.status === "in progress" ? STATUS_TAG[q.status] : null;
   return (
-    <li className={cx("quest-card", q.finished && "is-finished")}>
-      <button type="button" className="quest-card-main" onClick={onOpen}>
-        {q.finished && <Icon name="check" size={14} strokeWidth={3} className="quest-card-tick" />}
-        <span className="quest-card-name">{q.quest}</span>
-        {q.planTitle && !q.finished && <span className="quest-card-plan">From your plan “{q.planTitle}”</span>}
-        {q.finished ? (
-          <span className="quest-card-step">Finished</span>
-        ) : (
-          <span className="quest-card-step">
-            {q.current ? <>Step {q.current.id}/{q.total} · {plainText(q.current.text)}</> : `Every step ticked`}
+    <div className="quest-next-body">
+      <p className="quest-next-where">
+        <span>{q.current ? `Step ${q.current.id} of ${q.total}` : `${q.total} steps`}</span>
+        <span aria-hidden>·</span>
+        <button type="button" className="link-button" onClick={onOpen}>{q.quest}</button>
+        {group && <span className="quest-next-group"><Icon name="folder" size={12} />{group}</span>}
+        {status && <Tag tone={status.tone} icon={status.icon}>{status.label}</Tag>}
+      </p>
+      <p className="quest-next-step">{q.current ? plainText(q.current.text) : "Every step ticked"}</p>
+      <div className="quest-next-foot">
+        <ProgressBar size="xs" value={q.done} max={q.total || 1} label={`${q.quest} progress`} valueText={`${q.done} of ${q.total} steps done`} />
+        <span className="num muted">{q.done} / {q.total}</span>
+        <button type="button" className="qg-done" onClick={onOpen}>{q.done ? "Carry on" : "Start"}</button>
+      </div>
+    </div>
+  );
+}
+
+/** One tracked quest: its name, the step it's at and how many steps are done. Clicking it opens the guide. */
+function QuestRow({ quest: q, next, blockers, menu, onOpen }: { quest: TrackedQuest; next: boolean; blockers: QuestBlocker[] | undefined; menu: MenuItem[]; onOpen: () => void }) {
+  const blocked = !q.finished && !!blockers?.length;
+  const why = blockers?.map((b) => (b.have !== undefined ? `${b.label} (${b.have})` : b.label)).join(", ");
+  const started = q.status === "in progress" && !q.finished;
+  return (
+    <li className={cx("quest-row", q.finished && "is-finished", next && "is-next")}>
+      <button type="button" className="quest-row-main" onClick={onOpen}>
+        {q.finished ? <Icon name="check" size={14} strokeWidth={3} className="quest-row-tick" /> : <span className="quest-row-dot" aria-hidden />}
+        <span className="quest-row-text">
+          <span className="quest-row-title">
+            <span className="quest-row-name">{q.quest}</span>
+            {next && <span className="quest-row-next">Up next</span>}
+            {started && <Icon name="sparkle" size={12} className="quest-row-started" label="Started in game" />}
           </span>
-        )}
+          {blocked ? (
+            <span className="quest-row-step">Needs {why}</span>
+          ) : (
+            !q.finished && q.current && <span className="quest-row-step">Step {q.current.id} · {plainText(q.current.text)}</span>
+          )}
+        </span>
       </button>
-      {!q.finished && (
-        <div className="quest-card-foot">
+      {blocked ? (
+        <Tag tone="warn" icon="lock" className="quest-row-tag" title={`Needs ${why}`}>{blockers!.length === 1 ? "1 requirement" : `${blockers!.length} requirements`}</Tag>
+      ) : !q.finished && blockers && !q.done ? (
+        <Tag tone="ok" className="quest-row-tag">Can do now</Tag>
+      ) : null}
+      {q.finished ? (
+        <span className="quest-row-count muted">Finished</span>
+      ) : (
+        <span className="quest-row-count">
           <ProgressBar size="xs" value={q.done} max={q.total || 1} label={`${q.quest} progress`} valueText={`${q.done} of ${q.total} steps ticked`} />
-          {status && <Tag tone={status.tone} icon={status.icon}>{status.label}</Tag>}
-        </div>
+          <span className="num">{q.done}/{q.total}</span>
+        </span>
       )}
-      <Menu className="quest-card-menu" items={menu} label={`Actions for ${q.quest}`} size="sm" triggerVariant="ghost" />
+      <Menu className="quest-row-menu" items={menu} label={`Actions for ${q.quest}`} size="sm" triggerVariant="ghost" />
     </li>
   );
 }
 
 /** A group of tracked quests: open, waiting on a condition (with the reason), or done (collapsed to one line). */
-function GroupBox({ group: g, done, total, menu, sub, children }: { group: QuestGroup; done: number; total: number; menu: MenuItem[]; sub: boolean; children: ReactNode }) {
+function GroupBox({ group: g, done, total, menu, sub, defaultOpen, children }: { group: QuestGroup; done: number; total: number; menu: MenuItem[]; sub: boolean; defaultOpen: boolean; children: ReactNode }) {
+  // Follows defaultOpen (the group holding the next quest) until it's opened or closed by hand.
   const [open, setOpen] = useState<boolean | null>(null);
   return (
     <div className={cx("quest-group", sub && "is-sub", `is-${g.state}`)}>
@@ -264,7 +409,7 @@ function GroupBox({ group: g, done, total, menu, sub, children }: { group: Quest
             {g.state === "open" && !!g.conditions?.length && <Tag tone="ok" variant="outline">Open</Tag>}
           </span>
         }
-        open={open ?? false}
+        open={open ?? defaultOpen}
         onOpenChange={setOpen}
       >
         {g.state === "waiting" && g.waitingFor.length > 0 && (

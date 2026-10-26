@@ -200,6 +200,9 @@ export interface QuestGuide {
   questUrl?: string;
   /** The quest page's Details section, as markdown. */
   details?: string;
+  questDetails?: QuestDetails;
+  /** The steps are the quest page's walkthrough, a paragraph each: there's no quick guide. */
+  fromWalkthrough?: boolean;
   stages: QuestStage[];
   total: number;
 }
@@ -242,6 +245,20 @@ export interface QuestGroup {
 /** What a docked chat is about. */
 export type ChatTarget = { quest: string } | { group: string };
 
+/** A requirement a quest has that the account doesn't meet yet. */
+export interface QuestBlocker {
+  label: string;
+  have?: number;
+  boostable?: boolean;
+}
+
+/** What the account can do across the quests: what holds each tracked quest back, quests it could start, and levels worth training. */
+export interface QuestReadiness {
+  tracked: Record<string, QuestBlocker[]>;
+  ready: string[];
+  gaps: { skill: string; have: number; need: number; boostable: boolean; quests: { quest: string; level: number }[] }[];
+}
+
 export interface QuestRequirement {
   check: PlanCheck;
   label: string;
@@ -252,9 +269,36 @@ export interface QuestRequirement {
   hasGuide?: boolean;
 }
 
+export interface PricedItem {
+  text: string;
+  item: string;
+  quantity: number;
+  price: number;
+}
+
 export interface QuestPrices {
-  stages: { heading: string; items: { text: string; item: string; quantity: number; price: number }[]; total: number }[];
+  stages: { heading: string; items: PricedItem[]; total: number }[];
   total: number;
+  /** The quest page's items to bring, and their total. */
+  items?: PricedItem[];
+  itemsTotal?: number;
+}
+
+/** One line of a quest page's items, recommended or kills. */
+export interface DetailItem {
+  text: string;
+  links: string[];
+  /** Picked up during the quest rather than brought. */
+  obtained?: boolean;
+}
+
+/** Where a quest starts and what to bring, from its wiki page. */
+export interface QuestDetails {
+  quest: string;
+  start?: { text: string; links: string[]; map?: { x: number; y: number; plane: number } };
+  items: DetailItem[];
+  recommended: DetailItem[];
+  kills: DetailItem[];
 }
 
 /** The player's tracked quests and groups, and quests they've started in game without tracking. */
@@ -330,6 +374,7 @@ export const api = {
     request<QuestRequirement[]>(`/api/quest-guide/${encodeURIComponent(quest)}/requirements${username ? `?${qs({ username })}` : ""}`),
   questPrices: (quest: string) => request<QuestPrices>(`/api/quest-guide/${encodeURIComponent(quest)}/prices`),
   questTracking: (username: string) => request<TrackingOverview>(quests(username)),
+  questReadiness: (username: string) => request<QuestReadiness>(`${quests(username)}/readiness`),
   trackQuest: (username: string, quest: string, opts: { group?: string | null; before?: string } = {}) =>
     request<TrackingOverview>(quests(username, "tracked"), json("PUT", { quest, ...opts })),
   untrackQuest: (username: string, quest: string) => request<TrackingOverview>(quests(username, `tracked/${encodeURIComponent(quest)}`), { method: "DELETE" }),

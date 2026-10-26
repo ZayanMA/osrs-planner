@@ -47,3 +47,10 @@ export function checkLabel(c: PlanCheck): string {
 }
 
 export const wikiLink = (page: string) => `https://oldschool.runescape.wiki/w/${encodeURIComponent(page.replace(/ /g, "_"))}`;
+
+/** "a", "a and b", "a, b and c". */
+export const listText = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/** What to ask the AI for a plan that gets the account the levels some quests need. */
+export const levelsPlanPrompt = (levels: string[], quests: string[]) =>
+  `Make me a plan to get ${listText(levels)} so I can do ${listText(quests)}.`;
