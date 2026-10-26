@@ -11,7 +11,7 @@ import { QuestTrackingProvider } from "./quest/tracking";
 import SettingsDialog from "./SettingsDialog";
 import Sidebar from "./Sidebar";
 import { Button, Icon, IconButton, Select } from "./ui";
-import { describeOutOfDate, SyncIndicator, useWikiStatus, wikiNeedsSync } from "./WikiSync";
+import { describeOutOfDate, FIRST_DOWNLOAD, SyncIndicator, useWikiStatus, wikiMissing, wikiNeedsSync } from "./WikiSync";
 
 // The map and its graph libraries load only when it's opened, so they don't slow the chat down.
 const WikiMapView = lazy(() => import("./map/WikiMapView"));
@@ -83,6 +83,9 @@ export default function App() {
   // The sync a dismissed out-of-date notice was about; a later sync brings it back when needed.
   const [wikiDismissed, setWikiDismissed] = useState<string | null>(null);
   const wikiSyncKey = wiki.status?.partial?.startedAt ?? wiki.status?.syncedAt ?? null;
+  // A fresh install has no wiki copy: say so until it's downloaded or the prompt is dismissed.
+  const noWiki = wikiMissing(wiki.status);
+  const [noWikiDismissed, setNoWikiDismissed] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const busy = pendingId !== null;
@@ -128,6 +131,12 @@ export default function App() {
     ro.observe(head);
     return () => ro.disconnect();
   }, [mapOpen]);
+
+  /** Shows the account panel and puts the cursor in its name box, so it visibly responds even when it's docked open. */
+  function openAccount() {
+    setPlayerOpen(true);
+    requestAnimationFrame(() => document.getElementById("account-name")?.focus());
+  }
 
   function openMap() {
     setSidebarOpen(false);
@@ -324,7 +333,7 @@ export default function App() {
   const chatTitle = chats.find((c) => c.id === activeId)?.title;
 
   return (
-    <QuestTrackingProvider player={player} onOpenQuest={openQuest} onOpenAccount={() => setPlayerOpen(true)} onChanged={refreshPlans}>
+    <QuestTrackingProvider player={player} onOpenQuest={openQuest} onOpenAccount={openAccount} onChanged={refreshPlans}>
     <div className={`layout${mapOpen ? " map-mode" : ""}`}>
       <Sidebar
         chats={chats}
@@ -358,7 +367,7 @@ export default function App() {
             </Button>
           </header>
           <Suspense fallback={<p className="muted map-message">Loading the map…</p>}>
-            <WikiMapView wiki={wiki.status} player={player} onOpenSettings={() => setSettingsOpen(true)} />
+            <WikiMapView wiki={wiki.status} player={player} onOpenSettings={() => setSettingsOpen(true)} onDownload={() => wiki.sync()} />
           </Suspense>
         </div>
       ) : (
@@ -393,6 +402,21 @@ export default function App() {
           </Button>
         </header>
         {/* The sync reminder stays pinned under the top bar, so Sync now is always in reach. */}
+        {noWiki && !noWikiDismissed && (
+          <div className="banner-pin">
+            <div className="banners">
+              <div className="banner banner-warn" role="status">
+                <Icon name="alert" size={16} />
+                <span className="banner-text">
+                  <strong>The wiki hasn't been downloaded yet.</strong> The planner answers from a copy of the OSRS Wiki on this
+                  computer, and quest guides and the map need it too. The download is {FIRST_DOWNLOAD}, and you can keep using the app meanwhile.
+                </span>
+                <Button size="sm" variant="primary" onClick={() => wiki.sync()}>Download wiki</Button>
+                <IconButton icon="x" size="sm" label="Dismiss" onClick={() => setNoWikiDismissed(true)} />
+              </div>
+            </div>
+          </div>
+        )}
         {wikiNeedsSync(wiki.status) && wikiDismissed !== wikiSyncKey && (
           <div className="banner-pin">
             <div className="banners">
@@ -443,8 +467,10 @@ export default function App() {
           <QuestGuideView
             quest={questView.quest}
             player={player}
-            onOpenAccount={() => setPlayerOpen(true)}
+            onOpenAccount={openAccount}
             onOpenQuest={openQuest}
+            wikiMissing={noWiki && noWikiDismissed}
+            onDownloadWiki={() => wiki.sync()}
             provider={provider}
             providerUnavailable={!active ? "Pick an AI that's set up to send messages." : !active.ready ? active.detail : undefined}
             onChatted={refreshChats}
@@ -457,7 +483,18 @@ export default function App() {
           <>
             <main className="chat" aria-label="Conversation">
               {messages.length === 0 && (
-                <EmptyChat username={player?.username} canSend={!!provider && !busy} onPick={(p) => send(p)} onOpenAccount={() => setPlayerOpen(true)} />
+                <EmptyChat
+                  username={player?.username}
+                  canSend={!!provider && !busy}
+                  onPick={(p) => send(p)}
+                  nameInput={nameInput}
+                  onNameChange={setNameInput}
+                  onLoadName={loadPlayer}
+                  nameLoading={playerLoading}
+                  nameError={playerError}
+                  wikiMissing={noWiki && noWikiDismissed}
+                  onDownloadWiki={() => wiki.sync()}
+                />
               )}
               {messages.map((m, i) =>
                 m.role === "user" ? (

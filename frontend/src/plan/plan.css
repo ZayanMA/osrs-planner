@@ -19,7 +19,7 @@
 .plan-eyebrow { font-size: var(--text-xs); color: var(--color-text-muted); }
 .plan-title {
   margin: 0;
-  font-size: var(--text-2xl);
+  font-size: var(--text-xl);
   font-weight: var(--weight-bold);
   line-height: var(--leading-tight);
   letter-spacing: -0.015em;
@@ -55,18 +55,34 @@
 .plan-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 
 .plan-ring .ring-label { display: flex; flex-direction: column; align-items: center; }
-.plan-ring-count { font-size: var(--text-xl); font-weight: var(--weight-medium); }
+.plan-ring-count { font-size: var(--text-md); font-weight: var(--weight-medium); }
 .plan-ring-caption { font-size: var(--text-2xs); color: var(--color-text-muted); }
 
 /* ---------- Toolbar ---------- */
-.plan-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
-.plan-toolbar-count { margin-left: auto; font-size: var(--text-sm); color: var(--color-text-muted); }
+/* Sticks under the app header so progress stays in view down a long list. */
+.plan-toolbar {
+  position: sticky;
+  top: var(--app-head-height, 0px);
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: calc(-1 * var(--space-2)) 0;
+  padding: var(--space-2) 0;
+  background: var(--color-bg);
+}
+.plan-toolbar-count { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); font-size: var(--text-sm); color: var(--color-text-muted); }
+.plan-toolbar-progress { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--color-text); }
+.plan-toolbar-progress .progress { width: 5rem; }
 
 /* ---------- Up next ---------- */
-.plan-next { display: flex; flex-direction: column; gap: var(--space-3); }
-.plan-next-title { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); color: var(--color-accent); }
-.plan-next-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.plan-next-empty, .plan-next-more { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
+/* A plain list in a card, like a group: the next few things to do, not a second wall of boxes. */
+.plan-next { display: flex; flex-direction: column; }
+.plan-next-title { margin: 0; padding: var(--space-3) var(--space-4) var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--color-accent); }
+.plan-next-list { container-type: inline-size; list-style: none; margin: 0; padding: 0; }
+.plan-next-list > .step + .step { border-top: 1px solid var(--color-border); }
+.plan-next-empty, .plan-next-more { margin: 0; padding: var(--space-2) var(--space-4) var(--space-3); font-size: var(--text-sm); color: var(--color-text-muted); }
 
 /* ---------- Groups ---------- */
 .plan-groups { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -79,30 +95,34 @@
 .plan-steps { list-style: none; margin: 0; padding: 0; container-type: inline-size; }
 .plan-group-note { margin: 0; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--color-border); font-size: var(--text-sm); color: var(--color-text-muted); }
 .plan-steps:empty { display: none; }
-.plan-group-foot { padding: var(--space-1) var(--space-2); border-top: 1px solid var(--color-border); }
+.plan-group-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border-top: 1px solid var(--color-border); }
+.plan-open-tracker { margin-left: auto; color: var(--color-link); }
 .plan-add-step { color: var(--color-text-muted); }
 .plan-add-end { align-self: flex-start; }
 .plan-add-card { overflow: hidden; }
 
 /* ---------- A step ---------- */
-.step {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4);
-  transition: background var(--duration-base), box-shadow var(--duration-base);
-}
+/* One line by default: tick, title, progress and one short status. Details open underneath on demand (#52). */
+.step { position: relative; transition: background var(--duration-base), box-shadow var(--duration-base); }
 .step-row + .step-row, .step-row + .step-editing, .step-editing + .step-row { border-top: 1px solid var(--color-border); }
 .step:focus { outline: none; }
-.step-row.is-blocked > .step-body, .step-row.is-blocked > .step-check-wrap { opacity: 0.6; }
-.step-row.is-blocked:focus-within > .step-body, .step-row.is-blocked:hover > .step-body { opacity: 1; }
 
-.step-next { padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); grid-template-columns: auto minmax(0, 1fr); }
+.step-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: calc(var(--space-10) + var(--space-1));
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+}
+.step-row.is-expandable > .step-line { cursor: pointer; }
+.step-row.is-expandable:not(.is-open):hover { background: var(--color-surface-2); }
+.step-row.is-blocked:not(.is-open):not(:hover):not(:focus-within) > .step-line > :not(.step-tools) { opacity: 0.6; }
+
+.step-next .step-line { grid-template-columns: auto minmax(0, 1fr) auto; padding-right: var(--space-4); }
 
 /* Checkbox: a real input, so Space ticks it and it's in the tab order. */
-.step-check-wrap { position: relative; display: grid; place-items: center; width: var(--space-5); height: var(--space-5); margin-top: var(--space-0); }
+.step-check-wrap { position: relative; display: grid; place-items: center; width: var(--space-5); height: var(--space-5); }
 .step-check {
   appearance: none;
   margin: 0;
@@ -125,48 +145,77 @@
 .is-blocked .step-check:not(:checked) { border-style: dashed; }
 .step-check-lock { position: absolute; color: var(--color-text-muted); pointer-events: none; }
 
-/*
- * The body is a grid so a skill step can sit on one line on wide screens (title, bar, value, method)
- * and stack on narrow ones. Areas that a step doesn't use just collapse.
- */
-.step-body {
+/* Title (and in Up next, how to do it), each kept to one line. */
+.step-main { min-width: 0; display: flex; flex-direction: column; }
+.step-title {
   min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    "title aside"
-    "bar bar"
-    "how how"
-    "extra extra";
-  align-items: center;
-  /* Rows a step doesn't use would still add a gap, so spacing comes from margins instead. */
-  column-gap: var(--space-3);
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: var(--weight-medium);
+  color: var(--color-text);
 }
-.step-bar, .step-how, .step-extra { margin-top: var(--space-1); }
-.step-title { grid-area: title; min-width: 0; font-weight: var(--weight-medium); color: var(--color-text); overflow-wrap: anywhere; }
+.step-main > .step-title { align-self: flex-start; }
 .step-next .step-title { font-weight: var(--weight-semibold); }
 a.step-title { text-decoration: none; }
 a.step-title:hover { color: var(--color-link); text-decoration: underline; }
 /* A quest step's title opens the quest menu (Open guide, Track, wiki page). */
 .step-title .menu-text-trigger { color: inherit; text-decoration: inherit; }
+/* Its popup must not be clipped, so the button carries the ellipsis instead of the wrapper. */
+.menu-ui.step-title { overflow: visible; }
+.step-title .menu-text-trigger { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
 .step-title .menu-text-trigger:hover { color: var(--color-link); }
 .step-title-icon { display: inline-block; margin-left: var(--space-1); vertical-align: -1px; color: var(--color-text-subtle); }
-.step-bar { grid-area: bar; }
-.step-aside { grid-area: aside; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1) var(--space-2); }
-.step-aside:empty { display: none; }
-.step-value { font-size: var(--text-sm); color: var(--color-text); white-space: nowrap; }
-.step-how { grid-area: how; min-width: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
-.step-extra { grid-area: extra; display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-1); }
-.step-notes { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); white-space: pre-wrap; }
-.step-sources { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-sm); }
-.step-sources a { color: var(--color-link); }
-
+.step-how { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-sm); color: var(--color-text-muted); }
 .is-done .step-title { color: var(--color-text-muted); text-decoration: line-through; text-decoration-color: var(--color-border-strong); }
-.is-done .step-value { color: var(--color-text-muted); }
+
+/* Progress and status, right-aligned. */
+.step-aside { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }
+.step-bar { width: 5rem; flex: none; }
+.step-value { font-size: var(--text-sm); color: var(--color-text); white-space: nowrap; }
+.step-aside .tag-ui { white-space: nowrap; }
+
+.step-tools { display: flex; align-items: center; }
+.step-toggle, .step-toggle-space { width: var(--space-8); height: var(--space-8); flex: none; }
+.step-toggle {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.step-toggle:hover { background: var(--color-surface-2); color: var(--color-text); }
+.step-toggle:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.step-toggle svg { transition: transform var(--duration-fast); }
+.step-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* Details: under the title, inside the row's own tint so it reads as part of it. */
+.step.is-open { background: var(--color-surface-2); }
+.step-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 calc(var(--space-2) + var(--space-8) * 2) var(--space-3) calc(var(--space-4) + var(--space-5) + var(--space-3));
+  font-size: var(--text-sm);
+  animation: step-open var(--duration-base) var(--ease-out);
+}
+@keyframes step-open { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .step-details { animation: none; } }
+.step-details p { margin: 0; }
+.step-method { color: var(--color-text); }
+.step-detail-label { margin-right: var(--space-2); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.step-notes { color: var(--color-text-muted); white-space: pre-wrap; }
+.step-tags { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.step-tags:empty { display: none; }
+.step-sources { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.step-sources a { color: var(--color-link); }
 
 /* "Waiting on" links that jump to the blocking step. */
 .step-blockers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); font-size: var(--text-xs); }
-.step-blockers-label { margin-right: var(--space-1); color: var(--color-text-muted); }
 .step-blocker, .step-blocker-more {
   min-height: calc(var(--space-6) + var(--space-0));
   padding: 0 var(--space-2);
@@ -181,27 +230,13 @@ a.step-title:hover { color: var(--color-link); text-decoration: underline; }
 .step-blocker-more { border-color: transparent; background: none; color: var(--color-text-muted); }
 .step-blocker-more:hover { color: var(--color-text); }
 
-.step-menu { align-self: start; }
-
-/* Wide groups: a step with a bar reads across one line, like the in-game skill guide. */
-@container (min-width: 40rem) {
-  .step-row.has-bar .step-body {
-    grid-template-columns: minmax(8rem, 11rem) minmax(4rem, 1fr) auto minmax(0, 12rem);
-    grid-template-areas:
-      "title bar aside how"
-      "extra extra extra extra";
-  }
-  .step-row.has-bar .step-bar, .step-row.has-bar .step-how { margin-top: 0; }
-  .step-row.has-bar .step-how { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-}
-
-/* Phone: everything stacks; tags sit under the title. */
-@container (max-width: 26rem) {
-  .step-body {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "title" "aside" "bar" "how" "extra";
-  }
-  .step-aside { justify-content: flex-start; margin-top: var(--space-1); }
+/* Phone: the bar goes (the numbers stay), and details use the full width. */
+@container (max-width: 30rem) {
+  .step-line { gap: var(--space-2); padding-left: var(--space-3); }
+  .step-bar { display: none; }
+  /* The checkbox lock already says it. */
+  .step-hint-blocked { display: none; }
+  .step-details { padding: 0 var(--space-3) var(--space-3) calc(var(--space-3) + var(--space-5) + var(--space-2)); }
 }
 
 /* Jumped to from a "Waiting on" link. */

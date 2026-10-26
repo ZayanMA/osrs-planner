@@ -395,18 +395,29 @@ function GroupBox({ group: g, done, total, menu, sub, defaultOpen, children }: {
       <Collapsible
         variant="plain"
         headingLevel={sub ? 4 : 3}
-        title={<><Icon name="folder" size={14} /> {g.name}</>}
+        title={<><Icon name="folder" size={14} /> <span className="quest-group-name" title={g.name}>{g.name}</span></>}
         meta={
           <span className="quest-group-meta">
             <span className="num">{done} / {total}</span>
             {g.state === "done" && <Tag tone="ok" icon="check">Done</Tag>}
-            {g.state === "waiting" && <Tag tone="warn" icon="lock">{g.waitingFor.length ? `Waiting for ${g.waitingFor.join(", ")}` : "Waiting"}</Tag>}
+            {/* Short here so the name keeps its room; what it waits for is listed inside. */}
+            {g.state === "waiting" && (
+              <Tag tone="warn" icon="lock">
+                <span className="quest-group-locked">Locked{g.waitingFor.length > 1 ? ` · ${g.waitingFor.length}` : ""}</span>
+              </Tag>
+            )}
             {g.state === "open" && !!g.conditions?.length && <Tag tone="ok" variant="outline">Open</Tag>}
           </span>
         }
         open={open ?? defaultOpen}
         onOpenChange={setOpen}
       >
+        {g.state === "waiting" && g.waitingFor.length > 0 && (
+          <div className="quest-group-waiting">
+            <span className="quest-group-waiting-label">Opens at</span>
+            {g.waitingFor.map((w) => <span key={w} className="quest-group-need">{w}</span>)}
+          </div>
+        )}
         {children}
       </Collapsible>
       {/* Beside the heading rather than in it, so the heading reads as just the group. */}

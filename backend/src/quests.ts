@@ -632,7 +632,7 @@ export type GroupState = "open" | "waiting" | "done";
 export interface GroupView extends QuestGroup {
   /** waiting: a condition isn't met yet (or its parent's isn't). done: every quest in it is finished. */
   state: GroupState;
-  /** The conditions not met yet, in words: "60 Attack (you have 52)". */
+  /** The conditions not met yet, in words, with the current value: "60 Attack (52)". */
   waitingFor: string[];
 }
 
@@ -667,7 +667,7 @@ interface Loaded {
 /** Each condition the account doesn't meet, in words. Ones that can't be checked (no quest data) don't hold a group back. */
 async function unmet(conditions: Check[], player: Player | null): Promise<string[]> {
   const results = await Promise.all(conditions.map(async (c) => ({ c, e: await evaluateCheck(c, player) })));
-  return results.filter((r) => r.e.status === "unmet").map((r) => (r.e.current !== undefined ? `${checkLabel(r.c)} (you have ${r.e.current})` : checkLabel(r.c)));
+  return results.filter((r) => r.e.status === "unmet").map((r) => (r.e.current !== undefined ? `${checkLabel(r.c)} (${r.e.current})` : checkLabel(r.c)));
 }
 
 async function load(username: string, player: Player | null): Promise<Loaded> {
@@ -748,7 +748,7 @@ export interface QuestProgressEntry {
   quest: string;
   /** The group it's in, as "Group > Sub-group". */
   group?: string;
-  /** Its group isn't open yet: the conditions still to meet. */
+  /** Its group isn't open yet: the conditions still to meet, with the current value in brackets ("60 Attack (52)"). */
   waitingFor?: string[];
   guideUrl: string;
   questUrl?: string;
@@ -859,7 +859,7 @@ export async function chatFocus(username: string, target: ChatTarget): Promise<s
   if (!g) return null;
   const ids = new Set([g.id, ...overview.groups.filter((s) => s.parent === g.id).map((s) => s.id)]);
   const quests = overview.quests.filter((q) => q.group && ids.has(q.group));
-  return `[The player has their tracked quest group "${g.name}" open beside this chat${g.state === "waiting" ? `, waiting for ${g.waitingFor.join(", ")}` : ""}: ` +
+  return `[The player has their tracked quest group "${g.name}" open beside this chat${g.state === "waiting" ? `, waiting for ${g.waitingFor.join(", ")} (current levels in brackets)` : ""}: ` +
     quests.map((q) => (q.finished ? `${q.quest} (finished)` : `${q.quest} (step ${q.current?.id ?? "?"} of ${q.total})`)).join(", ") +
     ". quest_progress has each quest's current step; tick steps with track_quest.]";
 }

@@ -1,4 +1,5 @@
 import { MEMBERS_SKILLS } from "./f2p.js";
+import { mirrorAvailable } from "./wiki/local.js";
 
 /** What the prompt needs to know about the conversation: the player's account and their settings. */
 export interface PromptContext {
@@ -16,9 +17,12 @@ When the player asks to work towards a goal (a quest, boss, money maker, item or
 When the player is questing and asks what to do next, quest_progress has the quests they're tracking (often several, sometimes in groups waiting on a level) and each one's current step; answer from that rather than re-reading the whole quick guide. When they say they've done something in a quest, tick those steps with track_quest.
 
 Cite your sources: when something in your answer comes from a tool result, link it inline with a markdown link to the exact url the tool returned. Only use urls that appeared in tool results; never make one up.
-${freeToPlay ? `\n${FREE_TO_PLAY_RULES}\n` : ""}
+${freeToPlay ? `\n${FREE_TO_PLAY_RULES}\n` : ""}${mirrorAvailable() ? "" : `\n${NO_LOCAL_WIKI}\n`}
 ${username ? `The player's username is "${username}".` : "The player hasn't given their username."}`;
 }
+
+/** Before the first wiki download the local-wiki tools aren't offered; the player should hear why answers are thinner. */
+export const NO_LOCAL_WIKI = `The local copy of the OSRS Wiki hasn't been downloaded yet, so the tools that search and read it, and quest guides, aren't available. When an answer would have needed them, say so briefly and tell the player they can download the wiki from the "Download wiki" prompt or Settings → Local wiki copy (about 15 minutes).`;
 
 /** The free-to-play rule, for the prompt. The tools enforce it too; see f2p.ts. */
 export const FREE_TO_PLAY_RULES = `The player is on a free-to-play account, and has turned on free-to-play mode, so they don't need to say so. Everything you recommend, mention as an option or put in a plan must be something a free-to-play account can do or use: no members quests, skills, items, areas, monsters, money makers or training methods. The members-only skills (${MEMBERS_SKILLS.join(", ")}) are never training goals or plan steps.
