@@ -1,0 +1,20 @@
+# Crates
+
+The Rust port of `backend/` (see issue #81 and the tracking issue #96). One crate per concern, so
+parallel work on different issues doesn't collide on the same files.
+
+- **core** (`planner-core`) — config (port of `config.ts`), settings (port of `settings.ts`),
+  shared types, and JSON storage helpers (atomic write, read) that chats, plans and tracking will
+  reuse. No I/O beyond the data folder; no HTTP.
+- **wiki** (not yet added) — `wiki.db`, `wiki_query`, wikitext and section parsers, the quest guide
+  parser, wiki sync, and the wiki graph (map, quest tree, links-between). Ports
+  `backend/src/wiki/*`.
+- **osrs** (not yet added) — Hiscores, WikiSync, GE prices, the live wiki feed, and the Quest State
+  Exporter watcher. Ports `backend/src/osrs/*`.
+- **agent** (not yet added) — the tool registry, system prompt, and the three chat providers
+  (Claude Code, Anthropic API, Ollama). Ports `backend/src/tools.ts`, `backend/src/prompt.ts`,
+  `backend/src/providers/*`.
+- **server** (`osrs-planner`) — the axum app: routes, SSE streams, static/embedded frontend, and
+  the `osrs-planner` binary. Ports `backend/src/index.ts` and wires the other crates together.
+- **desktop** (not yet added, later) — the Tauri 2 shell that replaces `desktop/` (Electron). See
+  issue #92.

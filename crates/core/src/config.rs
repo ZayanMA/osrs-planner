@@ -1,0 +1,413 @@
+//! Port of `backend/src/config.ts`. Every env rule and default is kept identical so the TS and
+//! Rust backends can share a data folder and a `.env`/`config.env` file.
+//!
+//! The logic is split into a pure [`resolve`] function (testable without touching real process
+//! env) and [`load`], which does the real dotenv/env dance and calls it.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+/// Which chat provider a request/setting refers to. The TS code casts `DEFAULT_PROVIDER` to this
+/// type without validating it — matched here by keeping `default_provider` a plain String (see
+/// [`Config::default_provider`]) rather than parsing it into this enum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProviderId {
+    ClaudeCode,
+    AnthropicApi,
+    Ollama,
+}
+
+impl ProviderId {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProviderId::ClaudeCode => "claude-code",
+            ProviderId::AnthropicApi => "anthropic-api",
+            ProviderId::Ollama => "ollama",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// Where to tell people to change a setting: the app's settings UI (desktop, OSRS_PLANNER_HOME
+    /// set) or `backend/.env` (running from a clone).
+    pub settings_location: String,
+    pub host: String,
+    pub port: u16,
+    /// Chats, plans, settings and the local wiki copy live here.
+    pub data_dir: PathBuf,
+    /// RuneLite's folder on this machine, where local plugins such as Quest State Exporter write.
+    pub runelite_dir: PathBuf,
+    pub user_agent: String,
+    /// Not validated against [`ProviderId`], matching the TS `as ProviderId` cast.
+    pub default_provider: String,
+    pub claude_code_model: String,
+    pub anthropic_api_key: Option<String>,
+    pub anthropic_model: String,
+    pub ollama_url: String,
+    pub ollama_model: String,
+}
+
+/// Where to look for `OSRS_PLANNER_HOME`'s `config.env`, or the cwd's `.env` otherwise. Mirrors
+/// `config.ts`'s `envFile` export, computed *before* dotenv loads anything.
+#[derive(Debug, Clone)]
+pub struct EnvFile {
+    pub path: PathBuf,
+    /// `Some` when `OSRS_PLANNER_HOME` was set — the desktop app's per-user folder.
+    pub home: Option<PathBuf>,
+}
+
+/// Resolves a path the way Node's `path.resolve` would: absolute paths pass through, relative
+/// ones are joined to `cwd` and lexically normalized (no symlink resolution, no existence check).
+fn resolve_like_node(cwd: &Path, value: &str) -> PathBuf {
+    let candidate = if Path::new(value).is_absolute() {
+        PathBuf::from(value)
+    } else {
+        cwd.join(value)
+    };
+    std::path::absolute(&candidate).unwrap_or(candidate)
+}
+
+/// `OSRS_PLANNER_HOME` set → read `config.env` there; otherwise `.env` in `cwd`.
+pub fn env_file(osrs_planner_home: Option<&str>, cwd: &Path) -> EnvFile {
+    match osrs_planner_home {
+        Some(home) => {
+            let home = resolve_like_node(cwd, home);
+            let path = home.join("config.env");
+            EnvFile {
+                path,
+                home: Some(home),
+            }
+        }
+        None => EnvFile {
+            path: resolve_like_node(cwd, ".env"),
+            home: None,
+        },
+    }
+}
+
+/// `backend/`'s folder at dev time. The Rust binary doesn't live under `backend/`, but
+/// `DATA_DIR`'s "relative to backend/" rule needs *some* folder to resolve against, so this
+/// matches what a TS backend running from the same clone would use: `crates/core`'s own
+/// `CARGO_MANIFEST_DIR` (fixed at compile time) two levels up, then into `backend/`.
+/// `PLANNER_BACKEND_ROOT` overrides it, for packaging or tests where that layout doesn't hold.
+pub fn default_backend_root() -> PathBuf {
+    if let Ok(dir) = std::env::var("PLANNER_BACKEND_ROOT") {
+        return PathBuf::from(dir);
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../backend")
+}
+
+/// Expands a leading `~` the way `config.ts` does: only when it's the whole path or followed by
+/// a (back)slash, not e.g. `~foo`.
+fn expand_tilde(value: &str, home_dir: &Path) -> PathBuf {
+    if value == "~" {
+        return home_dir.to_path_buf();
+    }
+    if let Some(rest) = value
+        .strip_prefix("~/")
+        .or_else(|| value.strip_prefix("~\\"))
+    {
+        return home_dir.join(rest);
+    }
+    PathBuf::from(value)
+}
+
+/// Pure config resolution from an env map (as if read from `process.env` after dotenv loaded),
+/// the backend root, and the user's home directory — no real env/filesystem access, so tests can
+/// drive it without mutating global process state.
+pub fn resolve(
+    env: &HashMap<String, String>,
+    backend_root: &Path,
+    home_dir: &Path,
+    cwd: &Path,
+    app_home: Option<&Path>,
+) -> Config {
+    let get = |key: &str| env.get(key).map(|s| s.as_str());
+
+    let settings_location = match app_home {
+        Some(_) => "the app's settings (Settings → App settings in the menu bar)".to_string(),
+        None => "backend/.env".to_string(),
+    };
+
+    let host = get("HOST").unwrap_or("127.0.0.1").to_string();
+    let port = get("PORT")
+        .and_then(|p| p.parse::<u16>().ok())
+        .unwrap_or(4100);
+
+    let data_dir = match get("DATA_DIR") {
+        Some(dir) => {
+            // `path.resolve(backendRoot, dir)`: an absolute `dir` wins outright; a relative one
+            // joins onto backendRoot.
+            if Path::new(dir).is_absolute() {
+                PathBuf::from(dir)
+            } else {
+                resolve_like_node(backend_root, dir)
+            }
+        }
+        None => match app_home {
+            Some(home) => home.join("data"),
+            None => backend_root.join("data"),
+        },
+    };
+
+    let runelite_dir = match get("RUNELITE_DIR") {
+        Some(dir) => {
+            let expanded = expand_tilde(dir, home_dir);
+            resolve_like_node(cwd, expanded.to_string_lossy().as_ref())
+        }
+        None => home_dir.join(".runelite"),
+    };
+
+    let user_agent = get("WIKI_USER_AGENT")
+        .unwrap_or("osrs-planner/0.1 (self-hosted; github.com/ZayanMA/osrs-planner)")
+        .to_string();
+
+    let default_provider = get("DEFAULT_PROVIDER").unwrap_or("claude-code").to_string();
+
+    let claude_code_model = non_empty(get("CLAUDE_CODE_MODEL"))
+        .unwrap_or("claude-sonnet-5-5")
+        .to_string();
+    let anthropic_api_key = non_empty(get("ANTHROPIC_API_KEY")).map(str::to_string);
+    let anthropic_model = non_empty(get("ANTHROPIC_MODEL"))
+        .unwrap_or("claude-sonnet-5-5")
+        .to_string();
+
+    // `.replace(/\/$/, "")` trims exactly one trailing slash, not every trailing slash.
+    let ollama_url_raw = get("OLLAMA_URL").unwrap_or("http://127.0.0.1:11434");
+    let ollama_url = ollama_url_raw
+        .strip_suffix('/')
+        .unwrap_or(ollama_url_raw)
+        .to_string();
+    let ollama_model = get("OLLAMA_MODEL").unwrap_or("qwen3:8b").to_string();
+
+    Config {
+        settings_location,
+        host,
+        port,
+        data_dir,
+        runelite_dir,
+        user_agent,
+        default_provider,
+        claude_code_model,
+        anthropic_api_key,
+        anthropic_model,
+        ollama_url,
+        ollama_model,
+    }
+}
+
+/// `env.FOO || "default"` in TS falls through on `""` too, unlike `??`. `CLAUDE_CODE_MODEL`,
+/// `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` use `||`; everything else uses `??` (empty string
+/// is kept). This helper matches the `||` fields.
+fn non_empty(value: Option<&str>) -> Option<&str> {
+    value.filter(|v| !v.is_empty())
+}
+
+/// Loads `config.env`/`.env` into the real process environment (quietly ignoring a missing
+/// file, like `dotenv.config({ quiet: true })`) and resolves the real [`Config`].
+pub fn load() -> (Config, EnvFile) {
+    let cwd = std::env::current_dir().expect("current dir");
+    let osrs_planner_home = std::env::var("OSRS_PLANNER_HOME").ok();
+    let env_file = env_file(osrs_planner_home.as_deref(), &cwd);
+
+    // dotenvy doesn't override variables already set in the real environment, matching the JS
+    // dotenv package's default behaviour.
+    let _ = dotenvy::from_path(&env_file.path);
+
+    let env: HashMap<String, String> = std::env::vars().collect();
+    let backend_root = default_backend_root();
+    let home_dir = dirs_home();
+
+    let config = resolve(
+        &env,
+        &backend_root,
+        &home_dir,
+        &cwd,
+        env_file.home.as_deref(),
+    );
+    (config, env_file)
+}
+
+/// The current user's home directory (`os.homedir()`'s equivalent).
+fn dirs_home() -> PathBuf {
+    std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("/"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn env_file_without_home_is_cwd_dot_env() {
+        let cwd = Path::new("/work/dir");
+        let f = env_file(None, cwd);
+        assert_eq!(f.path, Path::new("/work/dir/.env"));
+        assert!(f.home.is_none());
+    }
+
+    #[test]
+    fn env_file_with_home_is_config_env_under_it() {
+        let cwd = Path::new("/work/dir");
+        let f = env_file(Some("/app/home"), cwd);
+        assert_eq!(f.path, Path::new("/app/home/config.env"));
+        assert_eq!(f.home, Some(PathBuf::from("/app/home")));
+    }
+
+    #[test]
+    fn env_file_home_relative_to_cwd() {
+        let cwd = Path::new("/work/dir");
+        let f = env_file(Some("sub/home"), cwd);
+        assert_eq!(f.path, Path::new("/work/dir/sub/home/config.env"));
+    }
+
+    #[test]
+    fn defaults_match_ts() {
+        let backend_root = Path::new("/repo/backend");
+        let home_dir = Path::new("/home/user");
+        let cwd = Path::new("/repo/backend");
+        let c = resolve(&env(&[]), backend_root, home_dir, cwd, None);
+
+        assert_eq!(c.settings_location, "backend/.env");
+        assert_eq!(c.host, "127.0.0.1");
+        assert_eq!(c.port, 4100);
+        assert_eq!(c.data_dir, Path::new("/repo/backend/data"));
+        assert_eq!(c.runelite_dir, Path::new("/home/user/.runelite"));
+        assert_eq!(
+            c.user_agent,
+            "osrs-planner/0.1 (self-hosted; github.com/ZayanMA/osrs-planner)"
+        );
+        assert_eq!(c.default_provider, "claude-code");
+        assert_eq!(c.claude_code_model, "claude-sonnet-5-5");
+        assert_eq!(c.anthropic_api_key, None);
+        assert_eq!(c.anthropic_model, "claude-sonnet-5-5");
+        assert_eq!(c.ollama_url, "http://127.0.0.1:11434");
+        assert_eq!(c.ollama_model, "qwen3:8b");
+    }
+
+    #[test]
+    fn app_home_changes_settings_location_and_data_dir() {
+        let backend_root = Path::new("/repo/backend");
+        let home_dir = Path::new("/home/user");
+        let cwd = Path::new("/anywhere");
+        let app_home = Path::new("/app/home");
+        let c = resolve(&env(&[]), backend_root, home_dir, cwd, Some(app_home));
+
+        assert_eq!(
+            c.settings_location,
+            "the app's settings (Settings → App settings in the menu bar)"
+        );
+        assert_eq!(c.data_dir, Path::new("/app/home/data"));
+    }
+
+    #[test]
+    fn data_dir_env_relative_is_from_backend_root() {
+        let backend_root = Path::new("/repo/backend");
+        let home_dir = Path::new("/home/user");
+        let cwd = Path::new("/anywhere");
+        let c = resolve(
+            &env(&[("DATA_DIR", "mydata")]),
+            backend_root,
+            home_dir,
+            cwd,
+            None,
+        );
+        assert_eq!(c.data_dir, Path::new("/repo/backend/mydata"));
+    }
+
+    #[test]
+    fn data_dir_env_absolute_wins_outright() {
+        let backend_root = Path::new("/repo/backend");
+        let home_dir = Path::new("/home/user");
+        let cwd = Path::new("/anywhere");
+        let c = resolve(
+            &env(&[("DATA_DIR", "/abs/data")]),
+            backend_root,
+            home_dir,
+            cwd,
+            None,
+        );
+        assert_eq!(c.data_dir, Path::new("/abs/data"));
+    }
+
+    #[test]
+    fn runelite_dir_expands_leading_tilde() {
+        let backend_root = Path::new("/repo/backend");
+        let home_dir = Path::new("/home/user");
+        let cwd = Path::new("/anywhere");
+        let c = resolve(
+            &env(&[("RUNELITE_DIR", "~/custom")]),
+            backend_root,
+            home_dir,
+            cwd,
+            None,
+        );
+        assert_eq!(c.runelite_dir, Path::new("/home/user/custom"));
+    }
+
+    #[test]
+    fn runelite_dir_does_not_expand_tilde_mid_name() {
+        let backend_root = Path::new("/repo/backend");
+        let home_dir = Path::new("/home/user");
+        let cwd = Path::new("/anywhere");
+        let c = resolve(
+            &env(&[("RUNELITE_DIR", "~foo/bar")]),
+            backend_root,
+            home_dir,
+            cwd,
+            None,
+        );
+        assert_eq!(c.runelite_dir, Path::new("/anywhere/~foo/bar"));
+    }
+
+    #[test]
+    fn ollama_url_trailing_slash_trimmed_once() {
+        let backend_root = Path::new("/repo/backend");
+        let home_dir = Path::new("/home/user");
+        let cwd = Path::new("/anywhere");
+        let c = resolve(
+            &env(&[("OLLAMA_URL", "http://host:1234//")]),
+            backend_root,
+            home_dir,
+            cwd,
+            None,
+        );
+        assert_eq!(c.ollama_url, "http://host:1234/");
+    }
+
+    #[test]
+    fn empty_string_env_vars_fall_back_like_js_or_operator() {
+        let backend_root = Path::new("/repo/backend");
+        let home_dir = Path::new("/home/user");
+        let cwd = Path::new("/anywhere");
+        let c = resolve(
+            &env(&[("CLAUDE_CODE_MODEL", ""), ("ANTHROPIC_API_KEY", "")]),
+            backend_root,
+            home_dir,
+            cwd,
+            None,
+        );
+        assert_eq!(c.claude_code_model, "claude-sonnet-5-5");
+        assert_eq!(c.anthropic_api_key, None);
+    }
+
+    #[test]
+    fn empty_string_host_is_kept_like_js_nullish_coalescing() {
+        let backend_root = Path::new("/repo/backend");
+        let home_dir = Path::new("/home/user");
+        let cwd = Path::new("/anywhere");
+        let c = resolve(&env(&[("HOST", "")]), backend_root, home_dir, cwd, None);
+        assert_eq!(c.host, "");
+    }
+}
