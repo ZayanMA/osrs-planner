@@ -4,15 +4,14 @@
 //! (places.json), so a moved NPC needs no re-sync of every guide that mentions it.
 //! Port of backend/src/wiki/questGuide.ts.
 
-
 use indexmap::IndexMap;
 use serde::Serialize;
 
 use crate::js::{self, JsNumber};
 use crate::re;
 use crate::wikitext::{
-    chat_options, convert_fragment, find_close, image_name, is_icon, map_points, page_title, raw_template_params, sl, split_top_level,
-    unwrap_checklists, ChatOption, MapPoint,
+    ChatOption, MapPoint, chat_options, convert_fragment, find_close, image_name, is_icon,
+    map_points, page_title, raw_template_params, sl, split_top_level, unwrap_checklists,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -114,7 +113,8 @@ fn canonical(c: char) -> char {
 /// compiling that many costs far more in Rust than the matching does. Under the i flag `[\w']` is
 /// still exactly the ASCII word chars and "'": no other char canonicalizes into it.
 fn mentions(text: &str, name: &str) -> bool {
-    let edge = |c: Option<char>| c.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '\''));
+    let edge =
+        |c: Option<char>| c.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '\''));
     let mut from = 0;
     while let Some(i) = text[from..].find(name).map(|i| i + from) {
         if edge(text[..i].chars().next_back()) && edge(text[i + name.len()..].chars().next()) {
@@ -138,7 +138,10 @@ fn add_mentions(stages: &mut [QuestStage], pairs: &[(String, String)]) {
             }
         }
     }
-    let patterns: Vec<(String, String)> = names.into_iter().map(|(name, title)| (title, name.chars().map(canonical).collect())).collect();
+    let patterns: Vec<(String, String)> = names
+        .into_iter()
+        .map(|(name, title)| (title, name.chars().map(canonical).collect()))
+        .collect();
     for step in stages.iter_mut().flat_map(|s| s.steps.iter_mut()) {
         let mut text = step.text.clone();
         for d in &step.details {
@@ -146,7 +149,11 @@ fn add_mentions(stages: &mut [QuestStage], pairs: &[(String, String)]) {
             text.push_str(d);
         }
         let text: String = text.chars().map(canonical).collect();
-        let named: Vec<String> = patterns.iter().filter(|(_, name)| mentions(&text, name)).map(|(t, _)| t.clone()).collect();
+        let named: Vec<String> = patterns
+            .iter()
+            .filter(|(_, name)| mentions(&text, name))
+            .map(|(t, _)| t.clone())
+            .collect();
         let mut links = std::mem::take(&mut step.links);
         links.extend(named);
         step.links = js::unique(links);
@@ -156,16 +163,31 @@ fn add_mentions(stages: &mut [QuestStage], pairs: &[(String, String)]) {
 fn images_in(raw: &str) -> Vec<StepImage> {
     let mut out = Vec::new();
     for m in re!(r"\[\[\s*(?:file|image)\s*:", "gi").match_all(raw) {
-        let Some(end) = find_close(raw, m.start(), "[[", "]]") else { continue };
+        let Some(end) = find_close(raw, m.start(), "[[", "]]") else {
+            continue;
+        };
         let parts = split_top_level(sl(raw, m.start() + 2, end - 2));
         let (target, rest) = (parts[0], &parts[1..]);
         if is_icon(rest) {
             continue;
         }
         let file = page_title(&re!(r"^\s*(?:file|image)\s*:", "i").replace(target, ""));
-        let option = re!(r"^\s*(thumb|thumbnail|frame|framed|frameless|border|left|right|center|centre|none|upright.*|\d*x?\d+px|(link|alt|class)\s*=.*)\s*$", "i");
-        let caption = convert_fragment(rest.iter().filter(|p| !option.is_match(p)).next_back().copied().unwrap_or("")).replace('*', "");
-        out.push(StepImage { path: format!("images/{}", image_name(&file)), file, caption });
+        let option = re!(
+            r"^\s*(thumb|thumbnail|frame|framed|frameless|border|left|right|center|centre|none|upright.*|\d*x?\d+px|(link|alt|class)\s*=.*)\s*$",
+            "i"
+        );
+        let caption = convert_fragment(
+            rest.iter()
+                .rfind(|p| !option.is_match(p))
+                .copied()
+                .unwrap_or(""),
+        )
+        .replace('*', "");
+        out.push(StepImage {
+            path: format!("images/{}", image_name(&file)),
+            file,
+            caption,
+        });
     }
     out
 }
@@ -178,8 +200,14 @@ fn take_chat(raw: &str) -> (String, Vec<ChatOption>) {
     // The TS searches raw.slice(i); with no anchors in the pattern, searching from i is the same.
     while let Some(m) = re!(r"\{\{\s*chat[ _]options?\s*\|", "i").exec_at(raw, i) {
         let start = m.start();
-        let Some(end) = find_close(raw, start, "{{", "}}") else { break };
-        let args: Vec<String> = split_top_level(sl(raw, start + 2, end - 2)).into_iter().skip(1).map(convert_fragment).collect();
+        let Some(end) = find_close(raw, start, "{{", "}}") else {
+            break;
+        };
+        let args: Vec<String> = split_top_level(sl(raw, start + 2, end - 2))
+            .into_iter()
+            .skip(1)
+            .map(convert_fragment)
+            .collect();
         chat.extend(chat_options(&args));
         rest.push_str(&raw[i..start]);
         i = end;
@@ -194,7 +222,9 @@ fn join_template_lines(text: &str) -> String {
     let mut i = 0;
     let mut next = text.find("{{");
     while let Some(start) = next {
-        let Some(end) = find_close(text, start, "{{", "}}") else { break };
+        let Some(end) = find_close(text, start, "{{", "}}") else {
+            break;
+        };
         out.push_str(&text[i..start]);
         out.push_str(&re!(r"\s*\n\s*", "g").replace_all(&text[start..end], " "));
         i = end;
@@ -211,7 +241,9 @@ fn take_maps(text: &str) -> (String, Vec<MapPoint>) {
     let mut i = 0;
     while let Some(m) = re!(r"\{\{\s*map\s*[|}]", "i").exec_at(text, i) {
         let start = m.start();
-        let Some(end) = find_close(text, start, "{{", "}}") else { break };
+        let Some(end) = find_close(text, start, "{{", "}}") else {
+            break;
+        };
         pins.extend(map_points(&text[start..end]));
         rest.push_str(&text[i..start]);
         i = end;
@@ -234,7 +266,11 @@ fn split_list(text: &str) -> Vec<String> {
             depth += 1;
         } else if c == b')' {
             depth = depth.saturating_sub(1);
-        } else if depth == 0 && (c == b';' || (c == b',' && !digit(i.checked_sub(1))) || (c == b',' && !digit(Some(i + 1)))) {
+        } else if depth == 0
+            && (c == b';'
+                || (c == b',' && !digit(i.checked_sub(1)))
+                || (c == b',' && !digit(Some(i + 1))))
+        {
             out.push(&text[start..i]);
             start = i + 1;
         }
@@ -312,7 +348,9 @@ fn heading(line: &str) -> Option<(usize, &str)> {
     if !line.starts_with("==") {
         return None;
     }
-    re!(r"^(={2,6})\s*(.+?)\s*\1\s*$").exec(line).map(|h| (h.str(1).len(), h.str(2)))
+    re!(r"^(={2,6})\s*(.+?)\s*\1\s*$")
+        .exec(line)
+        .map(|h| (h.str(1).len(), h.str(2)))
 }
 
 /// Builds the structured steps from a quick guide's wikitext; a guide without list items comes back with no stages.
@@ -325,7 +363,10 @@ pub fn quest_steps(wikitext: &str, guide: &str, url: &str) -> QuestSteps {
     for line in text.split('\n') {
         match heading(line) {
             Some((level, h)) => {
-                sections.push(std::mem::replace(&mut current, (level, convert_fragment(h).replace('*', ""), String::new())));
+                sections.push(std::mem::replace(
+                    &mut current,
+                    (level, convert_fragment(h).replace('*', ""), String::new()),
+                ));
             }
             None => {
                 current.2.push_str(line);
@@ -378,7 +419,8 @@ pub fn quest_steps(wikitext: &str, guide: &str, url: &str) -> QuestSteps {
                     // A sub-point: its dialogue options stay in its text, since they may be an alternative's.
                     let detail = tidy(&convert_fragment(&re!(r"^:+\s*").replace(body, "")));
                     if !detail.is_empty() {
-                        last.details.push(format!("{}{detail}", "  ".repeat(depth - 2)));
+                        last.details
+                            .push(format!("{}{detail}", "  ".repeat(depth - 2)));
                     }
                     let mut links = std::mem::take(&mut last.links);
                     links.extend(links_in(body));
@@ -391,7 +433,9 @@ pub fn quest_steps(wikitext: &str, guide: &str, url: &str) -> QuestSteps {
                 if aside.is_some() || note(body) {
                     // An aside's own italics or bold wrap the brackets; a note keeps its bold "Note:".
                     let text = match &aside {
-                        Some(a) => tidy(&re!(r"^\*+|\*+$", "g").replace_all(&convert_fragment(a.str(2)), "")),
+                        Some(a) => tidy(
+                            &re!(r"^\*+|\*+$", "g").replace_all(&convert_fragment(a.str(2)), ""),
+                        ),
                         None => tidy(&convert_fragment(&re!(r"^:+\s*").replace(body, ""))),
                     };
                     if text.is_empty() {
@@ -413,7 +457,8 @@ pub fn quest_steps(wikitext: &str, guide: &str, url: &str) -> QuestSteps {
                 if text_of.is_empty() && chat.is_empty() {
                     continue;
                 }
-                if chat.is_empty() && filler(js::trim(&re!(r"\*+", "g").replace_all(&text_of, ""))) {
+                if chat.is_empty() && filler(js::trim(&re!(r"\*+", "g").replace_all(&text_of, "")))
+                {
                     continue;
                 }
                 n += 1;
@@ -428,10 +473,18 @@ pub fn quest_steps(wikitext: &str, guide: &str, url: &str) -> QuestSteps {
                 continue;
             }
             // "'''Items required:''' ''...'' '''Recommended:''' ''...''"
-            let labels = re!(r"'''\s*(items required|items needed|required items|recommended)\s*:?\s*'''\s*:?", "gi").match_all(line);
+            let labels = re!(
+                r"'''\s*(items required|items needed|required items|recommended)\s*:?\s*'''\s*:?",
+                "gi"
+            )
+            .match_all(line);
             if !labels.is_empty() {
                 for (i, m) in labels.iter().enumerate() {
-                    let part = sl(line, m.end(), labels.get(i + 1).map_or(line.len(), |n| n.start()));
+                    let part = sl(
+                        line,
+                        m.end(),
+                        labels.get(i + 1).map_or(line.len(), |n| n.start()),
+                    );
                     let items = item_list(part);
                     if re!(r"^recommended", "i").is_match(m.str(1)) {
                         stage.recommended.extend(items);
@@ -478,7 +531,12 @@ pub fn walkthrough_steps(wikitext: &str, quest: &str, url: &str) -> Option<Quest
     let body: Vec<String> = body
         .split('\n')
         .map(|line| {
-            if re!(r"^\s*$|^\s*([=*#:;|!<]|\{\{|\{\||\[\[\s*(file|image)\s*:)", "i").is_match(line) {
+            if re!(
+                r"^\s*$|^\s*([=*#:;|!<]|\{\{|\{\||\[\[\s*(file|image)\s*:)",
+                "i"
+            )
+            .is_match(line)
+            {
                 line.to_string()
             } else {
                 format!("* {}", js::trim(line))
@@ -493,7 +551,11 @@ pub fn walkthrough_steps(wikitext: &str, quest: &str, url: &str) -> Option<Quest
             step.images.clear();
         }
     }
-    if all_steps(&steps).is_empty() { None } else { Some(steps) }
+    if all_steps(&steps).is_empty() {
+        None
+    } else {
+        Some(steps)
+    }
 }
 
 /// One line of a quest page's items, recommended or kills.
@@ -536,7 +598,9 @@ pub struct QuestDetails {
 
 /// A list parameter's items, one per top-level bullet; deeper bullets and plain lines join the item above.
 fn detail_items(raw: Option<&String>) -> Vec<DetailItem> {
-    let Some(raw) = raw.filter(|r| !r.is_empty()) else { return Vec::new() };
+    let Some(raw) = raw.filter(|r| !r.is_empty()) else {
+        return Vec::new();
+    };
     let cleaned = strip_comments_and_refs(raw);
     let mut raws: Vec<String> = Vec::new();
     for line in cleaned.split('\n') {
@@ -556,14 +620,26 @@ fn detail_items(raw: Option<&String>) -> Vec<DetailItem> {
     raws.iter()
         .filter_map(|r| {
             // "{{SCP|Crafting|8}} [[Crafting]]" reads "8 Crafting Crafting": the skill once is enough.
-            let text = re!(r"^\*+\s*").replace(&convert_fragment(r), "").replace('*', "");
-            let text = re!(r"\s+", "g").replace_all(&text, " ");
-            let text = js::trim(&re!(r"\b(\d+ ([A-Z][a-z]+)) \2\b", "g").replace_all(&text, "$1")).to_string();
+            let text = re!(r"^\*+\s*")
+                .replace(&convert_fragment(r), "")
+                .replace('*', "");
+            let text = js::collapse_spaces(&text);
+            let text = js::trim(&re!(r"\b(\d+ ([A-Z][a-z]+)) \2\b", "g").replace_all(&text, "$1"))
+                .to_string();
             if text.is_empty() || re!(r"^(none|n\/a|-)\.?$", "i").is_match(&text) {
                 return None;
             }
-            let obtained = re!(r"\(\s*(obtained|obtainable|given|received|provided|acquired|found)\b[^)]*\)", "i").is_match(&text).then_some(true);
-            Some(DetailItem { links: js::unique(links_in(r)), text, obtained })
+            let obtained = re!(
+                r"\(\s*(obtained|obtainable|given|received|provided|acquired|found)\b[^)]*\)",
+                "i"
+            )
+            .is_match(&text)
+            .then_some(true);
+            Some(DetailItem {
+                links: js::unique(links_in(r)),
+                text,
+                obtained,
+            })
         })
         .collect()
 }
@@ -574,16 +650,22 @@ pub fn quest_details(wikitext: &str, quest: &str) -> Option<QuestDetails> {
     let start_raw = d.get("start").filter(|s| !s.is_empty());
     let start_text = start_raw.map_or(String::new(), |s| {
         let t = convert_fragment(s).replace('*', "");
-        js::trim(&re!(r"\s+", "g").replace_all(&t, " ")).to_string()
+        js::trim(&js::collapse_spaces(&t)).to_string()
     });
-    let map = re!(r"^\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(\d+))?").exec(d.get("startmap").map_or("", String::as_str)).map(|m| StartMap {
-        x: JsNumber(js::number(m.str(1))),
-        y: JsNumber(js::number(m.str(2))),
-        plane: JsNumber(m.get(3).map_or(0.0, js::number)),
-    });
+    let map = re!(r"^\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(\d+))?")
+        .exec(d.get("startmap").map_or("", String::as_str))
+        .map(|m| StartMap {
+            x: JsNumber(js::number(m.str(1))),
+            y: JsNumber(js::number(m.str(2))),
+            plane: JsNumber(m.get(3).map_or(0.0, js::number)),
+        });
     Some(QuestDetails {
         quest: quest.to_string(),
-        start: (!start_text.is_empty()).then(|| QuestStart { text: start_text, links: js::unique(links_in(start_raw.unwrap())), map }),
+        start: (!start_text.is_empty()).then(|| QuestStart {
+            text: start_text,
+            links: js::unique(links_in(start_raw.unwrap())),
+            map,
+        }),
         items: detail_items(d.get("items")),
         recommended: detail_items(d.get("recommended")),
         kills: detail_items(d.get("kills")),

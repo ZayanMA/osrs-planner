@@ -18,20 +18,14 @@ use serde::ser::{Serialize, SerializeMap, Serializer};
 pub fn is_space(c: char) -> bool {
     matches!(
         c,
-        '\t' | '\n'
-            | '\u{b}'
-            | '\u{c}'
-            | '\r'
-            | ' '
-            | '\u{a0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200a}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202f}'
-            | '\u{205f}'
-            | '\u{3000}'
-            | '\u{feff}'
+        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
     )
 }
 
@@ -43,6 +37,25 @@ pub fn trim(s: &str) -> &str {
 /// `String.prototype.trimEnd`.
 pub fn trim_end(s: &str) -> &str {
     s.trim_end_matches(is_space)
+}
+
+/// `s.replace(/\s+/g, " ")`, which the parsers run on nearly every fragment; by hand it's several
+/// times faster than through the regex engine.
+pub fn collapse_spaces(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_space = false;
+    for c in s.chars() {
+        if is_space(c) {
+            if !in_space {
+                out.push(' ');
+            }
+            in_space = true;
+        } else {
+            out.push(c);
+            in_space = false;
+        }
+    }
+    out
 }
 
 /// `String.prototype.trimStart`.
@@ -184,9 +197,17 @@ pub fn number(s: &str) -> f64 {
         return f64::NAN;
     }
     // The grammar is now a plain decimal literal, which Rust parses with correct rounding like JS.
-    let normal = if body.starts_with('.') { format!("0{body}") } else { body.to_string() };
+    let normal = if body.starts_with('.') {
+        format!("0{body}")
+    } else {
+        body.to_string()
+    };
     let normal = normal.replace(".e", ".0e").replace(".E", ".0E");
-    let normal = if normal.ends_with('.') { format!("{normal}0") } else { normal };
+    let normal = if normal.ends_with('.') {
+        format!("{normal}0")
+    } else {
+        normal
+    };
     sign * normal.parse::<f64>().unwrap_or(f64::NAN)
 }
 
@@ -211,7 +232,11 @@ pub fn number_to_string(x: f64) -> String {
         return "NaN".into();
     }
     if x.is_infinite() {
-        return if x > 0.0 { "Infinity".into() } else { "-Infinity".into() };
+        return if x > 0.0 {
+            "Infinity".into()
+        } else {
+            "-Infinity".into()
+        };
     }
     if x == 0.0 {
         return "0".into(); // -0 prints as "0" too.
@@ -231,7 +256,11 @@ pub fn number_to_string(x: f64) -> String {
         format!("0.{}{digits}", "0".repeat((-n) as usize))
     } else {
         let sign = if n - 1 < 0 { "-" } else { "+" };
-        let rest = if k > 1 { format!(".{}", &digits[1..]) } else { String::new() };
+        let rest = if k > 1 {
+            format!(".{}", &digits[1..])
+        } else {
+            String::new()
+        };
         format!("{}{rest}e{sign}{}", &digits[..1], (n - 1).abs())
     };
     if neg { format!("-{body}") } else { body }
@@ -252,7 +281,8 @@ impl Serialize for JsNumber {
         if x.fract() == 0.0 && x.abs() < 9.0e15 {
             return s.serialize_i64(x as i64);
         }
-        let raw = serde_json::value::RawValue::from_string(number_to_string(x)).map_err(serde::ser::Error::custom)?;
+        let raw = serde_json::value::RawValue::from_string(number_to_string(x))
+            .map_err(serde::ser::Error::custom)?;
         raw.serialize(s)
     }
 }
@@ -270,7 +300,9 @@ pub struct JsObject<V> {
 
 impl<V> Default for JsObject<V> {
     fn default() -> Self {
-        Self { map: IndexMap::new() }
+        Self {
+            map: IndexMap::new(),
+        }
     }
 }
 
@@ -279,7 +311,8 @@ fn array_index(k: &str) -> Option<u32> {
     if k == "0" {
         return Some(0);
     }
-    if k.is_empty() || k.len() > 10 || !k.bytes().all(|b| b.is_ascii_digit()) || k.starts_with('0') {
+    if k.is_empty() || k.len() > 10 || !k.bytes().all(|b| b.is_ascii_digit()) || k.starts_with('0')
+    {
         return None;
     }
     let v: u64 = k.parse().ok()?;
@@ -367,7 +400,8 @@ pub fn unique(xs: Vec<String>) -> Vec<String> {
 // --- Regexes ---------------------------------------------------------------------------------
 
 /// JS's `\s` as the inside of a character class.
-const SPACE: &str = r"\t\n\x0B\x0C\r \xA0\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}";
+const SPACE: &str =
+    r"\t\n\x0B\x0C\r \xA0\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}";
 /// JS line terminators other than "\n", which the fast multiline translation ignores.
 const OTHER_TERMINATORS: [char; 3] = ['\r', '\u{2028}', '\u{2029}'];
 
@@ -395,21 +429,27 @@ impl Engine {
 
     fn captures_at(&self, hay: &str, at: usize) -> Option<Vec<Option<(usize, usize)>>> {
         match self {
-            Engine::Plain(r) => r
-                .captures_at(hay, at)
-                .map(|c| (0..c.len()).map(|i| c.get(i).map(|m| (m.start(), m.end()))).collect()),
-            Engine::Fancy(r) => r
-                .captures_from_pos(hay, at)
-                .ok()
-                .flatten()
-                .map(|c| (0..c.len()).map(|i| c.get(i).map(|m| (m.start(), m.end()))).collect()),
+            Engine::Plain(r) => r.captures_at(hay, at).map(|c| {
+                (0..c.len())
+                    .map(|i| c.get(i).map(|m| (m.start(), m.end())))
+                    .collect()
+            }),
+            Engine::Fancy(r) => r.captures_from_pos(hay, at).ok().flatten().map(|c| {
+                (0..c.len())
+                    .map(|i| c.get(i).map(|m| (m.start(), m.end())))
+                    .collect()
+            }),
         }
     }
 
     fn find_at(&self, hay: &str, at: usize) -> Option<(usize, usize)> {
         match self {
             Engine::Plain(r) => r.find_at(hay, at).map(|m| (m.start(), m.end())),
-            Engine::Fancy(r) => r.find_from_pos(hay, at).ok().flatten().map(|m| (m.start(), m.end())),
+            Engine::Fancy(r) => r
+                .find_from_pos(hay, at)
+                .ok()
+                .flatten()
+                .map(|m| (m.start(), m.end())),
         }
     }
 }
@@ -444,7 +484,11 @@ pub struct Caps<'h> {
 impl<'h> Caps<'h> {
     /// Group `i`'s text; `None` when it didn't match (JS's undefined).
     pub fn get(&self, i: usize) -> Option<&'h str> {
-        self.locs.get(i).copied().flatten().map(|(a, b)| &self.hay[a..b])
+        self.locs
+            .get(i)
+            .copied()
+            .flatten()
+            .map(|(a, b)| &self.hay[a..b])
     }
 
     /// Group `i`'s text, or "" (JS's `m[i] ?? ""`).
@@ -502,7 +546,26 @@ fn push_literal(c: char, out: &mut String) {
 }
 
 fn regex_syntax_meta(c: char) -> bool {
-    matches!(c, '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$' | '#' | '&' | '-' | '~')
+    matches!(
+        c,
+        '\\' | '.'
+            | '+'
+            | '*'
+            | '?'
+            | '('
+            | ')'
+            | '|'
+            | '['
+            | ']'
+            | '{'
+            | '}'
+            | '^'
+            | '$'
+            | '#'
+            | '&'
+            | '-'
+            | '~'
+    )
 }
 
 /// Translates a JS regex source to Rust syntax. Returns the pattern and whether it needs fancy-regex.
@@ -592,19 +655,24 @@ fn translate(src: &str, flags: &str, slow: bool) -> (String, bool) {
                             'f' => class.push_str(r"\x0C"),
                             'v' => class.push_str(r"\x0B"),
                             '0' => class.push_str(r"\x00"),
-                            'u' | 'x' => match hex_escape(&chars, j - 1, if d == 'u' { 4 } else { 2 }) {
-                                Some((ch, next)) => {
-                                    escape_class_char(ch, &mut class);
-                                    j = next;
+                            'u' | 'x' => {
+                                match hex_escape(&chars, j - 1, if d == 'u' { 4 } else { 2 }) {
+                                    Some((ch, next)) => {
+                                        escape_class_char(ch, &mut class);
+                                        j = next;
+                                    }
+                                    None => escape_class_char(d, &mut class),
                                 }
-                                None => escape_class_char(d, &mut class),
-                            },
+                            }
                             other => escape_class_char(other, &mut class),
                         }
                         continue;
                     }
                     // A "-" between two members is a range in both; anywhere else escape it.
-                    if e == '-' && j > i + 1 + negated as usize && chars.get(j + 1).is_some_and(|n| *n != ']') {
+                    if e == '-'
+                        && j > i + 1 + negated as usize
+                        && chars.get(j + 1).is_some_and(|n| *n != ']')
+                    {
                         class.push('-');
                     } else {
                         escape_class_char(e, &mut class);
@@ -616,7 +684,11 @@ fn translate(src: &str, flags: &str, slow: bool) -> (String, bool) {
                 i = j + 1;
                 continue;
             }
-            '.' => out.push_str(if dotall { r"(?s:.)" } else { r"[^\n\r\x{2028}\x{2029}]" }),
+            '.' => out.push_str(if dotall {
+                r"(?s:.)"
+            } else {
+                r"[^\n\r\x{2028}\x{2029}]"
+            }),
             '^' => out.push_str(match (multiline, slow) {
                 (false, _) => r"\A",
                 (true, false) => r"(?m:^)",
@@ -629,7 +701,11 @@ fn translate(src: &str, flags: &str, slow: bool) -> (String, bool) {
             }),
             '(' => {
                 let rest: String = chars[i + 1..chars.len().min(i + 4)].iter().collect();
-                if rest.starts_with("?=") || rest.starts_with("?!") || rest.starts_with("?<=") || rest.starts_with("?<!") {
+                if rest.starts_with("?=")
+                    || rest.starts_with("?!")
+                    || rest.starts_with("?<=")
+                    || rest.starts_with("?<!")
+                {
                     fancy = true;
                 }
                 out.push('(');
@@ -640,7 +716,9 @@ fn translate(src: &str, flags: &str, slow: bool) -> (String, bool) {
                 let q = rest.find('}').map(|e| &rest[..=e]).filter(|q| {
                     let inner = &q[1..q.len() - 1];
                     let (a, b) = inner.split_once(',').unwrap_or((inner, ""));
-                    !a.is_empty() && a.bytes().all(|x| x.is_ascii_digit()) && b.bytes().all(|x| x.is_ascii_digit())
+                    !a.is_empty()
+                        && a.bytes().all(|x| x.is_ascii_digit())
+                        && b.bytes().all(|x| x.is_ascii_digit())
                 });
                 match q {
                     Some(q) => {
@@ -683,9 +761,9 @@ impl Re {
 
     fn engine(&self, hay: &str) -> &Engine {
         match &self.slow {
-            Some((pattern, cell)) if hay.contains(OTHER_TERMINATORS) => {
-                cell.get_or_init(|| Engine::build(pattern, true).expect("the slow form of a valid regex compiles"))
-            }
+            Some((pattern, cell)) if hay.contains(OTHER_TERMINATORS) => cell.get_or_init(|| {
+                Engine::build(pattern, true).expect("the slow form of a valid regex compiles")
+            }),
             _ => &self.fast,
         }
     }
@@ -712,7 +790,9 @@ impl Re {
 
     /// `re.exec(hay)` with `lastIndex = at` (a byte offset): `^` and `\b` still see what's before it.
     pub fn exec_at<'h>(&self, hay: &'h str, at: usize) -> Option<Caps<'h>> {
-        self.engine(hay).captures_at(hay, at).map(|locs| Caps { hay, locs })
+        self.engine(hay)
+            .captures_at(hay, at)
+            .map(|locs| Caps { hay, locs })
     }
 
     /// `[...hay.matchAll(re)]`: after an empty match the search moves on one char (JS moves one
@@ -722,9 +802,15 @@ impl Re {
         let mut out = Vec::new();
         let mut at = 0;
         while at <= hay.len() {
-            let Some(locs) = engine.captures_at(hay, at) else { break };
+            let Some(locs) = engine.captures_at(hay, at) else {
+                break;
+            };
             let (s, e) = locs[0].unwrap();
-            at = if e == s { e + hay[e..].chars().next().map_or(1, char::len_utf8) } else { e };
+            at = if e == s {
+                e + hay[e..].chars().next().map_or(1, char::len_utf8)
+            } else {
+                e
+            };
             out.push(Caps { hay, locs });
         }
         out
@@ -736,8 +822,14 @@ impl Re {
         let mut out = Vec::new();
         let mut at = 0;
         while at <= hay.len() {
-            let Some((s, e)) = engine.find_at(hay, at) else { break };
-            at = if e == s { e + hay[e..].chars().next().map_or(1, char::len_utf8) } else { e };
+            let Some((s, e)) = engine.find_at(hay, at) else {
+                break;
+            };
+            at = if e == s {
+                e + hay[e..].chars().next().map_or(1, char::len_utf8)
+            } else {
+                e
+            };
             out.push((s, e));
         }
         out
@@ -762,7 +854,11 @@ impl Re {
 
     /// `hay.replace(re, f)` (first match only) or, with `all`, `hay.replace(/…/g, f)`.
     fn replace_with(&self, hay: &str, all: bool, mut f: impl FnMut(&Caps) -> String) -> String {
-        let matches = if all { self.match_all(hay) } else { self.exec(hay).into_iter().collect() };
+        let matches = if all {
+            self.match_all(hay)
+        } else {
+            self.exec(hay).into_iter().collect()
+        };
         if matches.is_empty() {
             return hay.to_string();
         }
@@ -839,7 +935,10 @@ fn expand(template: &str, m: &Caps) -> String {
             b'\'' => (Some(&m.hay[m.end()..]), 2),
             b'0'..=b'9' => {
                 let one = (next - b'0') as usize;
-                let two = b.get(i + 2).filter(|d| d.is_ascii_digit()).map(|d| one * 10 + (d - b'0') as usize);
+                let two = b
+                    .get(i + 2)
+                    .filter(|d| d.is_ascii_digit())
+                    .map(|d| one * 10 + (d - b'0') as usize);
                 match two {
                     Some(n) if n >= 1 && n <= m.groups() => (Some(m.str(n)), 3),
                     _ if one >= 1 && one <= m.groups() => (Some(m.str(one)), 2),
@@ -912,7 +1011,11 @@ mod tests {
         o.set("a", 3);
         o.set("1", 4);
         o.set("b", 5);
-        let keys: Vec<_> = o.entries().into_iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let keys: Vec<_> = o
+            .entries()
+            .into_iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
         assert_eq!(keys, ["1=4", "2=2", "b=5", "a=3"]);
     }
 
@@ -926,8 +1029,16 @@ mod tests {
         assert!(Re::new(r"\s", "").unwrap().is_match("\u{feff}"));
         assert!(!Re::new(r"\s", "").unwrap().is_match("\u{85}"));
         assert!(Re::new(r"(?=a)a\b", "").unwrap().is_match("a"));
-        assert_eq!(Re::new(r"(\w)(\w)", "g").unwrap().replace_all("abcd", "$2$1$$"), "ba$dc$");
-        assert_eq!(Re::new(r"[[\]]", "g").unwrap().replace_all("a[b]c", ""), "abc");
+        assert_eq!(
+            Re::new(r"(\w)(\w)", "g")
+                .unwrap()
+                .replace_all("abcd", "$2$1$$"),
+            "ba$dc$"
+        );
+        assert_eq!(
+            Re::new(r"[[\]]", "g").unwrap().replace_all("a[b]c", ""),
+            "abc"
+        );
         assert_eq!(Re::new(r"{{x}}", "").unwrap().replace("a{{x}}", "-"), "a-");
         assert_eq!(Re::new(r"[^]*", "").unwrap().find("a\nb"), Some((0, 3)));
     }

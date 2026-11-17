@@ -7,18 +7,61 @@ use crate::js;
 use crate::re;
 
 /// Equipment slots, by the wiki's "<Slot> slot items" categories.
-pub const SLOTS: [&str; 12] = ["Head", "Cape", "Neck", "Ammunition", "Weapon", "Two-handed", "Body", "Shield", "Legs", "Hands", "Feet", "Ring"];
+pub const SLOTS: [&str; 12] = [
+    "Head",
+    "Cape",
+    "Neck",
+    "Ammunition",
+    "Weapon",
+    "Two-handed",
+    "Body",
+    "Shield",
+    "Legs",
+    "Hands",
+    "Feet",
+    "Ring",
+];
 
 /// Skills whose category marks an item as one of its resources or products.
 pub const ITEM_SKILLS: [&str; 19] = [
-    "Cooking", "Crafting", "Smithing", "Farming", "Herblore", "Fletching", "Construction", "Mining", "Fishing", "Woodcutting",
-    "Firemaking", "Hunter", "Runecraft", "Prayer", "Magic", "Thieving", "Agility", "Slayer", "Sailing",
+    "Cooking",
+    "Crafting",
+    "Smithing",
+    "Farming",
+    "Herblore",
+    "Fletching",
+    "Construction",
+    "Mining",
+    "Fishing",
+    "Woodcutting",
+    "Firemaking",
+    "Hunter",
+    "Runecraft",
+    "Prayer",
+    "Magic",
+    "Thieving",
+    "Agility",
+    "Slayer",
+    "Sailing",
 ];
 
 /// Hub and mechanics pages with no infobox of their own, by category.
 const CONCEPT_CATEGORIES: [&str; 15] = [
-    "Mechanics", "Game modes", "Ironman Mode", "Slayer", "Slayer task", "Slayer Masters", "Quests", "Guides", "Interface",
-    "Status effects", "Combat", "Transportation", "Economy", "Community", "Prayer",
+    "Mechanics",
+    "Game modes",
+    "Ironman Mode",
+    "Slayer",
+    "Slayer task",
+    "Slayer Masters",
+    "Quests",
+    "Guides",
+    "Interface",
+    "Status effects",
+    "Combat",
+    "Transportation",
+    "Economy",
+    "Community",
+    "Prayer",
 ];
 /// Hub pages worth keeping whose categories don't say so.
 const CONCEPT_TITLES: [&str; 3] = ["Combat Achievements", "Optimal quest guide", "Quest points"];
@@ -38,7 +81,10 @@ fn item_folder(categories: &HashSet<String>, b: &str) -> String {
         "items/consumables/food"
     } else if has("Runes") || has("Ammunition") {
         "items/runes"
-    } else if has("Discontinued content") || has("Unobtainable items") || has("Deadman seasonal items") {
+    } else if has("Discontinued content")
+        || has("Unobtainable items")
+        || has("Deadman seasonal items")
+    {
         "items/discontinued"
     } else if has("Interface items") {
         "items/interface"
@@ -70,7 +116,11 @@ fn npc_folder(categories: &HashSet<String>) -> &'static str {
 
 /// Which folder a page belongs in, or None to leave it out of the mirror.
 /// The infobox a page uses is the most reliable signal; categories cover the rest.
-pub fn classify(title: &str, categories: &HashSet<String>, infobox_type: Option<&str>) -> Option<String> {
+pub fn classify(
+    title: &str,
+    categories: &HashSet<String>,
+    infobox_type: Option<&str>,
+) -> Option<String> {
     let b = infobox_type.unwrap_or("");
     let has = |c: &str| categories.contains(c);
     let folder = if title.starts_with("Money making guide/") {
@@ -109,7 +159,9 @@ pub fn classify(title: &str, categories: &HashSet<String>, infobox_type: Option<
         "activities"
     } else if b == "skill" || has("Skills") {
         "skills"
-    } else if CONCEPT_TITLES.contains(&title) || (b.is_empty() && CONCEPT_CATEGORIES.iter().any(|c| has(c))) {
+    } else if CONCEPT_TITLES.contains(&title)
+        || (b.is_empty() && CONCEPT_CATEGORIES.iter().any(|c| has(c)))
+    {
         "concepts"
     } else {
         return None;
@@ -124,7 +176,16 @@ pub fn file_name(title: &str, folder: &str) -> String {
         name = re!(r"^Money making guide\/").replace(&name, "");
     }
     name = re!(r"\/(Strategies|Quick guide)$").replace(&name, "");
-    name = name.chars().map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') { '-' } else { c }).collect();
+    name = name
+        .chars()
+        .map(|c| {
+            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
     name = re!(r"[. ]+$").replace(&name, "");
     // .slice(0, 150) counts UTF-16 units. (Cutting a surrogate pair in half would leave JS a lone
     // surrogate; this keeps the whole char out instead. No title is that long.)

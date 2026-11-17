@@ -9,6 +9,9 @@ parallel work on different issues doesn't collide on the same files.
 - **wiki** (not yet added) — `wiki.db`, `wiki_query`, wikitext and section parsers, the quest guide
   parser, wiki sync, and the wiki graph (map, quest tree, links-between). Ports
   `backend/src/wiki/*`.
+- **wikitext** (`planner-wikitext`) — the pure wiki parsers (issue #84): wikitext to markdown,
+  facts, sections, quest guide steps and the mirror's classification. No I/O. Checked against the
+  TS output page by page by `tests/golden.rs` (see `backend/src/wiki/golden.ts`).
 - **osrs** (not yet added) — Hiscores, WikiSync, GE prices, the live wiki feed, and the Quest State
   Exporter watcher. Ports `backend/src/osrs/*`.
 - **agent** (not yet added) — the tool registry, system prompt, and the three chat providers

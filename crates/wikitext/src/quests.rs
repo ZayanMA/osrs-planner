@@ -83,7 +83,9 @@ fn split_alternatives(line: &str) -> (Vec<String>, Vec<String>) {
 fn capitalise(s: &str) -> String {
     let mut chars = s.chars();
     match chars.next() {
-        Some(c) if c.len_utf16() == 1 => format!("{}{}", c.to_uppercase(), js::lower(chars.as_str())),
+        Some(c) if c.len_utf16() == 1 => {
+            format!("{}{}", c.to_uppercase(), js::lower(chars.as_str()))
+        }
         Some(c) => format!("{c}{}", js::lower(chars.as_str())),
         None => String::new(),
     }
@@ -113,8 +115,16 @@ pub fn parse_quest(wikitext: &str) -> Option<QuestInfo> {
                 let boost = re!(r"\{\{\s*boostable\s*\|\s*(yes|no)", "i")
                     .exec(line)
                     .map(|b| b.str(1).to_string())
-                    .or_else(|| re!(r"\[\[boostable\]\]", "i").is_match(line).then(|| "yes".to_string()));
-                skills.push(SkillRequirement { skill, level, boostable: boost.map(|b| js::lower(&b) == "yes") });
+                    .or_else(|| {
+                        re!(r"\[\[boostable\]\]", "i")
+                            .is_match(line)
+                            .then(|| "yes".to_string())
+                    });
+                skills.push(SkillRequirement {
+                    skill,
+                    level,
+                    boostable: boost.map(|b| js::lower(&b) == "yes"),
+                });
             }
         }
         // "250 [[quest points]]" without the SCP template.
@@ -136,13 +146,22 @@ pub fn parse_quest(wikitext: &str) -> Option<QuestInfo> {
             requires.insert(t.clone(), d);
         }
         for t in or {
-            let d = alternatives.get(&t).copied().flatten().unwrap_or(depth).min(depth);
+            let d = alternatives
+                .get(&t)
+                .copied()
+                .flatten()
+                .unwrap_or(depth)
+                .min(depth);
             alternatives.insert(t, Some(d));
         }
         parents.push((indent, !needed.is_empty()));
     }
 
-    let section = re!(r"==\s*Required for completing\s*==([\s\S]*?)(?=\n==[^=]|$)", "i").exec(wikitext);
+    let section = re!(
+        r"==\s*Required for completing\s*==([\s\S]*?)(?=\n==[^=]|$)",
+        "i"
+    )
+    .exec(wikitext);
     let section = without_refs(section.as_ref().map_or("", |m| m.str(1)));
     let mut required_for: IndexSet<String> = IndexSet::new();
     for line in section.split('\n') {
@@ -153,12 +172,19 @@ pub fn parse_quest(wikitext: &str) -> Option<QuestInfo> {
         }
     }
     let rewards = raw_template_params(wikitext, "Quest rewards");
-    let qp = rewards.as_ref().and_then(|r| r.get("qp")).filter(|q| !q.is_empty()).map(|q| js::number(q));
+    let qp = rewards
+        .as_ref()
+        .and_then(|r| r.get("qp"))
+        .filter(|q| !q.is_empty())
+        .map(|q| js::number(q));
 
     Some(QuestInfo {
         requires: requires.iter().map(|(t, d)| (t.clone(), *d)).collect(),
         // Something both needed and offered as an alternative elsewhere on the page is needed.
-        alternatives: alternatives.into_iter().filter(|(t, _)| !requires.contains_key(t) && !required_for.contains(t)).collect(),
+        alternatives: alternatives
+            .into_iter()
+            .filter(|(t, _)| !requires.contains_key(t) && !required_for.contains(t))
+            .collect(),
         skills,
         quest_points,
         combat,

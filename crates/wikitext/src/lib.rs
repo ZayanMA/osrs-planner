@@ -15,6 +15,11 @@ pub mod wikitext;
 
 pub use facts::{PageFacts, extract_facts};
 pub use mirror::{classify, is_quest_folder, is_quick_guide, page_path};
-pub use quest_guide::{QuestDetails, QuestSteps, all_steps, quest_details, quest_steps, walkthrough_steps};
-pub use sections::{OUT_OF_DATE, Section, guide_skill, notice_sections, out_of_date_sections, own_text, quest_order, sections_of, training_methods};
+pub use quest_guide::{
+    QuestDetails, QuestSteps, all_steps, quest_details, quest_steps, walkthrough_steps,
+};
+pub use sections::{
+    OUT_OF_DATE, Section, guide_skill, notice_sections, out_of_date_sections, own_text,
+    quest_order, sections_of, training_methods,
+};
 pub use wikitext::{ConvertOptions, ConvertedPage, convert_fragment, convert_wikitext};
