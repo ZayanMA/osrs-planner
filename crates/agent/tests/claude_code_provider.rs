@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use planner_agent::providers::claude_code::ClaudeCodeProvider;
 use planner_agent::providers::{ChatEvent, ChatResult, ChatTurn, Provider, Role};
 use planner_agent::tool_api::{ToolResult, ToolRunner, ToolSpec, ToolStep};
-use planner_core::config::Config;
+use planner_core::config::{Config, ExternalApis};
 use planner_core::settings::{Settings, SettingsStore};
 use serde_json::{Value, json};
 use std::future::Future;
@@ -164,6 +164,12 @@ fn config(data_dir: &Path, claude: &Path) -> Config {
         anthropic_model: "claude-sonnet-5-5".into(),
         ollama_url: "http://127.0.0.1:11434".into(),
         ollama_model: "qwen3:8b".into(),
+        external_apis: ExternalApis {
+            hiscores_base_url: "http://127.0.0.1:9".into(),
+            wiki_sync_base_url: "http://127.0.0.1:9".into(),
+            prices_base_url: "http://127.0.0.1:9".into(),
+            wiki_base_url: "http://127.0.0.1:9".into(),
+        },
     }
 }
 
