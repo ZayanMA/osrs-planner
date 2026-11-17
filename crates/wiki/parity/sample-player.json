@@ -1,0 +1,28 @@
+{
+  "username": "TestPlayer",
+  "levels": {
+    "Magic": 70,
+    "Ranged": 65,
+    "Smithing": 65,
+    "Mining": 68,
+    "Crafting": 62,
+    "Agility": 60,
+    "Thieving": 55,
+    "Construction": 50,
+    "Hitpoints": 60,
+    "Fishing": 40,
+    "Attack": 70,
+    "Strength": 70,
+    "Defence": 70
+  },
+  "combatLevel": 100,
+  "totalLevel": 1500,
+  "sources": { "hiscores": true, "wikisync": true, "questExport": false, "quests": "wikisync" },
+  "quests": {
+    "completed": ["Dragon Slayer I", "Lost City"],
+    "inProgress": ["Legends' Quest"],
+    "notStarted": ["Dragon Slayer II", "Heroes' Quest"]
+  },
+  "diaries": { "Varrock": ["Easy", "Medium"], "Karamja": ["Easy"] },
+  "activities": []
+}

@@ -1,0 +1,69 @@
+[
+  {
+    "page": "Zulrah",
+    "activity": "Killing Zulrah",
+    "category": "Bossing",
+    "members": true,
+    "intensity": "High",
+    "profitPerHour": 2500000,
+    "recurring": false,
+    "profitPerRun": null,
+    "runMinutes": null,
+    "recurrence": null,
+    "obsolete": null,
+    "skills": [
+      { "name": "Magic", "level": 75, "optional": false },
+      { "name": "Ranged", "level": 70, "optional": false }
+    ],
+    "quests": [{ "name": "Regicide", "optional": false }],
+    "otherRequirements": null
+  },
+  {
+    "page": "Blast furnace",
+    "activity": "Smelting at the Blast Furnace",
+    "category": "Smithing",
+    "members": true,
+    "intensity": "Medium",
+    "profitPerHour": null,
+    "recurring": true,
+    "profitPerRun": 150000,
+    "runMinutes": 5,
+    "recurrence": "5 minutes",
+    "obsolete": null,
+    "skills": [{ "name": "Smithing", "level": 60, "optional": false }],
+    "quests": [],
+    "otherRequirements": null
+  },
+  {
+    "page": "Low level Magic training",
+    "activity": "Casting cheap spells",
+    "category": "Magic",
+    "members": false,
+    "intensity": "Low",
+    "profitPerHour": 10000,
+    "recurring": false,
+    "profitPerRun": null,
+    "runMinutes": null,
+    "recurrence": null,
+    "obsolete": "low profit: under the wiki's minimum",
+    "skills": [{ "name": "Magic", "level": 25, "optional": false }],
+    "quests": [],
+    "otherRequirements": null
+  },
+  {
+    "page": "Free-to-play fishing guide",
+    "activity": "Fishing shrimp",
+    "category": "Fishing",
+    "members": false,
+    "intensity": "Low",
+    "profitPerHour": 9000,
+    "recurring": false,
+    "profitPerRun": null,
+    "runMinutes": null,
+    "recurrence": null,
+    "obsolete": null,
+    "skills": [{ "name": "Fishing", "level": 1, "optional": false }],
+    "quests": [],
+    "otherRequirements": null
+  }
+]

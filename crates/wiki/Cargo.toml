@@ -1,0 +1,16 @@
+[package]
+name = "planner-wiki"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# Not in the workspace deps yet (crates/core and crates/server don't need it): the SQL guard in
+# query.rs needs real regexes, so it's pinned here rather than hand-rolled string scanning.
+regex = "1"
+
+[dev-dependencies]
+tempfile = "3"
