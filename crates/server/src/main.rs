@@ -7,14 +7,17 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use planner_core::config;
 use planner_core::settings::SettingsStore;
+use planner_osrs::OsrsContext;
 use std::sync::Arc;
 
-/// Shared across handlers: the resolved config (read-only after startup) and the settings store
-/// (its own in-memory cache, kept in sync with `settings.json`).
+/// Shared across handlers: the resolved config (read-only after startup), the settings store
+/// (its own in-memory cache, kept in sync with `settings.json`), and the osrs crate's shared
+/// HTTP client/caches (#85: Hiscores, WikiSync, prices, live wiki, Quest State Exporter).
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<config::Config>,
     pub settings: Arc<SettingsStore>,
+    pub osrs: Arc<OsrsContext>,
 }
 
 const JSON_BODY_LIMIT: usize = 1024 * 1024; // 1 MB, matching express.json({ limit: "1mb" }).
@@ -28,9 +31,11 @@ async fn main() {
     let (cfg, env_file) = config::load();
     let cfg = Arc::new(cfg);
     let settings = Arc::new(SettingsStore::new(&cfg));
+    let osrs = Arc::new(OsrsContext::new(&cfg));
     let state = AppState {
         config: cfg.clone(),
         settings,
+        osrs,
     };
 
     let app = build_app(state, static_files::dist_dir());
@@ -121,6 +126,16 @@ mod tests {
     use tower::ServiceExt;
 
     fn test_state(data_dir: &std::path::Path) -> AppState {
+        test_state_with_external_apis(data_dir, None)
+    }
+
+    /// Like [`test_state`], but with the external API base URLs pointed at `mock_base` (a local
+    /// mock server) instead of the real hosts, for the `/api/player` route tests below.
+    fn test_state_with_external_apis(
+        data_dir: &std::path::Path,
+        mock_base: Option<&str>,
+    ) -> AppState {
+        let base = |default: &str| mock_base.unwrap_or(default).to_string();
         let config = Config {
             settings_location: "backend/.env".into(),
             host: "127.0.0.1".into(),
@@ -134,10 +149,21 @@ mod tests {
             anthropic_model: "claude-sonnet-5-5".into(),
             ollama_url: "http://127.0.0.1:11434".into(),
             ollama_model: "qwen3:8b".into(),
+            external_apis: planner_core::config::ExternalApis {
+                hiscores_base_url: base("https://secure.runescape.com"),
+                wiki_sync_base_url: base("https://sync.runescape.wiki"),
+                prices_base_url: base("https://prices.runescape.wiki"),
+                wiki_base_url: base("https://oldschool.runescape.wiki"),
+            },
         };
         let config = Arc::new(config);
         let settings = Arc::new(SettingsStore::new(&config));
-        AppState { config, settings }
+        let osrs = Arc::new(OsrsContext::new(&config));
+        AppState {
+            config,
+            settings,
+            osrs,
+        }
     }
 
     fn empty_dist(dir: &std::path::Path) -> std::path::PathBuf {
@@ -287,5 +313,106 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(body.as_ref(), b"<html>spa</html>");
+    }
+
+    #[tokio::test]
+    async fn get_player_404s_when_no_source_has_the_account() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .respond_with(wiremock::ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+
+        let dir = tempfile::tempdir().unwrap();
+        let app = build_app(
+            test_state_with_external_apis(dir.path(), Some(&server.uri())),
+            empty_dist(dir.path()),
+        );
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/player/nobody")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            json["error"],
+            "Player not found on the Hiscores or WikiSync."
+        );
+    }
+
+    #[tokio::test]
+    async fn get_player_returns_the_merged_player_json() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path(
+                "/m=hiscore_oldschool/index_lite.json",
+            ))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(
+                serde_json::json!({ "name": "Zezima", "skills": [], "activities": [] }),
+            ))
+            .mount(&server)
+            .await;
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path_regex(
+                r"^/runelite/player/.*/STANDARD$",
+            ))
+            .respond_with(wiremock::ResponseTemplate::new(400).set_body_json(
+                serde_json::json!({ "code": "NO_USER_DATA", "error": "No user data found." }),
+            ))
+            .mount(&server)
+            .await;
+
+        let dir = tempfile::tempdir().unwrap();
+        let app = build_app(
+            test_state_with_external_apis(dir.path(), Some(&server.uri())),
+            empty_dist(dir.path()),
+        );
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/player/Zezima")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["username"], "Zezima");
+        assert_eq!(json["sources"]["hiscores"], true);
+        assert_eq!(json["sources"]["wikisync"], false);
+        assert_eq!(json["quests"], serde_json::Value::Null);
+    }
+
+    #[tokio::test]
+    async fn quests_live_connects_and_sets_sse_headers() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = build_app(test_state(dir.path()), empty_dist(dir.path()));
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/player/anyone/quests/live")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers().get("content-type").unwrap(),
+            "text/event-stream"
+        );
+        assert_eq!(res.headers().get("cache-control").unwrap(), "no-cache");
     }
 }

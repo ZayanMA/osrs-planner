@@ -47,6 +47,22 @@ pub struct Config {
     pub anthropic_model: String,
     pub ollama_url: String,
     pub ollama_model: String,
+    /// The external OSRS services the osrs crate calls. Overridable so the parity harness (and
+    /// the osrs crate's own tests) can point both backends at a local mock server instead of the
+    /// real wiki, hiscores and prices sites; defaults are the real hosts. Field names mirror
+    /// `backend/src/config.ts`'s `externalApis` (added on `rust-port/82-parity-harness`), so both
+    /// backends read the same env var names.
+    pub external_apis: ExternalApis,
+}
+
+#[derive(Debug, Clone)]
+pub struct ExternalApis {
+    pub hiscores_base_url: String,
+    pub wiki_sync_base_url: String,
+    pub prices_base_url: String,
+    /// The OSRS Wiki itself: its MediaWiki API (sync, money makers, AI wiki search) and
+    /// page/image URLs.
+    pub wiki_base_url: String,
 }
 
 /// Where to look for `OSRS_PLANNER_HOME`'s `config.env`, or the cwd's `.env` otherwise. Mirrors
@@ -182,6 +198,22 @@ pub fn resolve(
         .to_string();
     let ollama_model = get("OLLAMA_MODEL").unwrap_or("qwen3:8b").to_string();
 
+    let trim_slash = |s: &str| s.strip_suffix('/').unwrap_or(s).to_string();
+    let external_apis = ExternalApis {
+        hiscores_base_url: trim_slash(
+            get("HISCORES_BASE_URL").unwrap_or("https://secure.runescape.com"),
+        ),
+        wiki_sync_base_url: trim_slash(
+            get("WIKISYNC_BASE_URL").unwrap_or("https://sync.runescape.wiki"),
+        ),
+        prices_base_url: trim_slash(
+            get("PRICES_BASE_URL").unwrap_or("https://prices.runescape.wiki"),
+        ),
+        wiki_base_url: trim_slash(
+            get("WIKI_BASE_URL").unwrap_or("https://oldschool.runescape.wiki"),
+        ),
+    };
+
     Config {
         settings_location,
         host,
@@ -195,6 +227,7 @@ pub fn resolve(
         anthropic_model,
         ollama_url,
         ollama_model,
+        external_apis,
     }
 }
 
@@ -294,6 +327,45 @@ mod tests {
         assert_eq!(c.anthropic_model, "claude-sonnet-5-5");
         assert_eq!(c.ollama_url, "http://127.0.0.1:11434");
         assert_eq!(c.ollama_model, "qwen3:8b");
+        assert_eq!(
+            c.external_apis.hiscores_base_url,
+            "https://secure.runescape.com"
+        );
+        assert_eq!(
+            c.external_apis.wiki_sync_base_url,
+            "https://sync.runescape.wiki"
+        );
+        assert_eq!(
+            c.external_apis.prices_base_url,
+            "https://prices.runescape.wiki"
+        );
+        assert_eq!(
+            c.external_apis.wiki_base_url,
+            "https://oldschool.runescape.wiki"
+        );
+    }
+
+    #[test]
+    fn external_api_base_urls_are_overridable_and_trim_one_trailing_slash() {
+        let backend_root = Path::new("/repo/backend");
+        let home_dir = Path::new("/home/user");
+        let cwd = Path::new("/repo/backend");
+        let c = resolve(
+            &env(&[
+                ("HISCORES_BASE_URL", "http://localhost:1//"),
+                ("WIKISYNC_BASE_URL", "http://localhost:2/"),
+                ("PRICES_BASE_URL", "http://localhost:3/"),
+                ("WIKI_BASE_URL", "http://localhost:4/"),
+            ]),
+            backend_root,
+            home_dir,
+            cwd,
+            None,
+        );
+        assert_eq!(c.external_apis.hiscores_base_url, "http://localhost:1/");
+        assert_eq!(c.external_apis.wiki_sync_base_url, "http://localhost:2");
+        assert_eq!(c.external_apis.prices_base_url, "http://localhost:3");
+        assert_eq!(c.external_apis.wiki_base_url, "http://localhost:4");
     }
 
     #[test]

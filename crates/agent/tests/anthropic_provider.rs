@@ -8,7 +8,7 @@ mod support;
 use axum::http::StatusCode;
 use planner_agent::providers::anthropic::AnthropicProvider;
 use planner_agent::providers::{ChatEvent, ChatTurn, Provider, Role};
-use planner_core::config::Config;
+use planner_core::config::{Config, ExternalApis};
 use planner_core::settings::{Settings, SettingsStore};
 use serde_json::json;
 use std::sync::Arc;
@@ -28,6 +28,12 @@ fn test_config() -> Config {
         anthropic_model: "claude-sonnet-5-5".into(),
         ollama_url: "http://127.0.0.1:11434".into(),
         ollama_model: "qwen3:8b".into(),
+        external_apis: ExternalApis {
+            hiscores_base_url: "http://127.0.0.1:9".into(),
+            wiki_sync_base_url: "http://127.0.0.1:9".into(),
+            prices_base_url: "http://127.0.0.1:9".into(),
+            wiki_base_url: "http://127.0.0.1:9".into(),
+        },
     }
 }
 
