@@ -60,12 +60,12 @@ backend/node_modules/.bin/tsx parity/runner.ts
 # Once a Rust backend exists (#81+):
 backend/node_modules/.bin/tsx parity/runner.ts \
   --a "node dist/index.js" --a-cwd backend --a-label TS \
-  --b "cargo run -p server --release" --b-cwd crates --b-label Rust
+  --b "cargo run -p osrs-planner --release" --b-cwd . --b-label Rust
 
 # Benchmarks, same flags:
 backend/node_modules/.bin/tsx parity/bench.ts --runs 100 \
   --a "node dist/index.js" --a-cwd backend --a-label TS \
-  --b "cargo run -p server --release" --b-cwd crates --b-label Rust
+  --b "cargo run -p osrs-planner --release" --b-cwd . --b-label Rust
 ```
 
 `--a`/`--b` are full shell commands (quotes and flags included); `--a-cwd`/`--b-cwd` default to

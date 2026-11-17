@@ -5,7 +5,7 @@
  *
  * Usage (see parity/README.md for more):
  *   backend/node_modules/.bin/tsx parity/runner.ts
- *   backend/node_modules/.bin/tsx parity/runner.ts --a "node dist/index.js" --a-cwd backend --b "cargo run -p server --release" --b-cwd crates
+ *   backend/node_modules/.bin/tsx parity/runner.ts --a "node dist/index.js" --a-cwd backend --b "cargo run -p osrs-planner --release" --b-cwd .
  *
  * With no --a/--b, both sides run the TS backend against itself (via tsx), which must come back
  * with zero differences — that's the harness proving itself before a Rust backend exists to
