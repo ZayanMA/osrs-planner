@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { config } from "./config.js";
 import { FREE_TO_PLAY_QUERY_NOTE, membersFlags, membersNote, membersSteps, membersStepsError } from "./f2p.js";
 import { getPlayer } from "./osrs/player.js";
 import { readWikiPage, searchWiki, wikiUrl } from "./osrs/wiki.js";
@@ -88,7 +89,7 @@ const username = z.string().min(1).max(12).describe("The player's OSRS username 
 
 const hiscoresSource = (name: string): Source => ({
   title: `${name} on the OSRS Hiscores`,
-  url: `https://secure.runescape.com/m=hiscore_oldschool/hiscorepersonal?user1=${encodeURIComponent(name)}`,
+  url: `${config.externalApis.hiscoresBaseUrl}/m=hiscore_oldschool/hiscorepersonal?user1=${encodeURIComponent(name)}`,
 });
 
 const notFound = (name: string): ToolOutcome => ({

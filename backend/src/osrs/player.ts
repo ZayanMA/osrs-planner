@@ -39,7 +39,7 @@ export interface Player {
 const fetchHiscores = cached(5 * MINUTE, async (username: string) => {
   try {
     return await getJson<HiscoreResponse>(
-      `https://secure.runescape.com/m=hiscore_oldschool/index_lite.json?player=${encodeURIComponent(username)}`,
+      `${config.externalApis.hiscoresBaseUrl}/m=hiscore_oldschool/index_lite.json?player=${encodeURIComponent(username)}`,
     );
   } catch (err) {
     if (err instanceof NotFoundError) return null;
@@ -48,7 +48,7 @@ const fetchHiscores = cached(5 * MINUTE, async (username: string) => {
 });
 
 const fetchWikiSync = cached(5 * MINUTE, async (username: string) => {
-  const res = await fetch(`https://sync.runescape.wiki/runelite/player/${encodeURIComponent(username)}/STANDARD`, {
+  const res = await fetch(`${config.externalApis.wikiSyncBaseUrl}/runelite/player/${encodeURIComponent(username)}/STANDARD`, {
     headers: { "User-Agent": config.userAgent },
   });
   // Players who've never synced get HTTP 400 with code NO_USER_DATA, not a 404.

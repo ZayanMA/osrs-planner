@@ -1,6 +1,7 @@
+import { config } from "../config.js";
 import { cached, getJson, HOUR, MINUTE } from "./http.js";
 
-const API = "https://prices.runescape.wiki/api/v1/osrs";
+const API = `${config.externalApis.pricesBaseUrl}/api/v1/osrs`;
 
 interface MappingItem { id: number; name: string; members: boolean; limit?: number; highalch?: number; value: number }
 
@@ -41,7 +42,7 @@ export async function lookupPrice(itemName: string) {
   return {
     id: item.id,
     name: item.name,
-    url: `https://prices.runescape.wiki/osrs/item/${item.id}`,
+    url: `${config.externalApis.pricesBaseUrl}/osrs/item/${item.id}`,
     members: item.members,
     instantBuy: price?.high ?? null,
     instantSell: price?.low ?? null,
