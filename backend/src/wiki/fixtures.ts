@@ -6,9 +6,12 @@
  * an item list, an aside on its own line, a note indented under a step). Not real wiki content.
  *
  * Shared by the offline sync test (test.ts, which also adds a few hundred filler items of its
- * own to exercise paging) and the golden-dump tool's `--fake` mode (golden.ts), so both exercise
- * the same wikitext.
+ * own to exercise paging), the golden-dump tool's `--fake` mode (golden.ts), and the Rust port's
+ * parity harness (parity/, #82, which builds the same wiki copy from loadFixtureWiki() below to
+ * compare backends on), so all three exercise the same wikitext.
  */
+import { createHash } from "node:crypto";
+import type { ApiPage } from "./api.js";
 
 export type FixtureEntry =
   | { type: "page"; title: string; content: string; categories: string[] }
@@ -187,3 +190,187 @@ export const fillerTitle = (n: number) => `Filler item ${String(n).padStart(3, "
 
 /** A filler item's content, for test.ts's FakeWiki (and --fake if it ever wants more volume). */
 export const fillerContent = (n: number) => item(fillerTitle(n), `\n|weight = ${n}`);
+
+// --- The fake wiki itself ------------------------------------------------------------------------
+// A minimal stand-in for the OSRS Wiki's MediaWiki API, enough of it for the sync (sync.ts, api.ts)
+// to run against: test.ts drives it through edits, moves, deletions and injected failures; the
+// parity harness (parity/fixtures/build.ts) just loads the fixture pages above and leaves it there.
+
+interface FakePage {
+  pageid: number;
+  revid: number;
+  content: string;
+  categories: string[];
+  /** Set when the page is a redirect. */
+  target?: string;
+}
+
+interface FakeChange {
+  type: "edit" | "new" | "log";
+  title: string;
+  revid: number;
+  timestamp: string;
+  redirect?: boolean;
+  logparams?: { target_title?: string };
+}
+
+export class FakeWiki {
+  pages = new Map<string, FakePage>();
+  /** Uploaded files (File: pages) by name, with their content. */
+  files = new Map<string, string>();
+  /** Image downloads served, by file name. */
+  downloads: string[] = [];
+  changes: FakeChange[] = [];
+  /** Fail this many title fetches from now (counting down; the one reaching 0 fails). */
+  failIn?: number;
+  private nextId = 1;
+  private nextRev = 1000;
+  // Each change gets its own millisecond, so recent changes sort the way the real feed does.
+  private clock = Date.now();
+
+  private stamp() {
+    this.clock = Math.max(this.clock + 1, Date.now());
+    return new Date(this.clock).toISOString();
+  }
+
+  private record(change: Omit<FakeChange, "timestamp">) {
+    this.changes.push({ ...change, timestamp: this.stamp() });
+  }
+
+  /** Creates or edits a page. */
+  set(title: string, content: string, categories: string[] = []) {
+    const old = this.pages.get(title);
+    const revid = this.nextRev++;
+    this.pages.set(title, { pageid: old?.pageid ?? this.nextId++, revid, content, categories });
+    this.record({ type: old ? "edit" : "new", title, revid });
+  }
+
+  /** Creates a redirect, or points an existing page or redirect somewhere else. */
+  redirect(title: string, target: string) {
+    const old = this.pages.get(title);
+    const revid = this.nextRev++;
+    this.pages.set(title, { pageid: old?.pageid ?? this.nextId++, revid, content: `#REDIRECT [[${target}]]`, categories: [], target });
+    this.record({ type: old ? "edit" : "new", title, revid, redirect: true });
+  }
+
+  /** Moves a page, leaving a redirect behind as the wiki does by default. */
+  move(from: string, to: string, leaveRedirect = true) {
+    const page = this.pages.get(from)!;
+    this.pages.delete(from);
+    // A move adds a null revision to the moved page.
+    this.pages.set(to, { ...page, revid: this.nextRev++ });
+    this.record({ type: "log", title: from, revid: 0, logparams: { target_title: to } });
+    if (leaveRedirect) this.pages.set(from, { pageid: this.nextId++, revid: this.nextRev++, content: `#REDIRECT [[${to}]]`, categories: [], target: to });
+  }
+
+  delete(title: string) {
+    this.pages.delete(title);
+    this.record({ type: "log", title, revid: 0 });
+  }
+
+  private latest() {
+    return Math.max(0, ...[...this.pages.values()].map((p) => p.revid));
+  }
+
+  private full(title: string): ApiPage {
+    const p = this.pages.get(title)!;
+    const redirects = [...this.pages].filter(([, r]) => r.target === title).map(([t]) => ({ title: t }));
+    return {
+      pageid: p.pageid, title,
+      revisions: [{ revid: p.revid, slots: { main: { content: p.content } } }],
+      ...(p.categories.length ? { categories: p.categories.map((c) => ({ title: `Category:${c}` })) } : {}),
+      ...(redirects.length ? { redirects } : {}),
+    };
+  }
+
+  /** Answers one api.php query, as much of the API as the sync uses. */
+  answer(q: URLSearchParams): unknown {
+    if (q.get("list") === "recentchanges") {
+      if (q.get("rclimit") === "1") return { query: { recentchanges: [{ revid: this.latest() }] } };
+      const since = q.get("rcend")!;
+      const recent = this.changes.filter((c) => c.timestamp >= since).reverse();
+      return { query: { recentchanges: recent } };
+    }
+    if (q.get("meta") === "siteinfo") return { query: { statistics: { articles: this.pages.size } } };
+
+    if (q.get("generator") === "allpages") {
+      const titles = [...this.pages.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      if (q.get("prop") === "info") {
+        // Comparing every page's revision: redirects included, no content.
+        const pages = titles.map((t) => {
+          const p = this.pages.get(t)!;
+          return { pageid: p.pageid, title: t, lastrevid: p.revid, ...(p.target ? { redirect: true } : {}) };
+        });
+        return { batchcomplete: true, query: { pages } };
+      }
+      // The full download: content pages only, 50 at a time.
+      const content = titles.filter((t) => !this.pages.get(t)!.target);
+      const from = q.get("gapcontinue");
+      const start = from ? content.indexOf(from) : 0;
+      const limit = Number(q.get("gaplimit"));
+      const next = content[start + limit];
+      return {
+        batchcomplete: true,
+        query: { pages: content.slice(start, start + limit).map((t) => this.full(t)) },
+        ...(next ? { continue: { gapcontinue: next, continue: "gapcontinue||" } } : {}),
+      };
+    }
+
+    if (q.get("prop") === "imageinfo") {
+      const pages = q.get("titles")!.split("|").map((title) => {
+        const content = this.files.get(title.replace(/^File:/, ""));
+        if (content === undefined) return { title, missing: true };
+        const url = `https://oldschool.runescape.wiki/images/${encodeURIComponent(title.replace(/^File:/, ""))}`;
+        return { title, imageinfo: [{ url, sha1: createHash("sha1").update(content).digest("hex") }] };
+      });
+      return { batchcomplete: true, query: { pages } };
+    }
+
+    if (q.has("titles")) {
+      if (this.failIn !== undefined && --this.failIn <= 0) {
+        this.failIn = undefined;
+        return null;
+      }
+      const out = new Map<string, ApiPage>();
+      for (const title of q.get("titles")!.split("|")) {
+        const p = this.pages.get(title);
+        // redirects=1 swaps a redirect for the page it points to.
+        const resolved = p?.target && q.get("redirects") ? p.target : title;
+        if (!this.pages.has(resolved)) out.set(resolved, { title: resolved, missing: true });
+        else out.set(resolved, this.full(resolved));
+      }
+      return { batchcomplete: true, query: { pages: [...out.values()] } };
+    }
+    throw new Error(`The fake wiki can't answer ${q}`);
+  }
+}
+
+/** Points `globalThis.fetch` at this fake wiki, for api.php queries and File: image downloads. */
+export function installFakeFetch(wiki: FakeWiki): void {
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.pathname.startsWith("/images/")) {
+      const name = decodeURIComponent(url.pathname.slice("/images/".length));
+      const content = wiki.files.get(name);
+      if (content === undefined) return new Response("no such file", { status: 404 });
+      wiki.downloads.push(name);
+      return new Response(content);
+    }
+    const body = wiki.answer(url.searchParams);
+    return body === null ? new Response("injected failure", { status: 400 }) : Response.json(body);
+  }) as typeof fetch;
+}
+
+/**
+ * Loads fixtureEntries() and `fillers` filler items into a fresh FakeWiki, then clears its change
+ * log: the copy starts from a full download, so these pages needn't show up as recent changes.
+ */
+export function loadFixtureWiki(wiki: FakeWiki, fillers = FIXTURE_FILLERS): void {
+  for (const e of fixtureEntries()) {
+    if (e.type === "page") wiki.set(e.title, e.content, e.categories);
+    else if (e.type === "redirect") wiki.redirect(e.title, e.target);
+    else wiki.files.set(e.title, e.content);
+  }
+  for (let n = 1; n <= fillers; n++) wiki.set(fillerTitle(n), fillerContent(n), ["Fishing"]);
+  wiki.changes = [];
+}
