@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
 use planner_wiki::{
-    db_path, query_wiki_db, MoneyMakerRequirement, MoneyMakerRow, PlayerQuests, QueryJob, QueryPlayer, QueryResult,
+    MoneyMakerRequirement, MoneyMakerRow, PlayerQuests, QueryJob, QueryPlayer, QueryResult,
+    db_path, query_wiki_db, query_wiki_db_with_timeout,
 };
 
 #[derive(Deserialize)]
@@ -104,8 +105,24 @@ impl From<GeneratedMoneyMaker> for MoneyMakerRow {
             other_requirements: g.other_requirements,
             missing: g.missing,
             obsolete: g.obsolete,
-            skills: g.skills.into_iter().map(|r| MoneyMakerRequirement { name: r.name, level: r.level, optional: r.optional }).collect(),
-            quests: g.quests.into_iter().map(|r| MoneyMakerRequirement { name: r.name, level: r.level, optional: r.optional }).collect(),
+            skills: g
+                .skills
+                .into_iter()
+                .map(|r| MoneyMakerRequirement {
+                    name: r.name,
+                    level: r.level,
+                    optional: r.optional,
+                })
+                .collect(),
+            quests: g
+                .quests
+                .into_iter()
+                .map(|r| MoneyMakerRequirement {
+                    name: r.name,
+                    level: r.level,
+                    optional: r.optional,
+                })
+                .collect(),
         }
     }
 }
@@ -134,7 +151,11 @@ impl From<GeneratedPlayer> for QueryPlayer {
             combat_level: g.combat_level,
             total_level: g.total_level,
             levels: g.levels,
-            quests: g.quests.map(|q| PlayerQuests { completed: q.completed, in_progress: q.in_progress, not_started: q.not_started }),
+            quests: g.quests.map(|q| PlayerQuests {
+                completed: q.completed,
+                in_progress: q.in_progress,
+                not_started: q.not_started,
+            }),
             diaries: g.diaries,
         }
     }
@@ -143,8 +164,17 @@ impl From<GeneratedPlayer> for QueryPlayer {
 #[derive(Serialize)]
 #[serde(untagged)]
 enum OutRow {
-    Ok { columns: Vec<String>, rows: Vec<Vec<Json>>, #[serde(rename = "rowCount")] row_count: usize, more: bool, truncated: bool },
-    Err { error: String },
+    Ok {
+        columns: Vec<String>,
+        rows: Vec<Vec<Json>>,
+        #[serde(rename = "rowCount")]
+        row_count: usize,
+        more: bool,
+        truncated: bool,
+    },
+    Err {
+        error: String,
+    },
 }
 
 fn main() {
@@ -153,11 +183,13 @@ fn main() {
     let runs: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(1);
 
     let parity_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("parity");
-    let queries: Vec<QuerySpec> = serde_json::from_str::<Vec<QuerySpecRaw>>(&std::fs::read_to_string(parity_dir.join("queries.json")).unwrap())
-        .unwrap()
-        .into_iter()
-        .map(QuerySpec::from)
-        .collect();
+    let queries: Vec<QuerySpec> = serde_json::from_str::<Vec<QuerySpecRaw>>(
+        &std::fs::read_to_string(parity_dir.join("queries.json")).unwrap(),
+    )
+    .unwrap()
+    .into_iter()
+    .map(QuerySpec::from)
+    .collect();
     let money_makers: Vec<MoneyMakerRow> = serde_json::from_str::<Vec<GeneratedMoneyMaker>>(
         &std::fs::read_to_string(parity_dir.join("money-makers.generated.json")).unwrap(),
     )
@@ -165,9 +197,11 @@ fn main() {
     .into_iter()
     .map(MoneyMakerRow::from)
     .collect();
-    let player: QueryPlayer = serde_json::from_str::<GeneratedPlayer>(&std::fs::read_to_string(parity_dir.join("query-player.generated.json")).unwrap())
-        .unwrap()
-        .into();
+    let player: QueryPlayer = serde_json::from_str::<GeneratedPlayer>(
+        &std::fs::read_to_string(parity_dir.join("query-player.generated.json")).unwrap(),
+    )
+    .unwrap()
+    .into();
 
     let file = db_path(&dir);
     let mut results: BTreeMap<String, OutRow> = BTreeMap::new();
@@ -181,27 +215,65 @@ fn main() {
             let job = QueryJob {
                 file: file.clone(),
                 sql: q.sql.clone(),
-                player: if q.uses_player { Some(player.clone()) } else { None },
-                money_makers: if q.uses_money_makers { Some(money_makers.clone()) } else { None },
+                player: if q.uses_player {
+                    Some(player.clone())
+                } else {
+                    None
+                },
+                money_makers: if q.uses_money_makers {
+                    Some(money_makers.clone())
+                } else {
+                    None
+                },
                 free_to_play: q.free_to_play,
                 max_rows: 200,
             };
             let start = Instant::now();
-            let result = query_wiki_db(job);
+            // Mirrors ts_run.ts: the one deliberately-slow query gets a shorter timeout so the
+            // suite doesn't take 5s on every run; everything else goes through the real
+            // `query_wiki_db` with the production 5s timeout.
+            let result = if q.expect_timeout {
+                query_wiki_db_with_timeout(job, std::time::Duration::from_secs(2))
+            } else {
+                query_wiki_db(job)
+            };
             let ms = start.elapsed().as_secs_f64() * 1000.0;
             timings.get_mut(&q.id).unwrap().push(ms);
             if run == 0 {
                 let out = match result {
-                    QueryResult::Rows { columns, rows, row_count, more, truncated } => OutRow::Ok { columns, rows, row_count, more, truncated },
+                    QueryResult::Rows {
+                        columns,
+                        rows,
+                        row_count,
+                        more,
+                        truncated,
+                    } => OutRow::Ok {
+                        columns,
+                        rows,
+                        row_count,
+                        more,
+                        truncated,
+                    },
                     QueryResult::Error { error } => OutRow::Err { error },
                 };
                 results.insert(q.id.clone(), out);
             }
-            let _ = q.expect_timeout;
         }
     }
 
-    std::fs::write(parity_dir.join("rust-results.json"), serde_json::to_string_pretty(&results).unwrap()).unwrap();
-    std::fs::write(parity_dir.join("rust-timings.json"), serde_json::to_string_pretty(&timings).unwrap()).unwrap();
-    println!("Ran {} queries x {} run(s). Wrote rust-results.json and rust-timings.json.", queries.len(), runs);
+    std::fs::write(
+        parity_dir.join("rust-results.json"),
+        serde_json::to_string_pretty(&results).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        parity_dir.join("rust-timings.json"),
+        serde_json::to_string_pretty(&timings).unwrap(),
+    )
+    .unwrap();
+    println!(
+        "Ran {} queries x {} run(s). Wrote rust-results.json and rust-timings.json.",
+        queries.len(),
+        runs
+    );
 }
