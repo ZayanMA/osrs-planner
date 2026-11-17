@@ -1,8 +1,8 @@
 /**
  * Builds the parity harness's fixture data folder: a small wiki copy (the same fake wiki the
- * backend's own sync test uses, backend/src/wiki/fakeWiki.ts) plus a few chats, plans and
- * tracked quests, written in the exact on-disk shapes backend/src/{chats,plans,quests,settings}.ts
- * read and write.
+ * backend's own sync test and golden-dump tool use, backend/src/wiki/fixtures.ts) plus a few
+ * chats, plans and tracked quests, written in the exact on-disk shapes
+ * backend/src/{chats,plans,quests,settings}.ts read and write.
  *
  * Run directly to build into a folder (defaults to parity/.generated/fixtures/base):
  *   backend/node_modules/.bin/tsx parity/fixtures/build.ts [outDir]
@@ -37,7 +37,7 @@ async function buildWikiCopy(dir: string): Promise<void> {
   // once at import time) is pulled in by any of them — the same ordering backend/src/wiki/test.ts
   // uses for the same reason.
   process.env.DATA_DIR = dir;
-  const { FakeWiki, installFakeFetch, populateFixtureWiki } = await import("../../backend/src/wiki/fakeWiki.js");
+  const { FakeWiki, installFakeFetch, loadFixtureWiki } = await import("../../backend/src/wiki/fixtures.js");
   const { syncWiki } = await import("../../backend/src/wiki/sync.js");
 
   // installFakeFetch replaces globalThis.fetch for the whole process, which the runner (this
@@ -46,7 +46,7 @@ async function buildWikiCopy(dir: string): Promise<void> {
   const realFetch = globalThis.fetch;
   const wiki = new FakeWiki();
   installFakeFetch(wiki);
-  populateFixtureWiki(wiki);
+  loadFixtureWiki(wiki);
   try {
     const result = await syncWiki({ full: true });
     console.log(`  wiki copy: ${result.pages} pages synced into ${path.join(dir, "wiki")}`);
