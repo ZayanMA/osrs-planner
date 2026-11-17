@@ -2,6 +2,7 @@
 //! implements, and the events it emits while answering.
 
 pub mod anthropic;
+pub mod claude_code;
 pub mod ollama;
 
 use crate::tool_api::{ToolResult, ToolRunner, ToolStep};

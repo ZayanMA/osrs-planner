@@ -43,6 +43,9 @@ pub struct Config {
     /// Not validated against [`ProviderId`], matching the TS `as ProviderId` cast.
     pub default_provider: String,
     pub claude_code_model: String,
+    /// Where the `claude` executable is, when it isn't on PATH or in its usual install folder.
+    /// Claude Code mode runs the user's own Claude Code; this app doesn't ship a copy.
+    pub claude_code_path: Option<String>,
     pub anthropic_api_key: Option<String>,
     pub anthropic_model: String,
     pub ollama_url: String,
@@ -169,6 +172,7 @@ pub fn resolve(
     let claude_code_model = non_empty(get("CLAUDE_CODE_MODEL"))
         .unwrap_or("claude-sonnet-5-5")
         .to_string();
+    let claude_code_path = non_empty(get("CLAUDE_CODE_PATH")).map(str::to_string);
     let anthropic_api_key = non_empty(get("ANTHROPIC_API_KEY")).map(str::to_string);
     let anthropic_model = non_empty(get("ANTHROPIC_MODEL"))
         .unwrap_or("claude-sonnet-5-5")
@@ -191,6 +195,7 @@ pub fn resolve(
         user_agent,
         default_provider,
         claude_code_model,
+        claude_code_path,
         anthropic_api_key,
         anthropic_model,
         ollama_url,
@@ -199,8 +204,8 @@ pub fn resolve(
 }
 
 /// `env.FOO || "default"` in TS falls through on `""` too, unlike `??`. `CLAUDE_CODE_MODEL`,
-/// `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` use `||`; everything else uses `??` (empty string
-/// is kept). This helper matches the `||` fields.
+/// `CLAUDE_CODE_PATH`, `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` use `||`; everything else uses
+/// `??` (empty string is kept). This helper matches the `||` fields.
 fn non_empty(value: Option<&str>) -> Option<&str> {
     value.filter(|v| !v.is_empty())
 }
@@ -392,13 +397,18 @@ mod tests {
         let home_dir = Path::new("/home/user");
         let cwd = Path::new("/anywhere");
         let c = resolve(
-            &env(&[("CLAUDE_CODE_MODEL", ""), ("ANTHROPIC_API_KEY", "")]),
+            &env(&[
+                ("CLAUDE_CODE_MODEL", ""),
+                ("CLAUDE_CODE_PATH", ""),
+                ("ANTHROPIC_API_KEY", ""),
+            ]),
             backend_root,
             home_dir,
             cwd,
             None,
         );
         assert_eq!(c.claude_code_model, "claude-sonnet-5-5");
+        assert_eq!(c.claude_code_path, None);
         assert_eq!(c.anthropic_api_key, None);
     }
 

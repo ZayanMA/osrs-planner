@@ -130,6 +130,8 @@ mod tests {
             user_agent: "test-agent".into(),
             default_provider: "claude-code".into(),
             claude_code_model: "claude-sonnet-5-5".into(),
+            // Somewhere no `claude` is, so the providers test doesn't depend on this machine.
+            claude_code_path: Some(data_dir.join("no-claude-here").to_string_lossy().into()),
             anthropic_api_key: None,
             anthropic_model: "claude-sonnet-5-5".into(),
             ollama_url: "http://127.0.0.1:11434".into(),
@@ -237,7 +239,7 @@ mod tests {
         let providers = json["providers"].as_array().unwrap();
         assert_eq!(providers.len(), 3);
         assert_eq!(providers[0]["id"], "claude-code");
-        assert_eq!(providers[0]["ready"], true);
+        assert_eq!(providers[0]["ready"], false);
         assert_eq!(providers[1]["id"], "anthropic-api");
         assert_eq!(providers[1]["ready"], false);
         assert_eq!(providers[2]["id"], "ollama");

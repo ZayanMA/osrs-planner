@@ -24,6 +24,7 @@ fn test_config() -> Config {
         user_agent: "test-agent".into(),
         default_provider: "anthropic-api".into(),
         claude_code_model: "claude-sonnet-5-5".into(),
+        claude_code_path: None,
         anthropic_api_key: Some("test-key".into()),
         anthropic_model: "claude-sonnet-5-5".into(),
         ollama_url: "http://127.0.0.1:11434".into(),
