@@ -28,7 +28,7 @@ struct SettingsResponse {
 
 async fn get_providers(State(state): State<AppState>) -> Result<Response, AppError> {
     let settings = load_settings(&state).await?;
-    Ok(Json(providers_response(&state, &settings)).into_response())
+    Ok(Json(providers_response(&state, &settings).await).into_response())
 }
 
 async fn get_settings(State(state): State<AppState>) -> Result<Response, AppError> {

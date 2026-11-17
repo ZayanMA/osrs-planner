@@ -1,10 +1,13 @@
-//! Port of the `/api/providers` shape from `backend/src/providers/*.ts`. `claude-code` and
-//! `anthropic-api`'s status checks are plain config/settings lookups in the TS code too (no
-//! subprocess or network call), so they're ported exactly rather than stubbed. `ollama`'s check
-//! calls out to the Ollama server, which belongs with the rest of that provider's chat logic in
-//! #89 — stubbed here with a TODO rather than wiring up `reqwest` for a status check alone.
+//! Port of the `/api/providers` shape from `backend/src/providers/*.ts`. `claude-code`'s status
+//! check is a plain config/settings lookup in the TS code too (no subprocess or network call),
+//! so it's ported exactly rather than stubbed. `anthropic-api` and `ollama` now go through the
+//! real providers from `planner-agent` (#89): `AnthropicProvider::status()` is still just a
+//! config/settings lookup like the TS code's, but `OllamaProvider::status()` pings Ollama.
 
 use crate::AppState;
+use planner_agent::providers::Provider;
+use planner_agent::providers::anthropic::AnthropicProvider;
+use planner_agent::providers::ollama::OllamaProvider;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -21,7 +24,7 @@ pub struct ProvidersResponse {
     pub providers: Vec<ProviderStatus>,
 }
 
-pub fn providers_response(
+pub async fn providers_response(
     state: &AppState,
     settings: &planner_core::settings::Settings,
 ) -> ProvidersResponse {
@@ -40,27 +43,23 @@ pub fn providers_response(
         ),
     };
 
-    // Exact port of anthropicApi.ts's status(): no runtime check, just whether a key is set.
+    let anthropic_provider = AnthropicProvider::new(config, state.settings.clone());
+    let anthropic_status = anthropic_provider.status().await;
     let anthropic_api = ProviderStatus {
         id: "anthropic-api",
-        label: "Anthropic API key",
-        ready: config.anthropic_api_key.is_some(),
-        detail: match &config.anthropic_api_key {
-            Some(_) => format!("Pay-per-use API, model {}.", settings.anthropic_model),
-            None => format!(
-                "Set ANTHROPIC_API_KEY in {} to enable.",
-                config.settings_location
-            ),
-        },
+        label: anthropic_provider.label(),
+        ready: anthropic_status.ready,
+        detail: anthropic_status.detail,
     };
 
-    // TODO(#89): ollama.ts's status() pings `{OLLAMA_URL}/api/tags` and checks the configured
-    // model is pulled. That needs the chat provider's HTTP plumbing, so it's stubbed here.
+    let ollama_provider =
+        OllamaProvider::new(config.ollama_url.clone(), config.ollama_model.clone());
+    let ollama_status = ollama_provider.status().await;
     let ollama = ProviderStatus {
         id: "ollama",
-        label: "Local model (Ollama)",
-        ready: false,
-        detail: "Ollama status isn't checked yet (#89).".to_string(),
+        label: ollama_provider.label(),
+        ready: ollama_status.ready,
+        detail: ollama_status.detail,
     };
 
     ProvidersResponse {

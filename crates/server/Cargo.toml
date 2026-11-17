@@ -16,6 +16,7 @@ embed-frontend = ["rust-embed"]
 
 [dependencies]
 planner-core = { path = "../core" }
+planner-agent = { path = "../agent" }
 tokio = { workspace = true }
 axum = { workspace = true }
 serde = { workspace = true }
