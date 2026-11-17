@@ -18,6 +18,7 @@ import { startBackend, type BackendHandle } from "./lib/backend.js";
 import { diffNormalised } from "./lib/compare.js";
 import { freePort } from "./lib/freePort.js";
 import { GENERATED_ROOT, REPO_ROOT } from "./lib/paths.js";
+import { envFor } from "./lib/env.js";
 import { startMockServer, type MockServer } from "./lib/mockServer.js";
 import { REQUESTS, type StepContext } from "./requests.js";
 
@@ -120,21 +121,6 @@ async function checkCrossRead(label: string, command: string, cwd: string, dataD
     await backend?.stop();
   }
   return results;
-}
-
-function envFor(dataDir: string, port: number, mock: MockServer): NodeJS.ProcessEnv {
-  const env = { ...process.env };
-  delete env.OSRS_PLANNER_HOME; // Use DATA_DIR directly, not the desktop app's per-user folder layout.
-  return {
-    ...env,
-    PORT: String(port),
-    HOST: "127.0.0.1",
-    DATA_DIR: dataDir,
-    HISCORES_BASE_URL: mock.bases.hiscores,
-    WIKISYNC_BASE_URL: mock.bases.wikiSync,
-    PRICES_BASE_URL: mock.bases.prices,
-    WIKI_BASE_URL: mock.bases.wiki,
-  };
 }
 
 function printResult(r: RouteResult): void {

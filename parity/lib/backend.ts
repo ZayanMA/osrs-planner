@@ -4,7 +4,7 @@
  * both the parity runner (parity/runner.ts) and the benchmark script (parity/bench.ts).
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 
 export interface BackendHandle {
   label: string;
@@ -32,6 +32,49 @@ export interface StartBackendOptions {
 
 async function sleep(ms: number): Promise<void> {
   await new Promise((r) => setTimeout(r, ms));
+}
+
+/** This pid's own RSS (bytes), from /proc/<pid>/status, or undefined if it's gone or unreadable. */
+async function rssOf(pid: number): Promise<number | undefined> {
+  try {
+    const status = await readFile(`/proc/${pid}/status`, "utf8");
+    const m = /^VmRSS:\s*(\d+)\s*kB/m.exec(status);
+    return m ? Number(m[1]) * 1024 : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** This pid's direct children, by scanning every /proc/<pid>/stat for a matching PPid. */
+async function childrenOf(pid: number): Promise<number[]> {
+  const kids: number[] = [];
+  let entries: string[];
+  try {
+    entries = await readdir("/proc");
+  } catch {
+    return kids;
+  }
+  await Promise.all(entries.filter((e) => /^\d+$/.test(e)).map(async (e) => {
+    try {
+      const stat = await readFile(`/proc/${e}/stat`, "utf8");
+      // Fields are space-separated after the ")" that closes the (possibly space-containing) comm field; PPid is field 4.
+      const afterComm = stat.slice(stat.lastIndexOf(")") + 2);
+      const ppid = Number(afterComm.split(" ")[1]);
+      if (ppid === pid) kids.push(Number(e));
+    } catch {
+      // The process exited between readdir and read; not a child worth counting.
+    }
+  }));
+  return kids;
+}
+
+/** Sums RSS across `pid` and every process descended from it — see rssBytes()'s comment for why. */
+async function rssOfTree(pid: number): Promise<number | undefined> {
+  const own = await rssOf(pid);
+  const kids = await childrenOf(pid);
+  const childTotals = await Promise.all(kids.map(rssOfTree));
+  const total = (own ?? 0) + childTotals.reduce((a: number, b) => a + (b ?? 0), 0);
+  return own === undefined && !childTotals.some((t) => t !== undefined) ? undefined : total;
 }
 
 /** Polls GET /api/wiki (present on every backend, needs no fixture data to answer) until it responds, or throws. */
@@ -85,11 +128,13 @@ export async function startBackend(opts: StartBackendOptions): Promise<BackendHa
   const rssBytes = async (): Promise<number | undefined> => {
     if (proc.pid === undefined || proc.exitCode !== null) return undefined;
     try {
-      // VmRSS is in /proc/<pid>/status on Linux, in kB. Not available on macOS/Windows; benchmarks
-      // there would need a different source (e.g. `ps -o rss=`) — left as a TODO, see README.
-      const status = await readFile(`/proc/${proc.pid}/status`, "utf8");
-      const m = /^VmRSS:\s*(\d+)\s*kB/m.exec(status);
-      return m ? Number(m[1]) * 1024 : undefined;
+      // Reads Linux's /proc; not available on macOS/Windows, where benchmarking would need a
+      // different source (e.g. `ps -o rss=`) — left as a TODO, see README. We spawn with
+      // shell:true so `command` can be an arbitrary string (quotes, flags and all), and tsx's own
+      // bin script re-execs node rather than replacing itself — so proc.pid is a shell, or a thin
+      // wrapper, a couple of forks above the process actually holding the backend's memory. Sum
+      // the whole tree under proc.pid instead of trusting that one pid's own (near-zero) RSS.
+      return await rssOfTree(proc.pid);
     } catch {
       return undefined;
     }
