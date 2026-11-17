@@ -565,3 +565,544 @@ impl WikiDbWriter {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{
+        DropFact, FieldRow, LinkFact, LinkKind, PageFacts, PageRecord, Place, QuestOrderRow,
+        RequirementFact, RequirementKind, SectionRow, SimpleField, TrainingMethodRow,
+    };
+    use std::collections::HashSet;
+
+    fn sample_record(title: &str) -> PageRecord {
+        PageRecord {
+            title: title.to_string(),
+            folder: "monsters".to_string(),
+            url: format!("https://oldschool.runescape.wiki/w/{title}"),
+            summary: "A test monster.".to_string(),
+            infobox: Some("Monster".to_string()),
+            aliases: vec!["Test alias".to_string()],
+            categories: vec!["Test category".to_string()],
+            out_of_date: None,
+            fields: vec![FieldRow {
+                field: "members".to_string(),
+                version: None,
+                value: "Yes".to_string(),
+            }],
+            facts: PageFacts {
+                links: vec![LinkFact {
+                    target: "Other page".to_string(),
+                    kind: LinkKind::Mentions,
+                    depth: None,
+                }],
+                drops: vec![DropFact {
+                    version: None,
+                    item: "Bones".to_string(),
+                    quantity: Some("1".to_string()),
+                    rarity: Some("Always".to_string()),
+                    rate: Some(1.0),
+                }],
+                requirements: vec![RequirementFact {
+                    kind: RequirementKind::Combat,
+                    name: "Combat level".to_string(),
+                    level: 50,
+                    boostable: Some(false),
+                }],
+                fields: vec![SimpleField {
+                    field: "quest points".to_string(),
+                    value: "+2".to_string(),
+                }],
+            },
+            sections: vec![SectionRow {
+                idx: 0,
+                heading: None,
+                path: title.to_string(),
+                level: 0,
+                text: "Intro text.".to_string(),
+                out_of_date: false,
+            }],
+            training_skill: None,
+            training_methods: vec![],
+            quest_order: vec![],
+            places: vec![Place {
+                x: 100,
+                y: 200,
+                plane: 0,
+                map_id: None,
+                version: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn create_sets_schema_version_and_journal_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let writer = WikiDbWriter::create(dir.path()).unwrap();
+        writer.close().unwrap();
+
+        let conn = read_db(&db_path(dir.path())).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let mode: String = conn
+            .pragma_query_value(None, "journal_mode", |r| r.get(0))
+            .unwrap();
+        assert_eq!(mode, "wal");
+    }
+
+    /// `sqlite_master`'s table/index/trigger definitions, captured from a real wiki.db the TS
+    /// `WikiDbWriter` wrote (schema version 7) — see the #83 brief's acceptance criteria that a
+    /// database this crate writes has the same schema. `sections_fts`'s own shadow tables
+    /// (`sections_fts_data` etc.) and `sqlite_stat1` (written by ANALYZE, order/content depends on
+    /// data) are left out since they aren't part of SCHEMA/INDEXES.
+    const EXPECTED_SCHEMA: &[(&str, &str, &str)] = &[
+        (
+            "table",
+            "pages",
+            "CREATE TABLE pages (title TEXT COLLATE NOCASE, folder TEXT, url TEXT, summary TEXT, infobox TEXT, members INTEGER, variant TEXT, out_of_date TEXT)",
+        ),
+        (
+            "table",
+            "aliases",
+            "CREATE TABLE aliases (alias TEXT COLLATE NOCASE, title TEXT COLLATE NOCASE)",
+        ),
+        (
+            "table",
+            "fields",
+            "CREATE TABLE fields (title TEXT COLLATE NOCASE, field TEXT COLLATE NOCASE, version TEXT, value TEXT, num REAL)",
+        ),
+        (
+            "table",
+            "categories",
+            "CREATE TABLE categories (title TEXT COLLATE NOCASE, category TEXT COLLATE NOCASE)",
+        ),
+        (
+            "table",
+            "links",
+            "CREATE TABLE links (source TEXT COLLATE NOCASE, target TEXT COLLATE NOCASE, kind TEXT, depth INTEGER)",
+        ),
+        (
+            "table",
+            "drops",
+            "CREATE TABLE drops (monster TEXT COLLATE NOCASE, version TEXT, item TEXT COLLATE NOCASE, quantity TEXT, rarity TEXT, rate REAL)",
+        ),
+        (
+            "table",
+            "requirements",
+            "CREATE TABLE requirements (title TEXT COLLATE NOCASE, type TEXT, name TEXT COLLATE NOCASE, level INTEGER, boostable INTEGER)",
+        ),
+        (
+            "table",
+            "sections",
+            "CREATE TABLE sections (id INTEGER PRIMARY KEY, title TEXT COLLATE NOCASE, idx INTEGER, heading TEXT, path TEXT, level INTEGER, chars INTEGER, text TEXT, out_of_date INTEGER)",
+        ),
+        (
+            "table",
+            "sections_fts",
+            "CREATE VIRTUAL TABLE sections_fts USING fts5(title, path, text, content='sections', content_rowid='id', tokenize='porter unicode61')",
+        ),
+        (
+            "table",
+            "training_methods",
+            "CREATE TABLE training_methods (guide TEXT COLLATE NOCASE, skill TEXT COLLATE NOCASE, section TEXT, method TEXT, levels TEXT, min_level INTEGER, max_level INTEGER, xp_per_hour TEXT, xp_rate INTEGER, details TEXT, out_of_date INTEGER)",
+        ),
+        (
+            "table",
+            "quest_order",
+            "CREATE TABLE quest_order (position INTEGER, quest TEXT COLLATE NOCASE, quest_points INTEGER, notes TEXT, location TEXT)",
+        ),
+        (
+            "table",
+            "places",
+            "CREATE TABLE places (title TEXT COLLATE NOCASE, version TEXT, x INTEGER, y INTEGER, plane INTEGER, map_id INTEGER)",
+        ),
+        (
+            "index",
+            "pages_title_exact",
+            "CREATE UNIQUE INDEX pages_title_exact ON pages(title COLLATE BINARY)",
+        ),
+        (
+            "index",
+            "pages_title",
+            "CREATE INDEX pages_title ON pages(title)",
+        ),
+        (
+            "index",
+            "pages_folder",
+            "CREATE INDEX pages_folder ON pages(folder)",
+        ),
+        (
+            "index",
+            "aliases_alias",
+            "CREATE INDEX aliases_alias ON aliases(alias)",
+        ),
+        (
+            "index",
+            "fields_title",
+            "CREATE INDEX fields_title ON fields(title)",
+        ),
+        (
+            "index",
+            "fields_field",
+            "CREATE INDEX fields_field ON fields(field, num)",
+        ),
+        (
+            "index",
+            "categories_title",
+            "CREATE INDEX categories_title ON categories(title)",
+        ),
+        (
+            "index",
+            "categories_category",
+            "CREATE INDEX categories_category ON categories(category)",
+        ),
+        (
+            "index",
+            "links_source",
+            "CREATE INDEX links_source ON links(source, kind)",
+        ),
+        (
+            "index",
+            "links_target",
+            "CREATE INDEX links_target ON links(target, kind)",
+        ),
+        (
+            "index",
+            "drops_monster",
+            "CREATE INDEX drops_monster ON drops(monster)",
+        ),
+        (
+            "index",
+            "drops_item",
+            "CREATE INDEX drops_item ON drops(item)",
+        ),
+        (
+            "index",
+            "requirements_title",
+            "CREATE INDEX requirements_title ON requirements(title)",
+        ),
+        (
+            "index",
+            "sections_title",
+            "CREATE INDEX sections_title ON sections(title, idx)",
+        ),
+        (
+            "index",
+            "training_methods_skill",
+            "CREATE INDEX training_methods_skill ON training_methods(skill, min_level)",
+        ),
+        (
+            "index",
+            "training_methods_guide",
+            "CREATE INDEX training_methods_guide ON training_methods(guide)",
+        ),
+        (
+            "index",
+            "quest_order_position",
+            "CREATE INDEX quest_order_position ON quest_order(position)",
+        ),
+        (
+            "index",
+            "places_title",
+            "CREATE INDEX places_title ON places(title)",
+        ),
+        (
+            "trigger",
+            "sections_insert",
+            "CREATE TRIGGER sections_insert AFTER INSERT ON sections BEGIN\n  INSERT INTO sections_fts(rowid, title, path, text) VALUES (new.id, new.title, new.path, new.text);\nEND",
+        ),
+        (
+            "trigger",
+            "sections_delete",
+            "CREATE TRIGGER sections_delete AFTER DELETE ON sections BEGIN\n  INSERT INTO sections_fts(sections_fts, rowid, title, path, text) VALUES ('delete', old.id, old.title, old.path, old.text);\nEND",
+        ),
+    ];
+
+    #[test]
+    fn schema_matches_ts_writer_byte_for_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let writer = WikiDbWriter::create(dir.path()).unwrap();
+        writer.close().unwrap();
+
+        let conn = read_db(&db_path(dir.path())).unwrap();
+        for (kind, name, sql) in EXPECTED_SCHEMA {
+            let got: String = conn
+                .query_row(
+                    "SELECT sql FROM sqlite_master WHERE type = ?1 AND name = ?2",
+                    [kind, name],
+                    |r| r.get(0),
+                )
+                .unwrap_or_else(|e| panic!("missing {kind} {name}: {e}"));
+            assert_eq!(&got, sql, "schema mismatch for {kind} {name}");
+        }
+    }
+
+    #[test]
+    fn write_then_read_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = WikiDbWriter::create(dir.path()).unwrap();
+        writer.write(&sample_record("Giant rat")).unwrap();
+        writer.commit().unwrap();
+        writer.close().unwrap();
+
+        let conn = read_db(&db_path(dir.path())).unwrap();
+        let (folder, members, out_of_date): (String, i64, Option<String>) = conn
+            .query_row(
+                "SELECT folder, members, out_of_date FROM pages WHERE title = 'Giant rat'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(folder, "monsters");
+        assert_eq!(members, 1);
+        assert_eq!(out_of_date, None);
+
+        let field_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM fields WHERE title = 'Giant rat'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        // "members" (from `fields`) + "quest points" (from `facts.fields`).
+        assert_eq!(field_count, 2);
+
+        let num: Option<f64> = conn
+            .query_row(
+                "SELECT num FROM fields WHERE title = 'Giant rat' AND field = 'quest points'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(num, Some(2.0));
+
+        let drop_item: String = conn
+            .query_row(
+                "SELECT item FROM drops WHERE monster = 'Giant rat'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(drop_item, "Bones");
+
+        // Full-text index kept in step with sections via the trigger.
+        let fts_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sections_fts WHERE sections_fts MATCH 'Intro'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(fts_count, 1);
+
+        // Case-insensitive alias lookup (COLLATE NOCASE on the column).
+        let alias_title: String = conn
+            .query_row(
+                "SELECT title FROM aliases WHERE alias = 'TEST ALIAS'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(alias_title, "Giant rat");
+    }
+
+    #[test]
+    fn remove_deletes_exact_title_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = WikiDbWriter::create(dir.path()).unwrap();
+        writer.write(&sample_record("Fishing trawler")).unwrap();
+        writer.commit().unwrap();
+        // A page moved from "Fishing trawler" to "Fishing Trawler": write the new title, then
+        // remove the old one by its exact (BINARY) spelling. The NOCASE index would otherwise
+        // find — and a naive delete would remove — both.
+        writer.write(&sample_record("Fishing Trawler")).unwrap();
+        writer.remove("Fishing trawler").unwrap();
+        writer.commit().unwrap();
+        writer.close().unwrap();
+
+        let conn = read_db(&db_path(dir.path())).unwrap();
+        let remaining: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pages WHERE title = 'Fishing Trawler' COLLATE BINARY",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(remaining, 1);
+        let gone: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pages WHERE title = 'Fishing trawler' COLLATE BINARY",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(gone, 0);
+    }
+
+    #[test]
+    fn close_resolves_redirect_links_to_the_page_they_point_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = WikiDbWriter::create(dir.path()).unwrap();
+        // "DS2" is a redirect (an alias) of "Dragon Slayer II": a link written as "DS2" should
+        // end up pointing at "Dragon Slayer II" after close() resolves it.
+        let mut quest = sample_record("Some quest");
+        quest.facts.links = vec![LinkFact {
+            target: "DS2".to_string(),
+            kind: LinkKind::Requires,
+            depth: Some(1),
+        }];
+        writer.write(&quest).unwrap();
+        let mut target = sample_record("Dragon Slayer II");
+        target.aliases = vec!["DS2".to_string()];
+        writer.write(&target).unwrap();
+        writer.commit().unwrap();
+        writer.close().unwrap();
+
+        let conn = read_db(&db_path(dir.path())).unwrap();
+        let resolved: String = conn
+            .query_row(
+                "SELECT target FROM links WHERE source = 'Some quest'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(resolved, "Dragon Slayer II");
+    }
+
+    #[test]
+    fn db_is_current_checks_schema_version() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!db_is_current(dir.path()), "no file yet");
+        let writer = WikiDbWriter::create(dir.path()).unwrap();
+        writer.close().unwrap();
+        assert!(db_is_current(dir.path()));
+    }
+
+    #[test]
+    fn places_from_keeps_first_point_per_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = WikiDbWriter::create(dir.path()).unwrap();
+        let mut record = sample_record("Varrock");
+        record.places = vec![
+            Place {
+                x: 1,
+                y: 1,
+                plane: 0,
+                map_id: None,
+                version: Some("v1".to_string()),
+            },
+            Place {
+                x: 2,
+                y: 2,
+                plane: 0,
+                map_id: None,
+                version: Some("v2".to_string()),
+            },
+        ];
+        writer.write(&record).unwrap();
+        writer.commit().unwrap();
+        writer.close().unwrap();
+
+        let places = places_from(dir.path()).unwrap();
+        let (title, point) = places.iter().find(|(t, _)| t == "Varrock").unwrap();
+        assert_eq!(title, "Varrock");
+        assert_eq!(point.x, 1);
+    }
+
+    #[test]
+    fn finalize_full_rebuild_swaps_the_file_in_and_clears_old_sidecars() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().join("wiki.db");
+        std::fs::write(&live, b"old").unwrap();
+        std::fs::write(with_suffix(&live, "-wal"), b"stale wal").unwrap();
+        let new_db = dir.path().join("wiki.db.new");
+        std::fs::write(&new_db, b"new").unwrap();
+
+        finalize_full_rebuild(&new_db, &live).unwrap();
+
+        assert_eq!(std::fs::read(&live).unwrap(), b"new");
+        assert!(!with_suffix(&live, "-wal").exists());
+        assert!(!new_db.exists());
+    }
+
+    #[test]
+    fn variant_of_detects_last_man_standing_and_beta() {
+        let mut cats = HashSet::new();
+        cats.insert("Last Man Standing".to_string());
+        assert_eq!(
+            variant_of("Ultor ring (Last Man Standing)", &cats),
+            Some("Last Man Standing".to_string())
+        );
+
+        let empty = HashSet::new();
+        assert_eq!(
+            variant_of("Some item (beta)", &empty),
+            Some("beta".to_string())
+        );
+        assert_eq!(
+            variant_of("Some item (Deadman)", &empty),
+            Some("Deadman".to_string())
+        );
+        assert_eq!(variant_of("Ordinary item", &empty), None);
+    }
+
+    #[test]
+    fn number_in_extracts_the_first_number() {
+        assert_eq!(number_in("+12"), Some(12.0));
+        assert_eq!(number_in("1,020"), Some(1020.0));
+        assert_eq!(number_in("30 (Magic), 32 (Ranged)"), Some(30.0));
+        assert_eq!(number_in("none"), None);
+    }
+
+    #[test]
+    fn training_methods_and_quest_order_only_write_when_expected() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = WikiDbWriter::create(dir.path()).unwrap();
+        let mut guide = sample_record("Free-to-play Fishing training");
+        guide.training_skill = Some("Fishing".to_string());
+        guide.training_methods = vec![TrainingMethodRow {
+            section: "Shrimp".to_string(),
+            method: "Net fishing".to_string(),
+            levels: "1-20".to_string(),
+            min_level: 1,
+            max_level: 20,
+            xp_per_hour: "10,000-20,000".to_string(),
+            xp_rate: 15000,
+            details: "At a fishing spot.".to_string(),
+            out_of_date: false,
+        }];
+        writer.write(&guide).unwrap();
+
+        let mut quest_guide = sample_record(QUEST_GUIDE);
+        quest_guide.quest_order = vec![QuestOrderRow {
+            position: 1,
+            quest: "Cook's Assistant".to_string(),
+            quest_points: 1,
+            notes: "".to_string(),
+            location: "Lumbridge".to_string(),
+        }];
+        writer.write(&quest_guide).unwrap();
+        writer.commit().unwrap();
+        writer.close().unwrap();
+
+        let conn = read_db(&db_path(dir.path())).unwrap();
+        let skill: String = conn
+            .query_row(
+                "SELECT skill FROM training_methods WHERE guide = 'Free-to-play Fishing training'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(skill, "Fishing");
+        let quest: String = conn
+            .query_row(
+                "SELECT quest FROM quest_order WHERE position = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(quest, "Cook's Assistant");
+    }
+}

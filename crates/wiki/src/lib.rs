@@ -21,6 +21,7 @@ pub use error::{Result, WikiDbError};
 pub use f2p::FREE_TO_PLAY_VIEWS;
 pub use pool::{PooledConnection, ReadPool};
 pub use query::{
-    QueryJob, QueryResult, database_available, mentions_money_makers, query_wiki_db, simple_job,
+    QueryJob, QueryResult, database_available, mentions_money_makers, query_wiki_db,
+    query_wiki_db_with_timeout, simple_job,
 };
 pub use types::*;

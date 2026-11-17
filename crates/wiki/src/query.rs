@@ -100,6 +100,17 @@ pub fn mentions_money_makers(sql: &str) -> bool {
     RE.is_match(sql)
 }
 
+/// Plain number-to-string formatting of a whole or fractional second count, matching JS's
+/// `${n}` (`5` not `5.0`, `0.2` not `0.2000000000000001`).
+fn format_secs(secs: f64) -> String {
+    if secs == secs.trunc() {
+        format!("{}", secs as i64)
+    } else {
+        let s = format!("{secs}");
+        s
+    }
+}
+
 fn value_to_json(v: ValueRef<'_>) -> Json {
     match v {
         ValueRef::Null => Json::Null,
@@ -335,7 +346,11 @@ pub fn run_with_timeout(
         Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == ErrorCode::OperationInterrupted => {
             Err(format!(
                 "The query took longer than {}s and was stopped. Narrow it, add LIMIT, or bound recursive queries.",
-                timeout.as_secs()
+                // Matches the TS message's `${timeoutMs / 1000}`: plain JS number-to-string, so
+                // 5000ms reads "5s" (the only value production code ever uses) and a fractional
+                // one (only possible via `query_wiki_db_with_timeout`, used by the parity harness)
+                // reads "0.2s" rather than Rust's default `Duration` formatting.
+                format_secs(timeout.as_secs_f64())
             ))
         }
         Err(e) => Err(e.to_string()),
@@ -345,12 +360,20 @@ pub fn run_with_timeout(
 /// Port of `queryWikiDb` in `query.ts`: validates the SQL, runs it with the 5s timeout, and cuts
 /// the result to `MAX_ROWS`/`MAX_CHARS`, at whole rows.
 pub fn query_wiki_db(job: QueryJob) -> QueryResult {
+    query_wiki_db_with_timeout(job, TIMEOUT)
+}
+
+/// Same as `query_wiki_db`, but with a caller-chosen timeout instead of the real 5s — only for the
+/// parity harness (`examples/parity_runner.rs`), which needs a short timeout on its one
+/// deliberately-slow query so the suite doesn't take 5s on every run; `ts_run.ts` does the same
+/// via `runInWorker(job, timeoutMs)` directly. Production code should always use `query_wiki_db`.
+pub fn query_wiki_db_with_timeout(job: QueryJob, timeout: Duration) -> QueryResult {
     let statement = match validated_statement(&job.sql) {
         Ok(s) => s,
         Err(error) => return QueryResult::Error { error },
     };
 
-    let (columns, rows, more) = match run_with_timeout(&job, &statement, TIMEOUT) {
+    let (columns, rows, more) = match run_with_timeout(&job, &statement, timeout) {
         Ok(r) => r,
         Err(error) => return QueryResult::Error { error },
     };
@@ -388,5 +411,280 @@ pub fn simple_job(file: PathBuf, sql: impl Into<String>, free_to_play: bool) -> 
         money_makers: None,
         free_to_play,
         max_rows: MAX_ROWS,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::WikiDbWriter;
+    use crate::types::{FieldRow, MoneyMakerRequirement, PageFacts, PageRecord, PlayerQuests};
+
+    fn empty_db() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = WikiDbWriter::create(dir.path()).unwrap();
+        writer
+            .write(&PageRecord {
+                title: "Varrock".to_string(),
+                folder: "locations".to_string(),
+                url: "https://oldschool.runescape.wiki/w/Varrock".to_string(),
+                summary: "A city.".to_string(),
+                fields: vec![FieldRow {
+                    field: "members".to_string(),
+                    version: None,
+                    value: "No".to_string(),
+                }],
+                facts: PageFacts::default(),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut members_page = PageRecord {
+            title: "Members zone".to_string(),
+            folder: "locations".to_string(),
+            ..Default::default()
+        };
+        members_page.fields = vec![FieldRow {
+            field: "members".to_string(),
+            version: None,
+            value: "Yes".to_string(),
+        }];
+        writer.write(&members_page).unwrap();
+        writer.commit().unwrap();
+        writer.close().unwrap();
+        dir
+    }
+
+    fn job(dir: &tempfile::TempDir, sql: &str) -> QueryJob {
+        simple_job(db_path_for(dir), sql, false)
+    }
+
+    fn db_path_for(dir: &tempfile::TempDir) -> PathBuf {
+        crate::db::db_path(dir.path())
+    }
+
+    #[test]
+    fn rejects_non_select_statements() {
+        let dir = empty_db();
+        match query_wiki_db(job(&dir, "DELETE FROM pages")) {
+            QueryResult::Error { error } => assert_eq!(
+                error,
+                "Only a single SELECT (or WITH ... SELECT) query is allowed."
+            ),
+            _ => panic!("expected an error"),
+        }
+    }
+
+    #[test]
+    fn rejects_multiple_statements() {
+        let dir = empty_db();
+        match query_wiki_db(job(&dir, "SELECT 1; SELECT 2")) {
+            QueryResult::Error { error } => assert_eq!(error, "Only one statement per query."),
+            _ => panic!("expected an error"),
+        }
+    }
+
+    #[test]
+    fn rejects_attach_and_pragma_outside_strings() {
+        let dir = empty_db();
+        match query_wiki_db(job(
+            &dir,
+            "SELECT title FROM pages -- let's attach more context",
+        )) {
+            QueryResult::Error { error } => assert_eq!(error, "ATTACH and PRAGMA aren't allowed."),
+            _ => panic!("expected an error"),
+        }
+        match query_wiki_db(job(&dir, "PRAGMA journal_mode")) {
+            QueryResult::Error { error } => assert_eq!(
+                error,
+                "Only a single SELECT (or WITH ... SELECT) query is allowed."
+            ),
+            _ => panic!("expected an error"),
+        }
+    }
+
+    #[test]
+    fn allows_the_word_pragma_inside_a_string_literal() {
+        let dir = empty_db();
+        match query_wiki_db(job(&dir, "SELECT 'pragma store' AS note")) {
+            QueryResult::Rows { rows, .. } => {
+                assert_eq!(rows, vec![vec![Json::String("pragma store".to_string())]])
+            }
+            QueryResult::Error { error } => panic!("unexpected error: {error}"),
+        }
+    }
+
+    #[test]
+    fn allows_with_select_and_strips_trailing_semicolon() {
+        let dir = empty_db();
+        match query_wiki_db(job(&dir, "SELECT 1;")) {
+            QueryResult::Rows { rows, .. } => assert_eq!(rows, vec![vec![Json::Number(1.into())]]),
+            QueryResult::Error { error } => panic!("unexpected error: {error}"),
+        }
+        match query_wiki_db(job(&dir, "WITH x AS (SELECT 1) SELECT * FROM x")) {
+            QueryResult::Rows { rows, .. } => assert_eq!(rows, vec![vec![Json::Number(1.into())]]),
+            QueryResult::Error { error } => panic!("unexpected error: {error}"),
+        }
+    }
+
+    #[test]
+    fn times_out_an_unbounded_recursive_query() {
+        let dir = empty_db();
+        let sql = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT COUNT(*) FROM c WHERE x < 100000000000";
+        match query_wiki_db_with_timeout(job(&dir, sql), Duration::from_millis(200)) {
+            QueryResult::Error { error } => {
+                assert_eq!(
+                    error,
+                    "The query took longer than 0.2s and was stopped. Narrow it, add LIMIT, or bound recursive queries."
+                );
+            }
+            QueryResult::Rows { .. } => panic!("expected a timeout"),
+        }
+    }
+
+    #[test]
+    fn free_to_play_view_hides_members_pages() {
+        let dir = empty_db();
+        let mut j = job(&dir, "SELECT COUNT(*) AS n FROM pages");
+        j.free_to_play = true;
+        match query_wiki_db(j) {
+            QueryResult::Rows { rows, .. } => assert_eq!(rows, vec![vec![Json::Number(1.into())]]),
+            QueryResult::Error { error } => panic!("unexpected error: {error}"),
+        }
+    }
+
+    #[test]
+    fn player_temp_tables_are_queryable() {
+        let dir = empty_db();
+        let mut j = job(
+            &dir,
+            "SELECT skill, level FROM player_skills ORDER BY skill",
+        );
+        j.player = Some(QueryPlayer {
+            username: "Test".to_string(),
+            combat_level: 50,
+            total_level: 500,
+            levels: vec![("Attack".to_string(), 40), ("Magic".to_string(), 30)],
+            quests: Some(PlayerQuests {
+                completed: vec!["Cook's Assistant".to_string()],
+                in_progress: vec![],
+                not_started: vec![],
+            }),
+            diaries: vec![],
+        });
+        match query_wiki_db(j) {
+            QueryResult::Rows { rows, .. } => {
+                assert_eq!(
+                    rows,
+                    vec![
+                        vec![Json::String("Attack".to_string()), Json::Number(40.into())],
+                        vec![Json::String("Magic".to_string()), Json::Number(30.into())]
+                    ]
+                );
+            }
+            QueryResult::Error { error } => panic!("unexpected error: {error}"),
+        }
+    }
+
+    #[test]
+    fn money_maker_tables_route_by_members_and_obsolete() {
+        let dir = empty_db();
+        let rows = vec![
+            MoneyMakerRow {
+                page: "Obsolete guide".to_string(),
+                url: "https://example.com".to_string(),
+                activity: "x".to_string(),
+                category: "x".to_string(),
+                members: false,
+                intensity: None,
+                profit_per_hour: Some(1),
+                recurring: false,
+                profit_per_run: None,
+                run_minutes: None,
+                recurrence: None,
+                requirements: None,
+                other_requirements: None,
+                missing: None,
+                obsolete: Some("too low".to_string()),
+                skills: vec![MoneyMakerRequirement {
+                    name: "Fishing".to_string(),
+                    level: Some(1),
+                    optional: false,
+                }],
+                quests: vec![],
+            },
+            MoneyMakerRow {
+                page: "Good guide".to_string(),
+                url: "https://example.com".to_string(),
+                activity: "x".to_string(),
+                category: "x".to_string(),
+                members: false,
+                intensity: None,
+                profit_per_hour: Some(100_000),
+                recurring: false,
+                profit_per_run: None,
+                run_minutes: None,
+                recurrence: None,
+                requirements: None,
+                other_requirements: None,
+                missing: None,
+                obsolete: None,
+                skills: vec![],
+                quests: vec![],
+            },
+        ];
+        let mut j = job(
+            &dir,
+            "SELECT page FROM money_makers UNION ALL SELECT page FROM obsolete_money_makers ORDER BY page",
+        );
+        j.money_makers = Some(rows);
+        match query_wiki_db(j) {
+            QueryResult::Rows { rows, .. } => {
+                assert_eq!(
+                    rows,
+                    vec![
+                        vec![Json::String("Good guide".to_string())],
+                        vec![Json::String("Obsolete guide".to_string())]
+                    ]
+                );
+            }
+            QueryResult::Error { error } => panic!("unexpected error: {error}"),
+        }
+    }
+
+    #[test]
+    fn truncates_at_max_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = WikiDbWriter::create(dir.path()).unwrap();
+        for i in 0..5 {
+            writer
+                .write(&PageRecord {
+                    title: format!("Page {i}"),
+                    folder: "x".to_string(),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        writer.commit().unwrap();
+        writer.close().unwrap();
+
+        let mut j = simple_job(
+            crate::db::db_path(dir.path()),
+            "SELECT title FROM pages ORDER BY title",
+            false,
+        );
+        j.max_rows = 2;
+        match query_wiki_db(j) {
+            QueryResult::Rows {
+                rows,
+                more,
+                row_count,
+                ..
+            } => {
+                assert_eq!(row_count, 2);
+                assert_eq!(rows.len(), 2);
+                assert!(more);
+            }
+            QueryResult::Error { error } => panic!("unexpected error: {error}"),
+        }
     }
 }

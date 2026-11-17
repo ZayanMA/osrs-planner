@@ -82,3 +82,55 @@ impl Drop for PooledConnection<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::WikiDbWriter;
+    use crate::types::PageRecord;
+
+    fn sample_db() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = WikiDbWriter::create(dir.path()).unwrap();
+        writer
+            .write(&PageRecord {
+                title: "Varrock".to_string(),
+                folder: "locations".to_string(),
+                ..Default::default()
+            })
+            .unwrap();
+        writer.commit().unwrap();
+        writer.close().unwrap();
+        dir
+    }
+
+    #[test]
+    fn reuses_a_returned_connection() {
+        let dir = sample_db();
+        let pool = ReadPool::new(crate::db::db_path(dir.path()), 2);
+
+        let title: String = {
+            let conn = pool.get().unwrap();
+            conn.query_row("SELECT title FROM pages", [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(title, "Varrock");
+        // The connection should have gone back to the idle queue, not been closed.
+        assert_eq!(pool.idle.lock().unwrap().len(), 1);
+
+        let _reused = pool.get().unwrap();
+        assert_eq!(pool.idle.lock().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn caps_idle_connections_at_capacity() {
+        let dir = sample_db();
+        let pool = ReadPool::new(crate::db::db_path(dir.path()), 1);
+        let a = pool.get().unwrap();
+        let b = pool.get().unwrap();
+        drop(a);
+        drop(b);
+        // Only `capacity` (1) idle connections are kept; the second drop's connection is just closed.
+        assert_eq!(pool.idle.lock().unwrap().len(), 1);
+    }
+}
