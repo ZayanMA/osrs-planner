@@ -1,0 +1,16 @@
+[package]
+name = "planner-wikitext"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+# raw_value: numbers are written the way JavaScript prints them (see js::JsNumber).
+serde_json = { workspace = true, features = ["raw_value"] }
+regex = "1"
+fancy-regex = "0.14"
+indexmap = "2"
+
+[dev-dependencies]
+# Keeps object keys in the order they're read, so the golden test checks key order too.
+serde_json = { workspace = true, features = ["raw_value", "preserve_order"] }
