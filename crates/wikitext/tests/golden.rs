@@ -65,6 +65,16 @@ fn string_diff(a: &str, b: &str) -> String {
 }
 
 #[test]
+fn reports_differences_down_to_key_order_and_number_format() {
+    let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
+    assert!(first_difference("f", &v(r#"{"a":1,"b":[1,"x"]}"#), &v(r#"{"a":1,"b":[1,"x"]}"#)).is_none());
+    assert!(first_difference("f", &v(r#"{"a":1,"b":2}"#), &v(r#"{"b":2,"a":1}"#)).unwrap().contains("key order"));
+    assert!(first_difference("f", &v(r#"{"a":1}"#), &v(r#"{"a":1.0}"#)).is_some());
+    assert!(first_difference("f", &v(r#"{"a":"x"}"#), &v(r#"{}"#)).unwrap().contains("missing"));
+    assert!(first_difference("f", &v(r#"["a\nb"]"#), &v(r#"["a\nc"]"#)).unwrap().contains("line 2"));
+}
+
+#[test]
 fn matches_the_ts_parsers_on_every_page() {
     let dir = common::golden_dir();
     let records = common::records(&dir);
@@ -80,16 +90,17 @@ fn matches_the_ts_parsers_on_every_page() {
 
     for r in &records {
         let title = r["title"].as_str().unwrap();
-        let got = common::build(title, &r["input"]);
+        let computed = common::compute(title, &r["input"]);
+        let got_outputs = common::outputs(&computed);
         *checked.entry("skipped".into()).or_default() += 1;
         let want_skip = r.get("skipped").and_then(Value::as_str);
-        if want_skip != got.skipped.as_deref() {
-            fail("skipped", title, format!("want {want_skip:?}, got {:?}", got.skipped));
+        if want_skip != computed.skipped.as_deref() {
+            fail("skipped", title, format!("want {want_skip:?}, got {:?}", computed.skipped));
         }
         let want = r.get("outputs").and_then(Value::as_object);
-        let (Some(want), Some(got)) = (want, got.outputs.as_ref()) else {
-            if want.is_some() != got.outputs.is_some() {
-                fail("outputs", title, format!("want outputs: {}, got outputs: {}", want.is_some(), got.outputs.is_some()));
+        let (Some(want), Some(got)) = (want, got_outputs.as_ref()) else {
+            if want.is_some() != got_outputs.is_some() {
+                fail("outputs", title, format!("want outputs: {}, got outputs: {}", want.is_some(), got_outputs.is_some()));
             }
             continue;
         };

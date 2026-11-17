@@ -157,7 +157,8 @@ pub fn extract_facts(wikitext: &str) -> PageFacts {
     let mut heading: Option<String> = None;
     let mut version: Option<String> = None;
     for line in text.split('\n') {
-        if let Some(h) = re!(r"^(={2,6})\s*(.+?)\s*\1\s*$").exec(line) {
+        // Only a line starting "==" can be a heading; checking first skips the slow backreference regex.
+        if let Some(h) = line.starts_with("==").then(|| re!(r"^(={2,6})\s*(.+?)\s*\1\s*$").exec(line)).flatten() {
             heading = Some(re!(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]", "g").replace_all(h.str(2), "$1"));
             version = None;
             continue;

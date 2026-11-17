@@ -730,6 +730,36 @@ impl Re {
         out
     }
 
+    /// The ranges `match_all` would return, without the groups (much cheaper to find).
+    pub fn find_all(&self, hay: &str) -> Vec<(usize, usize)> {
+        let engine = self.engine(hay);
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at <= hay.len() {
+            let Some((s, e)) = engine.find_at(hay, at) else { break };
+            at = if e == s { e + hay[e..].chars().next().map_or(1, char::len_utf8) } else { e };
+            out.push((s, e));
+        }
+        out
+    }
+
+    /// `hay.replace(/…/g, literal)` for a replacement without any `$`.
+    fn replace_all_literal(&self, hay: &str, with: &str) -> String {
+        let matches = self.find_all(hay);
+        if matches.is_empty() {
+            return hay.to_string();
+        }
+        let mut out = String::with_capacity(hay.len());
+        let mut last = 0;
+        for (s, e) in matches {
+            out.push_str(&hay[last..s]);
+            out.push_str(with);
+            last = e;
+        }
+        out.push_str(&hay[last..]);
+        out
+    }
+
     /// `hay.replace(re, f)` (first match only) or, with `all`, `hay.replace(/…/g, f)`.
     fn replace_with(&self, hay: &str, all: bool, mut f: impl FnMut(&Caps) -> String) -> String {
         let matches = if all { self.match_all(hay) } else { self.exec(hay).into_iter().collect() };
@@ -764,6 +794,9 @@ impl Re {
 
     /// `hay.replace(/…/g, "…")`.
     pub fn replace_all(&self, hay: &str, template: &str) -> String {
+        if !template.contains('$') {
+            return self.replace_all_literal(hay, template);
+        }
         self.replace_with(hay, true, |m| expand(template, m))
     }
 
@@ -771,12 +804,12 @@ impl Re {
     pub fn split<'h>(&self, hay: &'h str) -> Vec<&'h str> {
         let mut out = Vec::new();
         let mut last = 0;
-        for m in self.match_all(hay) {
-            if m.start() == m.end() {
+        for (s, e) in self.find_all(hay) {
+            if s == e {
                 continue;
             }
-            out.push(&hay[last..m.start()]);
-            last = m.end();
+            out.push(&hay[last..s]);
+            last = e;
         }
         out.push(&hay[last..]);
         out

@@ -4,14 +4,11 @@
 //! (places.json), so a moved NPC needs no re-sync of every guide that mentions it.
 //! Port of backend/src/wiki/questGuide.ts.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::Rc;
 
 use indexmap::IndexMap;
 use serde::Serialize;
 
-use crate::js::{self, JsNumber, Re};
+use crate::js::{self, JsNumber};
 use crate::re;
 use crate::wikitext::{
     chat_options, convert_fragment, find_close, image_name, is_icon, map_points, page_title, raw_template_params, sl, split_top_level,
@@ -98,21 +95,34 @@ fn links_in(raw: &str) -> Vec<String> {
     link_pairs(raw).into_iter().map(|(t, _)| t).collect()
 }
 
-/// `s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")`.
-fn escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if matches!(c, '.' | '*' | '+' | '?' | '^' | '$' | '{' | '}' | '(' | ')' | '|' | '[' | ']' | '\\') {
-            out.push('\\');
-        }
-        out.push(c);
+/// JS's Canonicalize for a case-insensitive regex without the u flag: a char's toUpperCase when that's
+/// a single UTF-16 unit, except that nothing outside ASCII maps into ASCII ("ſ" stays "ſ", not "S").
+/// A char outside the BMP is two units, which toUpperCase leaves alone.
+fn canonical(c: char) -> char {
+    if c.len_utf16() > 1 {
+        return c;
     }
-    out
+    let mut up = c.to_uppercase();
+    match (up.next(), up.next()) {
+        (Some(u), None) if u.len_utf16() == 1 && !(c as u32 >= 128 && (u as u32) < 128) => u,
+        _ => c,
+    }
 }
 
-thread_local! {
-    /// addMentions builds one regex per name a guide links; the same names come up guide after guide.
-    static MENTION_RES: RefCell<HashMap<String, Rc<Re>>> = RefCell::new(HashMap::new());
+/// `new RegExp(`(^|[^\\w'])${escape(name)}(?![\\w'])`, "i").test(text)`, with `text` and `name` as
+/// canonical chars. Matched by hand: the TS builds a regex for every name a guide links, and
+/// compiling that many costs far more in Rust than the matching does. Under the i flag `[\w']` is
+/// still exactly the ASCII word chars and "'": no other char canonicalizes into it.
+fn mentions(text: &str, name: &str) -> bool {
+    let edge = |c: Option<char>| c.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '\''));
+    let mut from = 0;
+    while let Some(i) = text[from..].find(name).map(|i| i + from) {
+        if edge(text[..i].chars().next_back()) && edge(text[i + name.len()..].chars().next()) {
+            return true;
+        }
+        from = i + text[i..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
 }
 
 /// The wiki links a page only the first time it's mentioned, so a later step that names the Guildmaster
@@ -128,25 +138,15 @@ fn add_mentions(stages: &mut [QuestStage], pairs: &[(String, String)]) {
             }
         }
     }
-    let patterns: Vec<(String, Rc<Re>)> = names
-        .into_iter()
-        .map(|(name, title)| {
-            let re = MENTION_RES.with(|c| {
-                c.borrow_mut()
-                    .entry(name.clone())
-                    .or_insert_with(|| Rc::new(Re::new(&format!(r"(^|[^\w']){}(?![\w'])", escape(&name)), "i").expect("escaped name")))
-                    .clone()
-            });
-            (title, re)
-        })
-        .collect();
+    let patterns: Vec<(String, String)> = names.into_iter().map(|(name, title)| (title, name.chars().map(canonical).collect())).collect();
     for step in stages.iter_mut().flat_map(|s| s.steps.iter_mut()) {
         let mut text = step.text.clone();
         for d in &step.details {
             text.push(' ');
             text.push_str(d);
         }
-        let named: Vec<String> = patterns.iter().filter(|(_, re)| re.is_match(&text)).map(|(t, _)| t.clone()).collect();
+        let text: String = text.chars().map(canonical).collect();
+        let named: Vec<String> = patterns.iter().filter(|(_, name)| mentions(&text, name)).map(|(t, _)| t.clone()).collect();
         let mut links = std::mem::take(&mut step.links);
         links.extend(named);
         step.links = js::unique(links);

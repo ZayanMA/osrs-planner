@@ -4,40 +4,58 @@
 
 #![allow(dead_code)]
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use indexmap::IndexSet;
+use planner_wikitext::facts::PageFacts;
 use planner_wikitext::mirror::wiki_url;
-use planner_wikitext::{self as w, ConvertOptions};
+use planner_wikitext::sections::{QuestStep as OptimalQuestStep, TrainingMethod};
+use planner_wikitext::{self as w, ConvertOptions, ConvertedPage, QuestDetails, QuestSteps, Section};
 use serde_json::{Map, Value, json};
 
 const QUEST_ORDER_PAGE: &str = "Optimal quest guide";
 
-/// One page's outputs, or why it was skipped, as buildRecord records them.
-pub struct Outputs {
+/// One page's results, as buildRecord records them: why it was skipped, and what each call returned.
+pub struct Computed {
     pub skipped: Option<String>,
-    pub outputs: Option<Map<String, Value>>,
+    pub convert_options: ConvertOptions,
+    pub converted: Option<ConvertedPage>,
+    pub classified: Option<Classified>,
 }
 
-fn to_value<T: serde::Serialize>(v: &T) -> Value {
-    serde_json::to_value(v).expect("serialisable")
+/// The calls made on a page that classify gave a folder.
+pub struct Classified {
+    pub folder: String,
+    pub page_path: String,
+    pub facts: PageFacts,
+    pub page_text: String,
+    pub sections: Vec<Section>,
+    pub notice: Vec<usize>,
+    pub out_of_date: BTreeSet<usize>,
+    pub own_text: Vec<String>,
+    pub guide_skill: Option<Option<String>>,
+    pub training_methods: Option<Vec<TrainingMethod>>,
+    pub quest_order: Option<Vec<OptimalQuestStep>>,
+    pub quest_steps: Option<QuestSteps>,
+    pub quest_details: Option<Option<QuestDetails>>,
+    pub walkthrough_steps: Option<Option<QuestSteps>>,
 }
 
-pub fn build(title: &str, input: &Value) -> Outputs {
+pub fn compute(title: &str, input: &Value) -> Computed {
     let flag = |k: &str| input.get(k).and_then(Value::as_bool).unwrap_or(false);
     let wikitext = input.get("wikitext").and_then(Value::as_str);
     let has_pageid = input.get("pageid").is_some_and(|p| !p.is_null());
+    let skipped = |reason: &str| Computed { skipped: Some(reason.into()), convert_options: ConvertOptions::default(), converted: None, classified: None };
     let Some(content) = wikitext.filter(|_| !flag("missing") && !flag("redirect") && has_pageid) else {
-        let reason = if flag("missing") {
+        return skipped(if flag("missing") {
             "missing"
         } else if flag("redirect") {
             "redirect"
         } else {
             "no revisions"
-        };
-        return Outputs { skipped: Some(reason.into()), outputs: None };
+        });
     };
 
     // new Set(categories.map(strip "Category:")): insertion order, for the header.
@@ -47,15 +65,15 @@ pub fn build(title: &str, input: &Value) -> Outputs {
         .unwrap_or_default();
     let category_set: HashSet<String> = categories.iter().cloned().collect();
     let guide = title.ends_with("/Quick guide");
-    let opts = if guide { ConvertOptions { links: Some(true), images: Some(true) } } else { ConvertOptions::default() };
-    let converted = w::convert_wikitext(content, Some(title), opts);
-    let folder = w::classify(title, &category_set, converted.infobox_type.as_deref());
-    let mut out = Map::new();
-    out.insert("convertOptions".into(), to_value(&opts));
-    out.insert("convertWikitext".into(), to_value(&converted));
-    let Some(folder) = folder else {
-        out.insert("classify".into(), Value::Null);
-        return Outputs { skipped: Some("not classified (classify returned null)".into()), outputs: Some(out) };
+    let convert_options = if guide { ConvertOptions { links: Some(true), images: Some(true) } } else { ConvertOptions::default() };
+    let converted = w::convert_wikitext(content, Some(title), convert_options);
+    let Some(folder) = w::classify(title, &category_set, converted.infobox_type.as_deref()) else {
+        return Computed {
+            skipped: Some("not classified (classify returned null)".into()),
+            convert_options,
+            converted: Some(converted),
+            classified: None,
+        };
     };
 
     let url = wiki_url(title);
@@ -68,43 +86,76 @@ pub fn build(title: &str, input: &Value) -> Outputs {
     if let Some(t) = converted.infobox_type.as_deref().filter(|t| !t.is_empty()) {
         header.push(format!("infobox: {t}"));
         for (k, v) in converted.infobox.entries() {
-            header.push(format!("{k}: {}", w::js::Re::new(r"\s*\n\s*", "g").unwrap().replace_all(v, "; ")));
+            header.push(format!("{k}: {}", planner_wikitext::re!(r"\s*\n\s*", "g").replace_all(v, "; ")));
         }
     }
     header.push("---".into());
     let page_text = format!("{}\n\n# {title}\n\n{}\n", header.join("\n"), converted.markdown);
 
-    out.insert("classify".into(), json!(folder));
-    out.insert("pagePath".into(), json!(w::page_path(title, &folder)));
-    out.insert("extractFacts".into(), to_value(&w::extract_facts(content)));
     let sections = w::sections_of(&page_text);
-    out.insert("pageText".into(), json!(page_text));
-    out.insert("sectionsOf".into(), to_value(&sections));
-    out.insert("noticeSectionIndexes".into(), to_value(&w::notice_sections(&page_text, &sections).iter().map(|s| s.index).collect::<Vec<_>>()));
-    out.insert("outOfDateSectionIndexes".into(), to_value(&w::out_of_date_sections(&page_text, &sections)));
-    out.insert("ownText".into(), to_value(&sections.iter().map(|s| w::own_text(&page_text, s)).collect::<Vec<_>>()));
+    let training = folder == "guides/training";
+    let guide_skill = training.then(|| w::guide_skill(title));
+    let classified = Classified {
+        page_path: w::page_path(title, &folder),
+        facts: w::extract_facts(content),
+        notice: w::notice_sections(&page_text, &sections).iter().map(|s| s.index).collect(),
+        out_of_date: w::out_of_date_sections(&page_text, &sections),
+        own_text: sections.iter().map(|s| w::own_text(&page_text, s).to_string()).collect(),
+        training_methods: guide_skill.as_ref().and_then(|s| s.as_ref()).filter(|s| !s.is_empty()).map(|_| w::training_methods(&page_text)),
+        guide_skill,
+        quest_order: (title == QUEST_ORDER_PAGE).then(|| w::quest_order(&page_text)),
+        quest_steps: w::is_quick_guide(&folder).then(|| w::quest_steps(content, title, &url)),
+        quest_details: w::is_quest_folder(&folder).then(|| w::quest_details(content, title)),
+        walkthrough_steps: w::is_quest_folder(&folder).then(|| w::walkthrough_steps(content, title, &url)),
+        folder,
+        sections,
+        page_text,
+    };
+    Computed { skipped: None, convert_options, converted: Some(converted), classified: Some(classified) }
+}
 
-    if folder == "guides/training" {
-        let skill = w::guide_skill(title);
-        out.insert("guideSkill".into(), to_value(&skill));
-        if skill.as_deref().is_some_and(|s| !s.is_empty()) {
-            out.insert("trainingMethods".into(), to_value(&w::training_methods(&page_text)));
-        }
+fn to_value<T: serde::Serialize>(v: &T) -> Value {
+    serde_json::to_value(v).expect("serialisable")
+}
+
+/// The outputs as golden.ts writes them, keys in its order.
+pub fn outputs(c: &Computed) -> Option<Map<String, Value>> {
+    let converted = c.converted.as_ref()?;
+    let mut out = Map::new();
+    out.insert("convertOptions".into(), to_value(&c.convert_options));
+    out.insert("convertWikitext".into(), to_value(converted));
+    let Some(p) = &c.classified else {
+        out.insert("classify".into(), Value::Null);
+        return Some(out);
+    };
+    out.insert("classify".into(), json!(p.folder));
+    out.insert("pagePath".into(), json!(p.page_path));
+    out.insert("extractFacts".into(), to_value(&p.facts));
+    out.insert("pageText".into(), json!(p.page_text));
+    out.insert("sectionsOf".into(), to_value(&p.sections));
+    out.insert("noticeSectionIndexes".into(), to_value(&p.notice));
+    out.insert("outOfDateSectionIndexes".into(), to_value(&p.out_of_date));
+    out.insert("ownText".into(), to_value(&p.own_text));
+    if let Some(s) = &p.guide_skill {
+        out.insert("guideSkill".into(), to_value(s));
     }
-    if title == QUEST_ORDER_PAGE {
-        out.insert("questOrder".into(), to_value(&w::quest_order(&page_text)));
+    if let Some(t) = &p.training_methods {
+        out.insert("trainingMethods".into(), to_value(t));
     }
-    if w::is_quick_guide(&folder) {
-        out.insert("questSteps".into(), to_value(&w::quest_steps(content, title, &url)));
+    if let Some(q) = &p.quest_order {
+        out.insert("questOrder".into(), to_value(q));
     }
-    if w::is_quest_folder(&folder) {
-        // questDetails returning undefined leaves the key out of the JSON.
-        if let Some(d) = w::quest_details(content, title) {
-            out.insert("questDetails".into(), to_value(&d));
-        }
-        out.insert("walkthroughSteps".into(), to_value(&w::walkthrough_steps(content, title, &url)));
+    if let Some(q) = &p.quest_steps {
+        out.insert("questSteps".into(), to_value(q));
     }
-    Outputs { skipped: None, outputs: Some(out) }
+    // questDetails returning undefined leaves the key out of the JSON; walkthroughSteps' null stays.
+    if let Some(Some(d)) = &p.quest_details {
+        out.insert("questDetails".into(), to_value(d));
+    }
+    if let Some(wt) = &p.walkthrough_steps {
+        out.insert("walkthroughSteps".into(), to_value(wt));
+    }
+    Some(out)
 }
 
 /// The committed sample, or the dump in GOLDEN_DIR.

@@ -981,6 +981,69 @@ pub fn convert_fragment(text: &str) -> String {
     js::trim(&t).to_string()
 }
 
+/// `^(={2,6})\s*(.+?)\s*\1\s*$` (gm), a wikitext heading. The backreference is spelled out as one
+/// alternative per length, longest first, which is the order a backtracking engine tries `={2,6}` in,
+/// so the regex crate (leftmost-first, like JS) finds the same matches without fancy-regex's much
+/// slower backtracking over the whole page. Read the groups with [`heading_parts`].
+fn headings() -> &'static Re {
+    re!(r"^(?:(======)\s*(.+?)\s*======|(=====)\s*(.+?)\s*=====|(====)\s*(.+?)\s*====|(===)\s*(.+?)\s*===|(==)\s*(.+?)\s*==)\s*$", "gm")
+}
+
+/// A [`headings`] match's "=" count and heading text (the original pattern's groups 1 and 2).
+fn heading_parts<'h>(m: &js::Caps<'h>) -> (usize, &'h str) {
+    let i = [1, 3, 5, 7, 9].into_iter().find(|&i| m.get(i).is_some()).expect("one alternative matched");
+    (m.str(i).len(), m.str(i + 1))
+}
+
+/// `text.replace(/\b(\d[\d,]*) ([A-Z][a-z]+) \2\b/g, "$1 $2")`: "8 Crafting Crafting" -> "8 Crafting".
+/// Written out by hand, since the backreference needs fancy-regex, which is slow on a whole page. The
+/// pattern can only match one way from a given start (each run is greedy and must be followed by a
+/// char the run can't take), so trying each start in order finds what JS finds.
+fn one_skill_name(text: &str) -> String {
+    let b = text.as_bytes();
+    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let at = |i: usize| -> Option<(usize, usize)> {
+        if !b[i].is_ascii_digit() || (i > 0 && word(b[i - 1])) {
+            return None;
+        }
+        let mut j = i + 1;
+        while j < b.len() && (b[j].is_ascii_digit() || b[j] == b',') {
+            j += 1;
+        }
+        if b.get(j) != Some(&b' ') || !b.get(j + 1).is_some_and(u8::is_ascii_uppercase) {
+            return None;
+        }
+        let mut k = j + 2;
+        while k < b.len() && b[k].is_ascii_lowercase() {
+            k += 1;
+        }
+        if k == j + 2 || b.get(k) != Some(&b' ') {
+            return None;
+        }
+        let name = &b[j + 1..k];
+        let end = k + 1 + name.len();
+        if b.get(k + 1..end) != Some(name) || b.get(end).is_some_and(|c| word(*c)) {
+            return None;
+        }
+        // Keep up to the first name; drop " Name" after it.
+        Some((k, end))
+    };
+    let mut out: Vec<u8> = Vec::with_capacity(b.len());
+    let (mut i, mut copied) = (0, 0);
+    while i < b.len() {
+        match at(i) {
+            Some((keep, end)) => {
+                out.extend_from_slice(&b[copied..keep]);
+                copied = end;
+                i = end;
+            }
+            None => i += 1,
+        }
+    }
+    out.extend_from_slice(&b[copied..]);
+    String::from_utf8(out).expect("cut only at ASCII")
+}
+
 fn clean(params: &JsObject<String>) -> JsObject<String> {
     let mut out = JsObject::new();
     for (k, v) in params.entries() {
@@ -1003,7 +1066,9 @@ fn convert(ctx: &mut Ctx, wikitext: &str, title: Option<&str>) -> ConvertedPage 
     let text = re!(r"<ref[^>/]*\/>", "gi").replace_all(&text, "");
     let text = re!(r"<ref[^>]*>[\s\S]*?<\/ref>", "gi").replace_all(&text, "");
     let text = re!(r"<gallery[^>]*>[\s\S]*?<\/gallery>", "gi").replace_all(&text, "");
-    let text = re!(r"<(noinclude|includeonly)>[\s\S]*?<\/\1>", "gi").replace_all(&text, "");
+    // <(noinclude|includeonly)>[\s\S]*?<\/\1> (gi) with the backreference spelled out (under the i flag
+    // JS compares it case-insensitively too), so it runs on the regex crate rather than fancy-regex.
+    let text = re!(r"<noinclude>[\s\S]*?<\/noinclude>|<includeonly>[\s\S]*?<\/includeonly>", "gi").replace_all(&text, "");
     let text = re!(r"__[A-Z]+__", "g").replace_all(&text, "");
 
     let places = infobox_places(ctx, &text);
@@ -1056,7 +1121,10 @@ fn convert(ctx: &mut Ctx, wikitext: &str, title: Option<&str>) -> ConvertedPage 
     // bold ('''x''' -> **x**) and markdown headings (## x) would otherwise look like lists.
     let text = re!(r"^(\*+)\s*", "gm").replace_all_fn(&text, |m| format!("{}- ", "  ".repeat(m.str(1).len() - 1)));
     let text = re!(r"^(#+)\s*", "gm").replace_all_fn(&text, |m| format!("{}1. ", "  ".repeat(m.str(1).len() - 1)));
-    let text = re!(r"^(={2,6})\s*(.+?)\s*\1\s*$", "gm").replace_all_fn(&text, |m| format!("{} {}", "#".repeat(m.str(1).len()), m.str(2)));
+    let text = headings().replace_all_fn(&text, |m| {
+        let (eq, title) = heading_parts(m);
+        format!("{} {title}", "#".repeat(eq))
+    });
     let text = re!(r"^;\s*(.+)$", "gm").replace_all(&text, "'''$1'''");
     let text = re!(r"^:+\s*", "gm").replace_all(&text, "");
     let text = inline(ctx, &text);
@@ -1064,7 +1132,7 @@ fn convert(ctx: &mut Ctx, wikitext: &str, title: Option<&str>) -> ConvertedPage 
     let text = re!(r"<\/?[a-z][^>]*>", "gi").replace_all(&text, "");
     let text = text.replace("&nbsp;", " ");
     // "{{SCP|Crafting|8}} [[Crafting]]" shows as icon + level + link; keep one skill name.
-    let text = re!(r"\b(\d[\d,]*) ([A-Z][a-z]+) \2\b", "g").replace_all(&text, "$1 $2");
+    let text = one_skill_name(&text);
     let text = re!(r"[ \t]+$", "gm").replace_all(&text, "");
     let text = re!(r"\n{3,}", "g").replace_all(&text, "\n\n");
     let text = js::trim(&text).replace(LT, "<").replace(GT, ">");
