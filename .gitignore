@@ -6,3 +6,4 @@ dist/
 CLAUDE.md
 backend/data/
 .claude/launch.json
+/target

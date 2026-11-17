@@ -1,0 +1,31 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+# The repo has no LICENSE file, so no `license` key here (guessing one would be worse than omitting it).
+
+[workspace.dependencies]
+# anyhow, reqwest and rusqlite aren't used by crates/core or crates/server yet — they're pinned
+# here for the wiki/osrs/agent crates #81 doesn't add (see crates/README.md), so the version is
+# already settled when those crates land. `cargo` warns these are unused for now; that's expected.
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "2"
+anyhow = "1"
+dotenvy = "0.15"
+rust-embed = { version = "8", features = ["interpolate-folder-path"] }
+tower-http = { version = "0.6", features = ["fs"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
