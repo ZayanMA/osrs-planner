@@ -2,7 +2,7 @@ import { config } from "../config.js";
 
 /** The OSRS Wiki's MediaWiki API, used by the mirror's sync and change checks. */
 
-const API = "https://oldschool.runescape.wiki/api.php";
+const API = `${config.externalApis.wikiBaseUrl}/api.php`;
 
 export type Params = Record<string, string>;
 

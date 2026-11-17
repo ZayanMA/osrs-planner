@@ -1,10 +1,11 @@
+import { config } from "../config.js";
 import { cached, getJson, HOUR } from "./http.js";
 
-const API = "https://oldschool.runescape.wiki/api.php";
+const API = `${config.externalApis.wikiBaseUrl}/api.php`;
 const MAX_CHARS = 15_000;
 
 export function wikiUrl(title: string): string {
-  return `https://oldschool.runescape.wiki/w/${encodeURI(title.replace(/ /g, "_"))}`;
+  return `${config.externalApis.wikiBaseUrl}/w/${encodeURI(title.replace(/ /g, "_"))}`;
 }
 
 function apiUrl(params: Record<string, string>): string {

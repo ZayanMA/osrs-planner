@@ -1,3 +1,4 @@
+import { config } from "../config.js";
 import { cached, getJson, HOUR } from "./http.js";
 import type { Player } from "./player.js";
 
@@ -107,7 +108,7 @@ async function obsoleteGuides(): Promise<Set<string>> {
   for (;;) {
     const params = { action: "query", format: "json", list: "categorymembers", cmtitle: OBSOLETE_CATEGORY, cmnamespace: "0", cmlimit: "max", ...cont };
     const data = await getJson<{ query: { categorymembers: { title: string }[] }; continue?: Record<string, string> }>(
-      `https://oldschool.runescape.wiki/api.php?${new URLSearchParams(params)}`);
+      `${config.externalApis.wikiBaseUrl}/api.php?${new URLSearchParams(params)}`);
     for (const m of data.query.categorymembers) titles.add(m.title);
     if (!data.continue) return titles;
     cont = data.continue;
@@ -122,7 +123,7 @@ const positive = (v: unknown) => Number(v) > 0;
  */
 export const loadMoneyMakers = cached(6 * HOUR, async (): Promise<MoneyMaker[]> => {
   const query = "bucket('money_making_guide').select('page_name','value','recurring','json').limit(5000).run()";
-  const url = `https://oldschool.runescape.wiki/api.php?${new URLSearchParams({ action: "bucket", format: "json", query })}`;
+  const url = `${config.externalApis.wikiBaseUrl}/api.php?${new URLSearchParams({ action: "bucket", format: "json", query })}`;
   const [data, obsolete] = await Promise.all([
     getJson<{ bucket: { page_name: string; value: string; recurring?: string; json: string }[] }>(url),
     obsoleteGuides(),

@@ -52,4 +52,17 @@ export const config = {
     url: (env.OLLAMA_URL ?? "http://127.0.0.1:11434").replace(/\/$/, ""),
     model: env.OLLAMA_MODEL ?? "qwen3:8b",
   },
+
+  /**
+   * The external OSRS services this app calls. Overridable so the parity harness (parity/) can
+   * point both backends at a local mock server instead of the real wiki, hiscores and prices
+   * sites; defaults are the real hosts, unchanged from before these existed.
+   */
+  externalApis: {
+    hiscoresBaseUrl: (env.HISCORES_BASE_URL ?? "https://secure.runescape.com").replace(/\/$/, ""),
+    wikiSyncBaseUrl: (env.WIKISYNC_BASE_URL ?? "https://sync.runescape.wiki").replace(/\/$/, ""),
+    pricesBaseUrl: (env.PRICES_BASE_URL ?? "https://prices.runescape.wiki").replace(/\/$/, ""),
+    // The OSRS Wiki itself: its MediaWiki API (sync, money makers, AI wiki search) and page/image URLs.
+    wikiBaseUrl: (env.WIKI_BASE_URL ?? "https://oldschool.runescape.wiki").replace(/\/$/, ""),
+  },
 };

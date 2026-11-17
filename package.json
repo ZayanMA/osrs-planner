@@ -9,6 +9,8 @@
     "setup": "npm --prefix frontend install && npm --prefix frontend run build && npm --prefix backend install && npm --prefix backend run build && node -e \"const fs=require('fs');if(!fs.existsSync('backend/.env')){fs.copyFileSync('backend/.env.example','backend/.env');console.log('Created backend/.env from backend/.env.example')}\"",
     "start": "npm --prefix backend start",
     "dev:backend": "npm --prefix backend run dev",
-    "dev:frontend": "npm --prefix frontend run dev"
+    "dev:frontend": "npm --prefix frontend run dev",
+    "parity": "backend/node_modules/.bin/tsx parity/runner.ts",
+    "parity:bench": "backend/node_modules/.bin/tsx parity/bench.ts"
   }
 }
