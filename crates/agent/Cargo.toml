@@ -24,3 +24,8 @@ bytes = "1"
 tokio = { workspace = true, features = ["test-util"] }
 axum = { workspace = true }
 tempfile = "3"
+
+# Its own `main`, so the test binary can also act as the fake `claude` the tests start.
+[[test]]
+name = "claude_code_provider"
+harness = false
