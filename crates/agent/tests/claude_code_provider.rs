@@ -7,9 +7,9 @@
 //!
 //! It has its own `main` (`harness = false`) so the binary can be the fake; tests run in order.
 //!
-//! `PLANNER_REAL_CLAUDE_TEST=1` also runs one chat through the real `claude` on this machine
-//! (spending the logged-in user's Claude usage on a one-word reply with claude-haiku-5-5). It's
-//! off by default and never runs in CI.
+//! `PLANNER_REAL_CLAUDE_TEST=1` instead runs just one chat through the real `claude` on this
+//! machine (spending the logged-in user's Claude usage on a one-word reply with
+//! claude-haiku-5-5). It's off by default and never runs in CI.
 
 use async_trait::async_trait;
 use planner_agent::providers::claude_code::ClaudeCodeProvider;
@@ -37,17 +37,23 @@ fn main() {
         return;
     }
 
+    let real = std::env::var("PLANNER_REAL_CLAUDE_TEST").as_deref() == Ok("1");
     let config_dir = tempfile::tempdir().unwrap();
     // SAFETY: nothing else is running yet (no runtime, no threads).
     unsafe {
         // Must never reach the child: Claude Code would use it over the user's login.
         std::env::set_var("ANTHROPIC_API_KEY", "sk-ant-test-must-not-leak");
-        // Where `forget_session` looks for Claude Code's session files.
-        std::env::set_var("CLAUDE_CONFIG_DIR", config_dir.path());
+        // Where `forget_session` looks for Claude Code's session files. Not for the real run,
+        // whose `claude` needs the user's own config folder to find their login.
+        if !real {
+            std::env::set_var("CLAUDE_CONFIG_DIR", config_dir.path());
+        }
     }
 
     type Test = fn() -> Pin<Box<dyn Future<Output = ()>>>;
-    let mut tests: Vec<(&str, Test)> = vec![
+    let real_tests: Vec<(&str, Test)> =
+        vec![("real_cli_end_to_end", || Box::pin(real_cli_end_to_end()))];
+    let fake_tests: Vec<(&str, Test)> = vec![
         ("status_ready", || Box::pin(status_ready())),
         ("status_too_old", || Box::pin(status_too_old())),
         ("status_and_chat_when_missing", || {
@@ -74,9 +80,7 @@ fn main() {
             Box::pin(forget_session_deletes_files())
         }),
     ];
-    if std::env::var("PLANNER_REAL_CLAUDE_TEST").as_deref() == Ok("1") {
-        tests.push(("real_cli_end_to_end", || Box::pin(real_cli_end_to_end())));
-    }
+    let tests = if real { real_tests } else { fake_tests };
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     let mut failed = Vec::new();
