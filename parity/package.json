@@ -1,0 +1,6 @@
+{
+  "name": "osrs-planner-parity",
+  "private": true,
+  "type": "module",
+  "description": "Parity harness and benchmarks comparing two backend builds on the same fixture data (see README.md). Not published; run its scripts with backend's tsx."
+}
