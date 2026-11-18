@@ -2,7 +2,7 @@
 //! with WikiSync's quest and diary data optional, and the Quest State Exporter file (if present
 //! and newer) winning over WikiSync's quest list.
 
-use std::collections::HashMap;
+use indexmap::IndexMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -59,9 +59,9 @@ pub(crate) struct AchievementDiaryTier {
 pub(crate) struct WikiSyncResponse {
     username: String,
     timestamp: String,
-    quests: HashMap<String, QuestStatus>,
-    achievement_diaries: HashMap<String, HashMap<String, AchievementDiaryTier>>,
-    levels: HashMap<String, i64>,
+    quests: IndexMap<String, QuestStatus>,
+    achievement_diaries: IndexMap<String, IndexMap<String, AchievementDiaryTier>>,
+    levels: IndexMap<String, i64>,
 }
 
 /// `{ completed, inProgress, notStarted }`: the same shape used both inside [`questexport::QuestExport`]
@@ -108,18 +108,18 @@ pub struct PlayerActivity {
 #[serde(rename_all = "camelCase")]
 pub struct Player {
     pub username: String,
-    pub levels: HashMap<String, i64>,
+    pub levels: IndexMap<String, i64>,
     pub combat_level: i64,
     pub total_level: i64,
     pub sources: PlayerSources,
     /// `null` without quest data from either the Quest State Exporter or the WikiSync RuneLite plugin.
     pub quests: Option<QuestLists>,
-    pub diaries: Option<HashMap<String, Vec<String>>>,
+    pub diaries: Option<IndexMap<String, Vec<String>>>,
     pub activities: Vec<PlayerActivity>,
 }
 
 /// Same formula as the TS `combatLevel()`.
-pub fn combat_level(levels: &HashMap<String, i64>) -> i64 {
+pub fn combat_level(levels: &IndexMap<String, i64>) -> i64 {
     let get = |s: &str| *levels.get(s).unwrap_or(&1) as f64;
     let base = 0.25 * (get("Defence") + get("Hitpoints").max(10.0) + (get("Prayer") / 2.0).floor());
     let melee = 0.325 * (get("Attack") + get("Strength"));
@@ -197,14 +197,14 @@ impl crate::OsrsContext {
         }
 
         // Hiscores omit skills below the ranking cutoff (level -1); WikiSync fills those gaps.
-        let mut levels: HashMap<String, i64> =
+        let mut levels: IndexMap<String, i64> =
             ws.as_ref().map(|w| w.levels.clone()).unwrap_or_default();
         for skill in hs.as_ref().map(|h| h.skills.as_slice()).unwrap_or(&[]) {
             if skill.name != "Overall" && skill.level > 0 {
                 levels.insert(skill.name.clone(), skill.level);
             }
         }
-        levels.remove("Overall");
+        levels.shift_remove("Overall");
         levels.entry("Hitpoints".to_string()).or_insert(10);
         if levels.get("Hitpoints") == Some(&0) {
             levels.insert("Hitpoints".to_string(), 10);
@@ -249,7 +249,7 @@ impl crate::OsrsContext {
                         .collect();
                     (area.clone(), complete)
                 })
-                .collect::<HashMap<_, _>>()
+                .collect::<IndexMap<_, _>>()
         });
 
         let total_level: i64 = levels.values().sum();
@@ -319,7 +319,7 @@ mod tests {
 
     #[test]
     fn combat_level_matches_ts_formula() {
-        let mut levels = HashMap::new();
+        let mut levels = IndexMap::new();
         for (name, level) in [
             ("Attack", 99),
             ("Strength", 99),
@@ -336,7 +336,7 @@ mod tests {
 
     #[test]
     fn combat_level_defaults_missing_skills_to_1_and_hitpoints_floor_to_10() {
-        let levels = HashMap::new();
+        let levels = IndexMap::new();
         // base = 0.25*(1 + max(1,10) + floor(1/2)) = 0.25*11 = 2.75
         // melee = 0.325*(1+1) = 0.65; floor(2.75+0.65) = 3
         assert_eq!(combat_level(&levels), 3);

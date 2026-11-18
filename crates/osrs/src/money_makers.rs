@@ -622,7 +622,7 @@ mod tests {
             }],
             other_requirements: None,
         };
-        let mut levels = std::collections::HashMap::new();
+        let mut levels = indexmap::IndexMap::new();
         levels.insert("Hunter".to_string(), 40);
         let player = Player {
             username: "x".into(),

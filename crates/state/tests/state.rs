@@ -7,7 +7,7 @@ use planner_state::quests::{self, GroupInput};
 use planner_state::{StateContext, js, plans};
 use planner_wiki::{PageRecord, WikiDbWriter};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -120,10 +120,12 @@ fn setup() -> (tempfile::TempDir, StateContext) {
 fn player(attack: i64, completed: &[&str]) -> Player {
     Player {
         username: USER.into(),
-        levels: HashMap::from([
+        levels: [
             ("Attack".to_string(), attack),
             ("Hitpoints".to_string(), 10),
-        ]),
+        ]
+        .into_iter()
+        .collect(),
         combat_level: 3,
         total_level: attack + 10,
         sources: PlayerSources {

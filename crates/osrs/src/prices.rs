@@ -1,6 +1,6 @@
 //! Port of `backend/src/osrs/prices.ts`: the real-time GE prices API, with the same caching.
 
-use std::collections::HashMap;
+use indexmap::IndexMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -24,7 +24,7 @@ pub(crate) struct LatestPrice {
 
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct LatestResponse {
-    data: HashMap<String, LatestPrice>,
+    data: IndexMap<String, LatestPrice>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -37,7 +37,7 @@ pub(crate) struct HourlyVolume {
 
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct HourlyResponse {
-    data: HashMap<String, HourlyVolume>,
+    data: IndexMap<String, HourlyVolume>,
 }
 
 /// Each item's current GE price, by its exact (lowercased) name.
@@ -114,11 +114,11 @@ impl crate::OsrsContext {
     pub async fn prices_by_name(
         &self,
         names: &[String],
-    ) -> Result<HashMap<String, ItemPrice>, OsrsError> {
+    ) -> Result<IndexMap<String, ItemPrice>, OsrsError> {
         let (mapping, latest) = tokio::try_join!(self.get_mapping(), self.get_latest())?;
-        let by_name: HashMap<String, &MappingItem> =
+        let by_name: IndexMap<String, &MappingItem> =
             mapping.iter().map(|m| (m.name.to_lowercase(), m)).collect();
-        let mut out = HashMap::new();
+        let mut out = IndexMap::new();
         for name in names {
             let key = name.to_lowercase();
             if let Some(item) = by_name.get(&key)
