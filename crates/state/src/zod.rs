@@ -226,7 +226,12 @@ pub fn parse(schema: &Z, v: Option<&Value>) -> Result<Value, ZodError> {
 }
 
 /// Parses and returns the output, or None when absent (an optional key that wasn't given).
-fn run(schema: &Z, v: Option<&Value>, path: &mut Vec<Value>, issues: &mut Vec<Issue>) -> Option<Value> {
+fn run(
+    schema: &Z,
+    v: Option<&Value>,
+    path: &mut Vec<Value>,
+    issues: &mut Vec<Issue>,
+) -> Option<Value> {
     match schema {
         Z::Optional(inner) => match v {
             None => None,
@@ -241,7 +246,11 @@ fn run(schema: &Z, v: Option<&Value>, path: &mut Vec<Value>, issues: &mut Vec<Is
                 issues.push(invalid_type("string", v, path));
                 return None;
             };
-            let mut s = if rule.trim { js::trim(s).to_string() } else { s.clone() };
+            let mut s = if rule.trim {
+                js::trim(s).to_string()
+            } else {
+                s.clone()
+            };
             let len = js::len16(&s) as f64;
             if let Some((re, source)) = &rule.regex
                 && !re.is_match(&s)
@@ -252,7 +261,10 @@ fn run(schema: &Z, v: Option<&Value>, path: &mut Vec<Value>, issues: &mut Vec<Is
                     ("format", json!("regex")),
                     ("pattern", json!(source)),
                     ("path", path_value(path)),
-                    ("message", json!(format!("Invalid string: must match pattern {source}"))),
+                    (
+                        "message",
+                        json!(format!("Invalid string: must match pattern {source}")),
+                    ),
                 ]));
             }
             if let Some(min) = rule.min
@@ -294,7 +306,10 @@ fn run(schema: &Z, v: Option<&Value>, path: &mut Vec<Value>, issues: &mut Vec<Is
                         ("format", json!("safeint")),
                         ("code", json!("invalid_type")),
                         ("path", path_value(path)),
-                        ("message", json!("Invalid input: expected int, received number")),
+                        (
+                            "message",
+                            json!("Invalid input: expected int, received number"),
+                        ),
                     ]));
                     return None;
                 }
@@ -310,11 +325,20 @@ fn run(schema: &Z, v: Option<&Value>, path: &mut Vec<Value>, issues: &mut Vec<Is
                     issues.push(issue(vec![
                         ("code", json!(code)),
                         (key, js::number(limit)),
-                        ("note", json!("Integers must be within the safe integer range.")),
+                        (
+                            "note",
+                            json!("Integers must be within the safe integer range."),
+                        ),
                         ("origin", json!("int")),
                         ("inclusive", json!(true)),
                         ("path", path_value(path)),
-                        ("message", json!(format!("{word}: expected int to be {op}{}", js::num_str(limit)))),
+                        (
+                            "message",
+                            json!(format!(
+                                "{word}: expected int to be {op}{}",
+                                js::num_str(limit)
+                            )),
+                        ),
                     ]));
                 }
             }
@@ -340,12 +364,19 @@ fn run(schema: &Z, v: Option<&Value>, path: &mut Vec<Value>, issues: &mut Vec<Is
         Z::Enum(values) => match v {
             Some(Value::String(s)) if values.contains(s) => Some(Value::String(s.clone())),
             _ => {
-                let list = values.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join("|");
+                let list = values
+                    .iter()
+                    .map(|x| format!("\"{x}\""))
+                    .collect::<Vec<_>>()
+                    .join("|");
                 issues.push(issue(vec![
                     ("code", json!("invalid_value")),
                     ("values", json!(values)),
                     ("path", path_value(path)),
-                    ("message", json!(format!("Invalid option: expected one of {list}"))),
+                    (
+                        "message",
+                        json!(format!("Invalid option: expected one of {list}")),
+                    ),
                 ]));
                 None
             }
@@ -358,7 +389,10 @@ fn run(schema: &Z, v: Option<&Value>, path: &mut Vec<Value>, issues: &mut Vec<Is
                     ("code", json!("invalid_value")),
                     ("values", json!([want])),
                     ("path", path_value(path)),
-                    ("message", json!(format!("Invalid input: expected {}", js::stringify(want)))),
+                    (
+                        "message",
+                        json!(format!("Invalid input: expected {}", js::stringify(want))),
+                    ),
                 ]));
                 None
             }
@@ -387,7 +421,13 @@ fn run(schema: &Z, v: Option<&Value>, path: &mut Vec<Value>, issues: &mut Vec<Is
                     ("code", json!("invalid_type")),
                     ("expected", json!("object")),
                     ("path", path_value(path)),
-                    ("message", json!(format!("Invalid input: expected object, received {}", received(v)))),
+                    (
+                        "message",
+                        json!(format!(
+                            "Invalid input: expected object, received {}",
+                            received(v)
+                        )),
+                    ),
                 ]));
                 return None;
             };
@@ -409,7 +449,11 @@ fn run(schema: &Z, v: Option<&Value>, path: &mut Vec<Value>, issues: &mut Vec<Is
                             "message",
                             json!(format!(
                                 "Invalid discriminator value. Expected {}",
-                                names.iter().map(|n| format!("'{n}'")).collect::<Vec<_>>().join(" | ")
+                                names
+                                    .iter()
+                                    .map(|n| format!("'{n}'"))
+                                    .collect::<Vec<_>>()
+                                    .join(" | ")
                             )),
                         ),
                     ]));
@@ -471,14 +515,19 @@ mod tests {
         ]);
         let err = parse(&schema, Some(&json!({ "content": "  ", "n": 1.5 }))).unwrap_err();
         assert_eq!(
-            js::stringify(&Value::Array(err.issues.into_iter().map(Value::Object).collect())),
+            js::stringify(&Value::Array(
+                err.issues.into_iter().map(Value::Object).collect()
+            )),
             r#"[{"code":"invalid_value","values":["a","b"],"path":["provider"],"message":"Invalid option: expected one of \"a\"|\"b\""},{"origin":"string","code":"too_small","minimum":1,"inclusive":true,"path":["content"],"message":"Too small: expected string to have >=1 characters"},{"expected":"int","format":"safeint","code":"invalid_type","path":["n"],"message":"Invalid input: expected int, received number"}]"#
         );
     }
 
     #[test]
     fn output_is_trimmed_and_stripped_in_schema_order() {
-        let schema = object(vec![("a", string().trim().z()), ("b", string().z().optional())]);
+        let schema = object(vec![
+            ("a", string().trim().z()),
+            ("b", string().z().optional()),
+        ]);
         let out = parse(&schema, Some(&json!({ "x": 1, "b": "y", "a": " x " }))).unwrap();
         assert_eq!(js::stringify(&out), r#"{"a":"x","b":"y"}"#);
     }

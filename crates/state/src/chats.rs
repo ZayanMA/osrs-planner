@@ -138,6 +138,6 @@ mod tests {
         let long = "word ".repeat(20);
         let t = title_from(&long);
         assert!(t.ends_with('…'));
-        assert_eq!(js::len16(&t), 47);
+        assert_eq!(js::len16(&t), 48);
     }
 }

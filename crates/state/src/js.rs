@@ -27,15 +27,8 @@ pub fn random_uuid() -> String {
 pub fn is_space(c: char) -> bool {
     matches!(
         c,
-        '\u{9}'
-            | '\u{A}'
-            | '\u{B}'
-            | '\u{C}'
-            | '\u{D}'
-            | ' '
-            | '\u{A0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200A}'
+        '\u{9}' | '\u{A}' | '\u{B}' | '\u{C}' | '\u{D}' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200A}'
                 | '\u{2028}'
                 | '\u{2029}'
                 | '\u{202F}'
@@ -296,7 +289,8 @@ mod tests {
 
     #[test]
     fn pretty_json_matches_json_stringify() {
-        let v: Value = serde_json::from_str(r#"{"b":1,"a":[],"c":{},"d":[1,"x"],"e":2.0}"#).unwrap();
+        let v: Value =
+            serde_json::from_str(r#"{"b":1,"a":[],"c":{},"d":[1,"x"],"e":2.0}"#).unwrap();
         assert_eq!(
             stringify_pretty(&v),
             "{\n  \"b\": 1,\n  \"a\": [],\n  \"c\": {},\n  \"d\": [\n    1,\n    \"x\"\n  ],\n  \"e\": 2\n}"
