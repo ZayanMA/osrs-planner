@@ -5,6 +5,7 @@ use crate::state_routes::router;
 use async_trait::async_trait;
 use axum::http::Request;
 use planner_agent::providers::{ChatResult, Emit, ProviderStatus};
+use planner_agent::tool_api::NoTools;
 use std::sync::Mutex as StdMutex;
 use tokio::sync::Notify;
 use tower::ServiceExt;

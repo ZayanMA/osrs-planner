@@ -39,13 +39,19 @@ async fn main() {
     let cfg = Arc::new(cfg);
     let settings = Arc::new(SettingsStore::new(&cfg));
     let osrs = Arc::new(OsrsContext::new(&cfg));
+    let state_ctx = Arc::new(planner_state::StateContext::new(
+        &cfg.data_dir,
+        osrs.clone(),
+    ));
     let state = AppState {
         config: cfg.clone(),
-        state: Arc::new(planner_state::StateContext::new(
-            &cfg.data_dir,
+        state: state_ctx.clone(),
+        chat: Arc::new(chat::ChatHooks::standard(
+            &cfg,
+            settings.clone(),
             osrs.clone(),
+            state_ctx,
         )),
-        chat: Arc::new(chat::ChatHooks::standard(&cfg, settings.clone())),
         settings,
         osrs,
     };
@@ -173,12 +179,18 @@ mod tests {
         let config = Arc::new(config);
         let settings = Arc::new(SettingsStore::new(&config));
         let osrs = Arc::new(OsrsContext::new(&config));
+        let state_ctx = Arc::new(planner_state::StateContext::new(
+            &config.data_dir,
+            osrs.clone(),
+        ));
         AppState {
-            state: Arc::new(planner_state::StateContext::new(
-                &config.data_dir,
+            state: state_ctx.clone(),
+            chat: Arc::new(chat::ChatHooks::standard(
+                &config,
+                settings.clone(),
                 osrs.clone(),
+                state_ctx,
             )),
-            chat: Arc::new(chat::ChatHooks::standard(&config, settings.clone())),
             config,
             settings,
             osrs,

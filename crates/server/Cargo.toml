@@ -18,6 +18,7 @@ embed-frontend = ["rust-embed"]
 planner-core = { path = "../core" }
 planner-agent = { path = "../agent" }
 planner-osrs = { path = "../osrs" }
+planner-wiki = { path = "../wiki" }
 planner-state = { path = "../state" }
 tokio = { workspace = true }
 axum = { workspace = true }
