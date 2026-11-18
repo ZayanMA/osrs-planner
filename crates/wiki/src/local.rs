@@ -31,6 +31,7 @@ const OUT_OF_DATE: &str = "Out of date:";
 
 /// Mirrors `mirror.ts`'s `IndexEntry`.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IndexEntry {
     pub title: String,
     /// Relative to the wiki dir, with forward slashes, e.g. "quests/Dragon Slayer I/overview.md".
@@ -782,6 +783,34 @@ mod tests {
             &[entry("Dragon Slayer I", "Dragon Slayer I.md")],
         );
         assert!(local.mirror_available());
+    }
+
+    #[test]
+    fn reads_a_real_mirrors_camel_case_index_json() {
+        // mirror.ts writes syncedAt/latestRevid/questFiles (camelCase); WikiIndex/IndexEntry must
+        // deserialize that, not the snake_case a plain derive would expect by default — this is
+        // the shape wiki:sync actually writes, unlike `write_index`'s round-trip-only coverage.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(INDEX_FILE),
+            r#"{"syncedAt":"2024-01-01T00:00:00Z","latestRevid":42,"questFiles":3,"pages":[
+                {"title":"Dragon Slayer I","path":"Dragon Slayer I.md","folder":"quests","url":"https://oldschool.runescape.wiki/w/Dragon_Slayer_I","summary":"A quest.","aliases":["DS1"],"revid":1}
+            ]}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("Dragon Slayer I.md"),
+            "# Dragon Slayer I\nIntro.",
+        )
+        .unwrap();
+        let local = LocalWiki::new(dir.path(), dir.path().join("wiki.db"));
+
+        let index = local.mirror_index().unwrap().expect("mirror present");
+        assert_eq!(index.latest_revid, Some(42));
+        assert_eq!(index.quest_files, Some(3));
+        let data = local.read_wiki("DS1", &ReadOptions::default()).unwrap();
+        assert_eq!(data["found"], json!(true));
+        assert_eq!(data["title"], json!("Dragon Slayer I"));
     }
 
     #[test]

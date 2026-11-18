@@ -15,7 +15,8 @@
     "wiki:sync": "tsx src/wiki/cli.ts",
     "wiki:eval": "tsx src/wiki/eval.ts",
     "wiki:test": "tsx src/wiki/test.ts",
-    "wiki:golden": "tsx src/wiki/golden.ts"
+    "wiki:golden": "tsx src/wiki/golden.ts",
+    "tools:dump": "tsx src/toolsDump.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.296",
