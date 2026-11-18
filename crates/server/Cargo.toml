@@ -18,6 +18,7 @@ embed-frontend = ["rust-embed"]
 planner-core = { path = "../core" }
 planner-agent = { path = "../agent" }
 planner-osrs = { path = "../osrs" }
+planner-state = { path = "../state" }
 tokio = { workspace = true }
 axum = { workspace = true }
 serde = { workspace = true }
@@ -29,8 +30,11 @@ rust-embed = { workspace = true, optional = true }
 # Not in the workspace deps (only crates/core and crates/server use those): used to turn the
 # quest-export watcher's receiver into a `Stream` for the SSE route.
 tokio-stream = "0.1"
+url = "2"
+mime_guess = "2"
 
 [dev-dependencies]
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
+async-trait = "0.1"
 wiremock = "0.6"

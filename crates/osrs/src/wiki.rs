@@ -9,6 +9,19 @@ use crate::js_url;
 
 const MAX_CHARS: usize = 15_000;
 
+/// JS's `.length > n` / `.slice(0, n)` count UTF-16 code units, not Unicode scalar values (what
+/// Rust's `str::chars` counts): a truncation cutoff ported from JS has to match that, or a page
+/// with astral characters (emoji, some CJK) would be cut at a different point than the TS
+/// backend. Splitting mid surrogate-pair (which JS itself can do) is approximated here with
+/// `String::from_utf16_lossy`'s replacement character rather than JS's lone surrogate — close
+/// enough for a 15k-character cutoff that almost never lands inside one.
+fn js_truncate(s: &str, max_units: usize) -> (String, bool) {
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let truncated = units.len() > max_units;
+    let text = String::from_utf16_lossy(&units[..units.len().min(max_units)]);
+    (text, truncated)
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SearchResult {
     pub title: String,
@@ -177,8 +190,7 @@ impl crate::OsrsContext {
                 })?;
 
                 let text = tidy_wikitext(&parse.wikitext);
-                let truncated = text.chars().count() > MAX_CHARS;
-                let wikitext: String = text.chars().take(MAX_CHARS).collect();
+                let (wikitext, truncated) = js_truncate(&text, MAX_CHARS);
                 Ok(WikiPage {
                     url: wiki_url(&self.wiki_base_url, &parse.title),
                     title: parse.title,
@@ -216,6 +228,20 @@ mod tests {
         let input =
             "A<!-- c -->B<ref>note</ref>C<ref name=\"x\"/>D[[File:foo.png|thumb]]E\n\n\n\nF";
         assert_eq!(tidy_wikitext(input), "ABCDE\n\nF");
+    }
+
+    #[test]
+    fn js_truncate_counts_utf16_units_not_scalar_values() {
+        // An emoji is one Unicode scalar value but two UTF-16 code units (a surrogate pair), as
+        // JS's `.length` counts it; a scalar-based cutoff would let one extra emoji through.
+        let s = "🧙".repeat(10); // 10 scalars, 20 UTF-16 units
+        let (text, truncated) = js_truncate(&s, 15);
+        assert!(truncated);
+        // 15 units = 7 whole emoji (14 units) + 1 lone surrogate, replaced on the lossy decode.
+        assert_eq!(text.chars().count(), 8);
+        let (text, truncated) = js_truncate(&s, 20);
+        assert!(!truncated);
+        assert_eq!(text, s);
     }
 
     #[test]
