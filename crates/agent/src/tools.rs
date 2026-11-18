@@ -49,6 +49,7 @@ use crate::tool_text::{
     WIKI_PAGE_DESCRIPTION, WIKI_QUERY_HELP, WIKI_READ_DESCRIPTION, WIKI_SEARCH_DESCRIPTION,
     wiki_query_description,
 };
+use crate::tool_validation;
 
 /// What the conversation a tool runs in knows: the player's account and the chat (`tools.ts`'s
 /// `ToolContext`), bound into the registry once per conversation (see [`ToolRegistry::new`]) —
@@ -296,18 +297,6 @@ struct QuestProgressInput {
     quest: Option<String>,
 }
 
-impl ValidateInput for QuestProgressInput {
-    fn validate(&self) -> Result<(), String> {
-        if let Some(u) = &self.username {
-            check_len("username", u, 1, 12)?;
-        }
-        if let Some(q) = &self.quest {
-            check_len("quest", q, 1, usize::MAX)?;
-        }
-        Ok(())
-    }
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct QuestStepsInput {
@@ -318,21 +307,6 @@ struct QuestStepsInput {
     count: Option<i64>,
     #[serde(default)]
     username: Option<String>,
-}
-
-impl ValidateInput for QuestStepsInput {
-    fn validate(&self) -> Result<(), String> {
-        check_len("quest", &self.quest, 1, usize::MAX)?;
-        if let Some(c) = self.count
-            && !(1..=100).contains(&c)
-        {
-            return Err("count must be between 1 and 100".to_string());
-        }
-        if let Some(u) = &self.username {
-            check_len("username", u, 1, 12)?;
-        }
-        Ok(())
-    }
 }
 
 /// `z.string().trim().min(1).max(80).nullable().optional()` (`group`): absent (not in the JSON at
@@ -360,40 +334,6 @@ struct TrackQuestInput {
     group_conditions: Option<Vec<Value>>,
 }
 
-impl ValidateInput for TrackQuestInput {
-    fn validate(&self) -> Result<(), String> {
-        if let Some(u) = &self.username {
-            check_len("username", u, 1, 12)?;
-        }
-        check_len("quest", &self.quest, 1, usize::MAX)?;
-        if let Some(d) = &self.done
-            && d.len() > 200
-        {
-            return Err("done must have at most 200 element(s)".to_string());
-        }
-        if let Some(d) = &self.undone
-            && d.len() > 200
-        {
-            return Err("undone must have at most 200 element(s)".to_string());
-        }
-        if let Some(Some(g)) = &self.group {
-            check_len("group", js::trim(g), 1, 80)?;
-        }
-        if let Some(p) = &self.parent_group {
-            check_len("parentGroup", js::trim(p), 1, 80)?;
-        }
-        if let Some(c) = &self.group_conditions {
-            if c.len() > 6 {
-                return Err("groupConditions must have at most 6 element(s)".to_string());
-            }
-            for check in c {
-                validate_check(check)?;
-            }
-        }
-        Ok(())
-    }
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreatePlanInput {
@@ -406,36 +346,15 @@ struct CreatePlanInput {
     track_quests: Option<bool>,
 }
 
-impl ValidateInput for CreatePlanInput {
-    fn validate(&self) -> Result<(), String> {
-        check_len("title", js::trim(&self.title), 1, 80)?;
-        check_len("goal", js::trim(&self.goal), 1, 500)?;
-        if self.steps.is_empty() || self.steps.len() > 80 {
-            return Err("steps must have between 1 and 80 element(s)".to_string());
-        }
-        for step in &self.steps {
-            validate_step_input(step, false)?;
-        }
-        if let Some(u) = &self.username {
-            check_len("username", u, 1, 12)?;
-        }
-        Ok(())
-    }
-}
-
 #[derive(Debug, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct ListPlansInput {}
-
-impl ValidateInput for ListPlansInput {}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GetPlanInput {
     id: String,
 }
-
-impl ValidateInput for GetPlanInput {}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -455,193 +374,6 @@ struct UpdatePlanInput {
     order: Option<Vec<String>>,
     #[serde(default, rename = "trackQuests")]
     track_quests: Option<bool>,
-}
-
-impl ValidateInput for UpdatePlanInput {
-    fn validate(&self) -> Result<(), String> {
-        if let Some(t) = &self.title {
-            check_len("title", js::trim(t), 1, 80)?;
-        }
-        if let Some(g) = &self.goal {
-            check_len("goal", js::trim(g), 1, 500)?;
-        }
-        if let Some(add) = &self.add {
-            if add.len() > 40 {
-                return Err("add must have at most 40 element(s)".to_string());
-            }
-            for step in add {
-                validate_step_input(step, true)?;
-            }
-        }
-        if let Some(edit) = &self.edit {
-            if edit.len() > 40 {
-                return Err("edit must have at most 40 element(s)".to_string());
-            }
-            for step in edit {
-                validate_step_edit(step)?;
-            }
-        }
-        if let Some(remove) = &self.remove
-            && remove.len() > 40
-        {
-            return Err("remove must have at most 40 element(s)".to_string());
-        }
-        Ok(())
-    }
-}
-
-/// `plans.ts`'s `Check`: validated by hand against a raw `Value`, the way `tool_schemas.rs`'s
-/// `check_schema` describes it to the model — `planner_state::plans::Check` is just `Value`
-/// (checks are kept exactly as the model/account data wrote them), so there's no typed Rust enum
-/// to lean on for this instead.
-fn validate_check(v: &Value) -> Result<(), String> {
-    let Some(o) = v.as_object() else {
-        return Err("check must be an object".to_string());
-    };
-    let Some(kind) = o.get("type").and_then(Value::as_str) else {
-        return Err("check.type is required".to_string());
-    };
-    match kind {
-        "skill" => {
-            require_str(o, "skill", 1, usize::MAX)?;
-            require_int(o, "level", 1, 99)?;
-        }
-        "quest" => require_str(o, "quest", 1, usize::MAX)?,
-        "diary" => {
-            require_str(o, "area", 1, usize::MAX)?;
-            require_str(o, "tier", 1, usize::MAX)?;
-        }
-        "combat" => require_int(o, "level", 3, 126)?,
-        "quest_points" => require_int(o, "points", 1, 500)?,
-        _ => {
-            return Err(format!(
-                "check.type must be one of skill, quest, diary, combat, quest_points; got \"{kind}\""
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn require_str(o: &Obj, field: &str, min: usize, max: usize) -> Result<(), String> {
-    match o.get(field).and_then(Value::as_str) {
-        Some(s) => check_len(field, s, min, max),
-        None => Err(format!("{field} is required")),
-    }
-}
-
-fn require_int(o: &Obj, field: &str, min: i64, max: i64) -> Result<(), String> {
-    match o.get(field).and_then(Value::as_i64) {
-        Some(n) if (min..=max).contains(&n) => Ok(()),
-        Some(_) => Err(format!("{field} must be between {min} and {max}")),
-        None => Err(format!("{field} is required")),
-    }
-}
-
-/// `StepInput` (`plans.ts`): validated against the raw step `Value` a model sent, rather than a
-/// typed struct, since `create_plan`/`update_plan` hand these straight to `planner_state::plans`
-/// as JSON (see the module doc). `allow_after` is set for `update_plan`'s `add` (`StepInput`
-/// extended with `after`).
-fn validate_step_input(v: &Value, allow_after: bool) -> Result<(), String> {
-    let Some(o) = v.as_object() else {
-        return Err("a step must be an object".to_string());
-    };
-    if let Some(id) = o.get("id").and_then(Value::as_str) {
-        static STEP_ID: OnceLock<regex::Regex> = OnceLock::new();
-        let re = STEP_ID.get_or_init(|| regex::Regex::new(r"^[A-Za-z0-9_-]{1,40}$").unwrap());
-        if !re.is_match(id) {
-            return Err("id must match ^[A-Za-z0-9_-]{1,40}$".to_string());
-        }
-    }
-    require_str(o, "text", 1, 200)?;
-    if let Some(s) = o.get("notes").and_then(Value::as_str) {
-        check_len("notes", s, 0, 2000)?;
-    }
-    if let Some(s) = o.get("method").and_then(Value::as_str) {
-        check_len("method", js::trim(s), 0, 120)?;
-    }
-    if let Some(s) = o.get("group").and_then(Value::as_str) {
-        check_len("group", js::trim(s), 0, 40)?;
-    }
-    validate_sources(o.get("sources"))?;
-    if let Some(check) = o.get("check") {
-        validate_check(check)?;
-    }
-    validate_depends_on(o.get("dependsOn"), 20)?;
-    if allow_after && let Some(after) = o.get("after") {
-        if !after.is_string() {
-            return Err("after must be a string".to_string());
-        }
-    } else if !allow_after && o.contains_key("after") {
-        return Err("unrecognised key: after".to_string());
-    }
-    Ok(())
-}
-
-/// `StepEdit` (`plans.ts`): like [`validate_step_input`], but `notes`/`method`/`group`/`check`
-/// are nullable as well as optional (`null` clears them) and `text` doesn't have to be given.
-fn validate_step_edit(v: &Value) -> Result<(), String> {
-    let Some(o) = v.as_object() else {
-        return Err("a step edit must be an object".to_string());
-    };
-    require_str(o, "id", 1, usize::MAX)?;
-    if let Some(s) = o.get("text").and_then(Value::as_str) {
-        check_len("text", js::trim(s), 1, 200)?;
-    }
-    for (field, max) in [("notes", 2000usize), ("method", 120), ("group", 40)] {
-        match o.get(field) {
-            None | Some(Value::Null) => {}
-            Some(Value::String(s)) => check_len(field, s, 0, max)?,
-            Some(_) => return Err(format!("{field} must be a string or null")),
-        }
-    }
-    validate_sources(o.get("sources"))?;
-    match o.get("check") {
-        None | Some(Value::Null) => {}
-        Some(check) => validate_check(check)?,
-    }
-    validate_depends_on(o.get("dependsOn"), 20)?;
-    if let Some(done) = o.get("done")
-        && !done.is_boolean()
-    {
-        return Err("done must be a boolean".to_string());
-    }
-    Ok(())
-}
-
-fn validate_sources(v: Option<&Value>) -> Result<(), String> {
-    let Some(v) = v else { return Ok(()) };
-    let Some(arr) = v.as_array() else {
-        return Err("sources must be an array".to_string());
-    };
-    if arr.len() > 6 {
-        return Err("sources must have at most 6 element(s)".to_string());
-    }
-    for s in arr {
-        let Some(o) = s.as_object() else {
-            return Err("a source must be an object".to_string());
-        };
-        if !o.get("title").is_some_and(Value::is_string) {
-            return Err("source.title is required".to_string());
-        }
-        if !o.get("url").is_some_and(Value::is_string) {
-            return Err("source.url is required".to_string());
-        }
-    }
-    Ok(())
-}
-
-fn validate_depends_on(v: Option<&Value>, max: usize) -> Result<(), String> {
-    let Some(v) = v else { return Ok(()) };
-    let Some(arr) = v.as_array() else {
-        return Err("dependsOn must be an array".to_string());
-    };
-    if arr.len() > max {
-        return Err(format!("dependsOn must have at most {max} element(s)"));
-    }
-    if arr.iter().any(|d| !d.is_string()) {
-        return Err("dependsOn must be an array of strings".to_string());
-    }
-    Ok(())
 }
 
 /// Builds `T`'s JSON Schema with `schemars`, then strips what zod's `toJSONSchema` never adds:
@@ -1881,8 +1613,17 @@ impl ToolRunner for ToolRegistry {
         let Some(meta) = self.active_tools().find(|t| t.name == name) else {
             return failed(name, format!("Unknown tool: {name}"));
         };
+        // `tools.ts`'s `execute()`: `t.schema.safeParse(rawInput)` first (so an invalid call
+        // never runs the tool, help or not), *then* the help short-circuit on the *parsed* data —
+        // not the raw args, which is why this comes after the parse rather than before it.
+        let schema = tool_validation::schema_for(name)
+            .unwrap_or_else(|| unreachable!("active tool {name} has no validation schema"));
+        let parsed = match planner_state::zod::parse(&schema, Some(&args)) {
+            Ok(v) => v,
+            Err(e) => return failed(name, format!("Invalid input: {}", e.message())),
+        };
         if let Some(help) = meta.help
-            && args.get("help").and_then(Value::as_bool) == Some(true)
+            && parsed.get("help").and_then(Value::as_bool) == Some(true)
         {
             return ToolResult {
                 output: json!({"help": help}).to_string(),
@@ -1899,19 +1640,19 @@ impl ToolRunner for ToolRegistry {
         }
 
         let outcome = match name {
-            "get_player" => parse_and_run(args, |i| self.run_get_player(i)).await,
-            "wiki_query" => parse_and_run(args, |i| self.run_wiki_query(i)).await,
-            "wiki_read" => parse_and_run(args, |i| self.run_wiki_read(i)).await,
-            "wiki_search" => parse_and_run(args, |i| self.run_wiki_search(i)).await,
-            "wiki_page" => parse_and_run(args, |i| self.run_wiki_page(i)).await,
-            "ge_price" => parse_and_run(args, |i| self.run_ge_price(i)).await,
-            "quest_progress" => parse_and_run(args, |i| self.run_quest_progress(i)).await,
-            "quest_steps" => parse_and_run(args, |i| self.run_quest_steps(i)).await,
-            "track_quest" => parse_and_run(args, |i| self.run_track_quest(i)).await,
-            "create_plan" => parse_and_run(args, |i| self.run_create_plan(i)).await,
-            "list_plans" => parse_and_run(args, |_: ListPlansInput| self.run_list_plans()).await,
-            "get_plan" => parse_and_run(args, |i| self.run_get_plan(i)).await,
-            "update_plan" => parse_and_run(args, |i| self.run_update_plan(i)).await,
+            "get_player" => run_typed(parsed, |i| self.run_get_player(i)).await,
+            "wiki_query" => run_typed(parsed, |i| self.run_wiki_query(i)).await,
+            "wiki_read" => run_typed(parsed, |i| self.run_wiki_read(i)).await,
+            "wiki_search" => run_typed(parsed, |i| self.run_wiki_search(i)).await,
+            "wiki_page" => run_typed(parsed, |i| self.run_wiki_page(i)).await,
+            "ge_price" => run_typed(parsed, |i| self.run_ge_price(i)).await,
+            "quest_progress" => run_typed(parsed, |i| self.run_quest_progress(i)).await,
+            "quest_steps" => run_typed(parsed, |i| self.run_quest_steps(i)).await,
+            "track_quest" => run_typed(parsed, |i| self.run_track_quest(i)).await,
+            "create_plan" => run_typed(parsed, |i| self.run_create_plan(i)).await,
+            "list_plans" => run_typed(parsed, |_: ListPlansInput| self.run_list_plans()).await,
+            "get_plan" => run_typed(parsed, |i| self.run_get_plan(i)).await,
+            "update_plan" => run_typed(parsed, |i| self.run_update_plan(i)).await,
             _ => unreachable!("active tool {name} has no handler"),
         };
 
@@ -1933,84 +1674,20 @@ impl ToolRunner for ToolRegistry {
     }
 }
 
-/// Parses `args` into the tool's input type, then runs it; the error text's shape
-/// ("Invalid input: ...") matches `tools.ts`'s `execute()`, though the message itself doesn't —
-/// that's zod's `safeParse` error formatting, which `serde_json`'s isn't trying to reproduce.
-async fn parse_and_run<T, F, Fut>(args: Value, run: F) -> Result<ToolOutcome, String>
+/// Builds a tool's typed input from its already-`zod`-parsed `args` (trimmed, defaulted and
+/// stripped of unrecognised keys exactly as `tools.ts`'s `t.schema.safeParse` would have left
+/// them in `parsed.data`), then runs it. The `serde_json::from_value` here is just a typed view
+/// of that already-valid `Value` — it isn't expected to fail (every field the structs declare is
+/// one the schema in `tool_validation.rs` already shaped and validated), but any surprise still
+/// becomes the usual "Invalid input" failure rather than a panic.
+async fn run_typed<T, F, Fut>(parsed: Value, run: F) -> Result<ToolOutcome, String>
 where
-    T: for<'de> Deserialize<'de> + ValidateInput,
+    T: for<'de> Deserialize<'de>,
     F: FnOnce(T) -> Fut,
     Fut: std::future::Future<Output = Result<ToolOutcome, String>>,
 {
-    let input = serde_json::from_value::<T>(args).map_err(|e| format!("Invalid input: {e}"))?;
-    input
-        .validate()
-        .map_err(|e| format!("Invalid input: {e}"))?;
+    let input = serde_json::from_value::<T>(parsed).map_err(|e| format!("Invalid input: {e}"))?;
     run(input).await
-}
-
-/// `serde`/`schemars` have no runtime equivalent of zod's `.min()`/`.max()` string-length checks
-/// — `#[schemars(length(...))]` only documents the constraint in the JSON Schema, it doesn't
-/// enforce it — so each input struct enforces its own here, run right after deserializing
-/// (`tools.ts`'s `t.schema.safeParse(rawInput)` does both at once). Message text doesn't try to
-/// match zod's; see `parse_and_run`'s doc comment.
-trait ValidateInput {
-    fn validate(&self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-fn check_len(field: &str, s: &str, min: usize, max: usize) -> Result<(), String> {
-    let n = s.chars().count();
-    if n < min {
-        Err(format!("{field} must be at least {min} character(s)"))
-    } else if n > max {
-        Err(format!("{field} must be at most {max} character(s)"))
-    } else {
-        Ok(())
-    }
-}
-
-impl ValidateInput for GetPlayerInput {
-    fn validate(&self) -> Result<(), String> {
-        check_len("username", &self.username, 1, 12)
-    }
-}
-
-impl ValidateInput for WikiQueryInput {
-    fn validate(&self) -> Result<(), String> {
-        if let Some(sql) = &self.sql {
-            check_len("sql", sql, 1, usize::MAX)?;
-        }
-        if let Some(username) = &self.username {
-            check_len("username", username, 1, 12)?;
-        }
-        Ok(())
-    }
-}
-
-impl ValidateInput for WikiReadInput {
-    fn validate(&self) -> Result<(), String> {
-        check_len("page", &self.page, 1, usize::MAX)
-    }
-}
-
-impl ValidateInput for WikiSearchInput {
-    fn validate(&self) -> Result<(), String> {
-        check_len("query", &self.query, 1, usize::MAX)
-    }
-}
-
-impl ValidateInput for WikiPageInput {
-    fn validate(&self) -> Result<(), String> {
-        check_len("title", &self.title, 1, usize::MAX)
-    }
-}
-
-impl ValidateInput for GePriceInput {
-    fn validate(&self) -> Result<(), String> {
-        check_len("item", &self.item, 1, usize::MAX)
-    }
 }
 
 /// `tools.ts`'s `execute()`'s `failed` helper: `label` is always the tool name (not the message),

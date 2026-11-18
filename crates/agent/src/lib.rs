@@ -7,4 +7,5 @@ pub mod providers;
 pub mod tool_api;
 pub mod tool_schemas;
 pub mod tool_text;
+pub mod tool_validation;
 pub mod tools;

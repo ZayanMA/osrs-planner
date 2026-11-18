@@ -35,4 +35,12 @@ await record("hiscores-lynx-titan", `https://secure.runescape.com/m=hiscore_olds
 await record("wikisync-lynx-titan", `https://sync.runescape.wiki/runelite/player/${encodeURIComponent(ACCOUNT)}/STANDARD`);
 await record("prices-mapping", "https://prices.runescape.wiki/api/v1/osrs/mapping");
 await record("prices-latest", "https://prices.runescape.wiki/api/v1/osrs/latest");
+
+// The live wiki API (wiki_search/wiki_page tools), for the stable, short "Cabbage" page: a search
+// hit, a full parse, and a parse of a title that doesn't exist (for the not-found case).
+const WIKI_API = "https://oldschool.runescape.wiki/api.php";
+await record("wiki-search-cabbage", `${WIKI_API}?action=query&list=search&srsearch=Cabbage&srlimit=8&format=json&formatversion=2`);
+await record("wiki-page-cabbage", `${WIKI_API}?action=parse&page=Cabbage&prop=wikitext%7Csections&redirects=1&format=json&formatversion=2`);
+await record("wiki-page-notfound", `${WIKI_API}?action=parse&page=ThisPageDoesNotExist12345XYZ&prop=wikitext%7Csections&redirects=1&format=json&formatversion=2`);
+
 console.log("Done. Recorded fixtures are committed under parity/fixtures/recorded/ for the mock server to replay.");
