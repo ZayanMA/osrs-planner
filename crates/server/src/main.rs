@@ -177,7 +177,9 @@ mod tests {
         let config = Arc::new(config);
         let settings = Arc::new(SettingsStore::new(&config));
         let osrs = Arc::new(OsrsContext::new(&config));
-        let wiki = Arc::new(WikiService::new(Arc::new(SyncContext::from_config(&config))));
+        let wiki = Arc::new(WikiService::new(Arc::new(SyncContext::from_config(
+            &config,
+        ))));
         AppState {
             config,
             settings,
@@ -198,7 +200,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let app = build_app(test_state(dir.path()), empty_dist(dir.path()));
         let res = app
-            .oneshot(Request::builder().uri("/api/wiki").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/wiki")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);

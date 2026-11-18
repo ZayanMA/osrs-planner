@@ -86,7 +86,7 @@ pub fn thousands(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -137,7 +137,10 @@ pub fn finished_message(r: &SyncResult) -> String {
             count(r.pages as u64, "page")
         )
     } else {
-        format!("Already up to date; {} in the copy.", count(r.pages as u64, "page"))
+        format!(
+            "Already up to date; {} in the copy.",
+            count(r.pages as u64, "page")
+        )
     };
     let images = if r.images.downloaded > 0 {
         format!(

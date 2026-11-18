@@ -74,7 +74,11 @@ pub async fn run(sync: &SyncContext, args: &[String]) -> i32 {
         return 0;
     }
     let wiki_dir = sync.wiki_dir();
-    println!("Mirrored {} pages into {}:", result.pages, wiki_dir.display());
+    println!(
+        "Mirrored {} pages into {}:",
+        result.pages,
+        wiki_dir.display()
+    );
     let pages = read_index(&wiki_dir).map(|i| i.pages).unwrap_or_default();
     let counts = folder_counts(pages.iter().map(|p| p.folder.as_str()));
     // { ...PARENT_FOLDERS, ...FOLDERS }, listed by name (all ASCII, so byte order is JS's sort()).

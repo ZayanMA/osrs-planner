@@ -66,7 +66,11 @@ pub struct WikiIndex {
     )]
     pub latest_revid: Option<u64>,
     /// QUEST_FILES_VERSION when the quest files were last written; missing in older copies.
-    #[serde(rename = "questFiles", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "questFiles",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub quest_files: Option<u32>,
     pub pages: Vec<IndexEntry>,
 }
@@ -123,9 +127,15 @@ pub fn folders() -> Vec<(String, String)> {
         [
             ("items/consumables/food", "Food and other edible items"),
             ("items/consumables/potions", "Potions and barbarian mixes"),
-            ("items/runes", "Runes and other ammunition-like items that aren't equipped"),
+            (
+                "items/runes",
+                "Runes and other ammunition-like items that aren't equipped",
+            ),
             ("items/construction", "Construction furniture and flatpacks"),
-            ("items/clue-scrolls", "Clue scrolls and Treasure Trails items"),
+            (
+                "items/clue-scrolls",
+                "Clue scrolls and Treasure Trails items",
+            ),
             ("items/quest", "Quest items"),
         ]
         .iter()
@@ -139,8 +149,14 @@ pub fn folders() -> Vec<(String, String)> {
     }
     out.extend(
         [
-            ("items/discontinued", "Items no longer obtainable: discontinued, unobtainable and Deadman seasonal items"),
-            ("items/interface", "Interface items (not real inventory items)"),
+            (
+                "items/discontinued",
+                "Items no longer obtainable: discontinued, unobtainable and Deadman seasonal items",
+            ),
+            (
+                "items/interface",
+                "Interface items (not real inventory items)",
+            ),
             ("items/other", "Other items"),
             ("shops", "Shops and their stock"),
             ("spells", "Spells"),
@@ -155,12 +171,18 @@ pub fn folders() -> Vec<(String, String)> {
 
 /// Folders that only hold other folders.
 pub const PARENT_FOLDERS: [(&str, &str); 6] = [
-    ("guides", "Guides: training, money making, boss strategies and quick quest guides"),
+    (
+        "guides",
+        "Guides: training, money making, boss strategies and quick quest guides",
+    ),
     ("npcs", "Non-combat NPCs, by role"),
     ("items", "Items, by type"),
     ("items/equipment", "Equipment, by slot"),
     ("items/consumables", "Food and potions"),
-    ("items/skilling", "Skilling resources and products, by skill"),
+    (
+        "items/skilling",
+        "Skilling resources and products, by skill",
+    ),
 ];
 
 /// Pages per folder, counting everything below it, e.g. "items" includes "items/equipment/head".
@@ -207,9 +229,8 @@ pub fn parse_iso_ms(iso: &str) -> Option<i64> {
 
 /// `new Date(ms).toISOString()`.
 pub fn iso_from_ms(ms: i64) -> Option<String> {
-    chrono::DateTime::from_timestamp_millis(ms).map(|d| {
-        d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
-    })
+    chrono::DateTime::from_timestamp_millis(ms)
+        .map(|d| d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
 }
 
 pub fn now_ms() -> i64 {
@@ -224,13 +245,48 @@ mod tests {
     fn paths_sort_as_locale_compare_does() {
         // Sorted by Node's `localeCompare` (ICU 78, en-GB).
         let want = [
-            "_a", "10", "9", "a (2).md", "a b", "A b", "a-b", "a.md", "a(b", "a/b", "ab", "Ab",
-            "e", "é", "éa", "f", "quests/X (1)/guide.md", "quests/X/overview.md",
+            "_a",
+            "10",
+            "9",
+            "a (2).md",
+            "a b",
+            "A b",
+            "a-b",
+            "a.md",
+            "a(b",
+            "a/b",
+            "ab",
+            "Ab",
+            "e",
+            "é",
+            "éa",
+            "f",
+            "quests/X (1)/guide.md",
+            "quests/X/overview.md",
         ];
         let mut got = want.to_vec();
         got.reverse();
         got.sort_by(|a, b| locale_compare(a, b));
         assert_eq!(got, want);
+    }
+
+    /// A real copy's index.json, sorted by the TS sync, comes out in the same order here:
+    ///   REAL_WIKI_DIR=backend/data/wiki cargo test -p planner-wiki -- --ignored real_index_order
+    #[test]
+    #[ignore]
+    fn real_index_order() {
+        let dir = std::env::var("REAL_WIKI_DIR").expect("REAL_WIKI_DIR");
+        let index = read_index(Path::new(&dir)).expect("an index.json");
+        let paths: Vec<&str> = index.pages.iter().map(|p| p.path.as_str()).collect();
+        let mut sorted = paths.clone();
+        sorted.sort_by(|a, b| locale_compare(a, b));
+        let first = paths.iter().zip(&sorted).position(|(a, b)| a != b);
+        assert_eq!(
+            first,
+            None,
+            "{} paths; first out of order at {first:?}",
+            paths.len()
+        );
     }
 
     #[test]

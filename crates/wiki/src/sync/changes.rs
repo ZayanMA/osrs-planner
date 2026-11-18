@@ -194,7 +194,8 @@ impl ChangeTracker {
                 if let Some(t) = t.as_mut().filter(|t| t.synced_at == synced_at) {
                     for rc in &res.query.recentchanges {
                         note(&mut t.changes, &rc.title, rc, false);
-                        if let Some(target) = rc.logparams.get("target_title").and_then(Value::as_str)
+                        if let Some(target) =
+                            rc.logparams.get("target_title").and_then(Value::as_str)
                             && !target.is_empty()
                         {
                             note(&mut t.changes, target, rc, true);

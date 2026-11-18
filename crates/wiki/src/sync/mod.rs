@@ -37,7 +37,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::{WikiDbWriter, db_is_current, places_from};
 use changes::{ChangeTracker, is_pending, too_old_for_changes};
-use images::{ImageStats, image_totals, mirror_images, prune_quest_folders, remove_dir, remove_file};
+use images::{
+    ImageStats, image_totals, mirror_images, prune_quest_folders, remove_dir, remove_file,
+};
 use mirror::{
     INDEX_FILE, IndexEntry, PLACES_FILE, QUEST_FILES_VERSION, WikiIndex, is_quest_folder,
     is_quick_guide, locale_compare, now_iso, quest_files, quest_files_to_refresh, read_index,
@@ -230,7 +232,8 @@ impl WriteContext {
 
     fn summarise(mut self, dir: &Path) -> (ImageSummary, Vec<String>) {
         let (files, bytes) = image_totals(dir);
-        self.guides_without_steps.sort_by(|a, b| mirror::utf16_cmp(a, b));
+        self.guides_without_steps
+            .sort_by(|a, b| mirror::utf16_cmp(a, b));
         (
             ImageSummary {
                 downloaded: self.images.downloaded,
@@ -346,7 +349,12 @@ async fn write_page(
         .categories
         .iter()
         .flatten()
-        .map(|c| c.title.strip_prefix("Category:").unwrap_or(&c.title).to_string())
+        .map(|c| {
+            c.title
+                .strip_prefix("Category:")
+                .unwrap_or(&c.title)
+                .to_string()
+        })
         .collect();
     // Quick guides keep their links and images: they're what a step is about and what it shows.
     let guide = page.title.ends_with("/Quick guide");
@@ -360,8 +368,11 @@ async fn write_page(
     };
     let converted = convert_wikitext(content, Some(&page.title), opts);
     let category_set: HashSet<String> = categories.iter().cloned().collect();
-    let Some(folder) = classify(&page.title, &category_set, converted.infobox_type.as_deref())
-    else {
+    let Some(folder) = classify(
+        &page.title,
+        &category_set,
+        converted.infobox_type.as_deref(),
+    ) else {
         return Ok(None);
     };
 
@@ -386,7 +397,10 @@ async fn write_page(
     if let Some(box_type) = converted.infobox_type.as_deref().filter(|t| !t.is_empty()) {
         header.push(format!("infobox: {box_type}"));
         for (k, v) in converted.infobox.entries() {
-            header.push(format!("{k}: {}", re!(r"\s*\n\s*", "g").replace_all(v, "; ")));
+            header.push(format!(
+                "{k}: {}",
+                re!(r"\s*\n\s*", "g").replace_all(v, "; ")
+            ));
         }
     }
     header.push("---".to_string());
@@ -530,8 +544,10 @@ async fn full_sync(
     };
     let latest = match resumed {
         Some(s) => s.latest_revid,
-        None => wiki_api::latest_revid(&sync.wiki.http, &sync.wiki.user_agent, &sync.wiki.base_url)
-            .await?,
+        None => {
+            wiki_api::latest_revid(&sync.wiki.http, &sync.wiki.user_agent, &sync.wiki.base_url)
+                .await?
+        }
     };
     let mut entries: IndexMap<String, IndexEntry> = partial
         .map(|p| p.pages)
@@ -604,7 +620,7 @@ async fn full_sync(
             }
             if let Some(next) = &batch.next {
                 batches += 1;
-                if batches % SAVE_EVERY == 0 {
+                if batches.is_multiple_of(SAVE_EVERY) {
                     // Database and index first: if we stop before the checkpoint, the older one just re-reads a few pages.
                     db.commit()?;
                     save_index(&new_dir, &entries, &started_at, Some(latest), None)?;
@@ -796,7 +812,11 @@ async fn refetch(
             r.unalias(title, None)?;
         }
         let total = Some(titles.len() as u64);
-        progress(SyncProgress::incremental("Updating changed pages", 0, total));
+        progress(SyncProgress::incremental(
+            "Updating changed pages",
+            0,
+            total,
+        ));
         for (n, batch) in titles.chunks(50).enumerate() {
             let i = n * 50;
             // redirects=1 swaps each redirect for the page it points to, so a new alias refreshes that page.
@@ -899,7 +919,13 @@ async fn incremental_sync(
     let mut ctx = WriteContext::new(Vec::new());
     let entries = refetch(sync, index, &titles, &[], progress, &mut ctx).await?;
     let dir = sync.wiki_dir();
-    save_index(&dir, &entries, &started, Some(latest), Some(QUEST_FILES_VERSION))?;
+    save_index(
+        &dir,
+        &entries,
+        &started,
+        Some(latest),
+        Some(QUEST_FILES_VERSION),
+    )?;
     let (images, guides_without_steps) = ctx.summarise(&dir);
     Ok(SyncResult {
         mode: SyncMode::Incremental,
@@ -995,7 +1021,13 @@ async fn compare_sync(
     let mut ctx = WriteContext::new(Vec::new());
     let entries = refetch(sync, index, &titles, &gone, progress, &mut ctx).await?;
     let dir = sync.wiki_dir();
-    save_index(&dir, &entries, &started, Some(latest), Some(QUEST_FILES_VERSION))?;
+    save_index(
+        &dir,
+        &entries,
+        &started,
+        Some(latest),
+        Some(QUEST_FILES_VERSION),
+    )?;
     let (images, guides_without_steps) = ctx.summarise(&dir);
     Ok(SyncResult {
         mode: SyncMode::Incremental,
@@ -1075,7 +1107,8 @@ pub async fn sync_wiki(
     }
     let index = read_index(&sync.wiki_dir());
     // A mirror without a database, or with one from an older version of this app, needs a full sync to build it.
-    let Some(index) = index.filter(|_| db_is_current(&sync.wiki_dir()) && read_checkpoint(sync).is_none())
+    let Some(index) =
+        index.filter(|_| db_is_current(&sync.wiki_dir()) && read_checkpoint(sync).is_none())
     else {
         return full_sync(sync, progress, false).await;
     };

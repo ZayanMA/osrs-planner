@@ -166,7 +166,8 @@ pub async fn mirror_images(
             return Ok(());
         }
     };
-    let mut sources: Vec<(PathBuf, IndexMap<String, Saved>)> = vec![(target.clone(), read_manifest(&target))];
+    let mut sources: Vec<(PathBuf, IndexMap<String, Saved>)> =
+        vec![(target.clone(), read_manifest(&target))];
     for r in reuse {
         let folder = r.join(quest_dir).join(quest_files::IMAGES);
         let saved = read_manifest(&folder);

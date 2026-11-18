@@ -20,7 +20,13 @@ use serde_json::{Value, json};
 
 // --- The fixture pages ---------------------------------------------------------------------------
 
-pub fn quest(name: &str, requirements: &str, required_for: &str, details: &str, walkthrough: &str) -> String {
+pub fn quest(
+    name: &str,
+    requirements: &str,
+    required_for: &str,
+    details: &str,
+    walkthrough: &str,
+) -> String {
     format!(
         "{{{{Infobox Quest\n|name = {name}\n|members = Yes\n}}}}\n'''{name}''' is a quest.\n{{{{Quest details\n|difficulty = Experienced\n|length = Long\n|requirements = {requirements}{details}\n}}}}\n{walkthrough}\n==Rewards==\n{{{{Quest rewards\n|qp = 2\n}}}}\n==Required for completing==\n{required_for}\n"
     )
@@ -38,7 +44,9 @@ pub fn monster(name: &str, combat: u32, location: &str, drops: &[&str]) -> Strin
 }
 
 pub fn item(name: &str, extra: &str) -> String {
-    format!("{{{{Infobox Item\n|name = {name}\n|members = Yes\n|tradeable = Yes{extra}\n}}}}\nThe '''{name}''' is an item.\n")
+    format!(
+        "{{{{Infobox Item\n|name = {name}\n|members = Yes\n|tradeable = Yes{extra}\n}}}}\nThe '''{name}''' is an item.\n"
+    )
 }
 
 pub fn agility_guide(falador: &str) -> String {
@@ -76,7 +84,9 @@ pub fn quest_guide_table(quests: &[&str]) -> String {
 }
 
 pub fn npc(name: &str, map: &str) -> String {
-    format!("{{{{Infobox NPC\n|name = {name}\n|members = No\n|map = {map}\n}}}}\n'''{name}''' is an NPC.\n")
+    format!(
+        "{{{{Infobox NPC\n|name = {name}\n|members = No\n|map = {map}\n}}}}\n'''{name}''' is an NPC.\n"
+    )
 }
 
 pub const MAZE_IMAGE: &str = "[[File:Melzar's Maze map.png|thumb|A map of the maze]]";
@@ -113,9 +123,19 @@ pub fn quick_guide(oziach_chat: &str, maze_image: &str) -> String {
 }
 
 pub enum FixtureEntry {
-    Page { title: String, content: String, categories: Vec<String> },
-    Redirect { title: String, target: String },
-    File { title: String, content: String },
+    Page {
+        title: String,
+        content: String,
+        categories: Vec<String>,
+    },
+    Redirect {
+        title: String,
+        target: String,
+    },
+    File {
+        title: String,
+        content: String,
+    },
 }
 
 fn page(title: &str, content: String, categories: &[&str]) -> FixtureEntry {
@@ -127,7 +147,10 @@ fn page(title: &str, content: String, categories: &[&str]) -> FixtureEntry {
 }
 
 fn redirect(title: &str, target: &str) -> FixtureEntry {
-    FixtureEntry::Redirect { title: title.to_string(), target: target.to_string() }
+    FixtureEntry::Redirect {
+        title: title.to_string(),
+        target: target.to_string(),
+    }
 }
 
 /// The fixture pages, redirects and files, in the order the fake wiki should receive them.
@@ -294,7 +317,14 @@ impl FakeWiki {
         iso(self.clock)
     }
 
-    fn record(&mut self, kind: &'static str, title: &str, revid: u64, redirect: bool, target_title: Option<&str>) {
+    fn record(
+        &mut self,
+        kind: &'static str,
+        title: &str,
+        revid: u64,
+        redirect: bool,
+        target_title: Option<&str>,
+    ) {
         let timestamp = self.stamp();
         self.changes.push(FakeChange {
             kind,
@@ -329,7 +359,13 @@ impl FakeWiki {
                 target: None,
             },
         );
-        self.record(if old.is_some() { "edit" } else { "new" }, title, revid, false, None);
+        self.record(
+            if old.is_some() { "edit" } else { "new" },
+            title,
+            revid,
+            false,
+            None,
+        );
     }
 
     /// Creates a redirect, or points an existing page or redirect somewhere else.
@@ -351,7 +387,13 @@ impl FakeWiki {
                 target: Some(target.to_string()),
             },
         );
-        self.record(if old.is_some() { "edit" } else { "new" }, title, revid, true, None);
+        self.record(
+            if old.is_some() { "edit" } else { "new" },
+            title,
+            revid,
+            true,
+            None,
+        );
     }
 
     /// Moves a page, leaving a redirect behind as the wiki does by default.
@@ -389,17 +431,27 @@ impl FakeWiki {
 
     fn full(&self, title: &str) -> Value {
         let p = &self.pages[title];
-        let redirects: Vec<(&String, &FakePage)> =
-            self.pages.iter().filter(|(_, r)| r.target.as_deref() == Some(title)).collect();
+        let redirects: Vec<(&String, &FakePage)> = self
+            .pages
+            .iter()
+            .filter(|(_, r)| r.target.as_deref() == Some(title))
+            .collect();
         let mut out = json!({
             "pageid": p.pageid, "title": title,
             "revisions": [{ "revid": p.revid, "slots": { "main": { "content": p.content } } }],
         });
         if !p.categories.is_empty() {
-            out["categories"] = p.categories.iter().map(|c| json!({ "title": format!("Category:{c}") })).collect();
+            out["categories"] = p
+                .categories
+                .iter()
+                .map(|c| json!({ "title": format!("Category:{c}") }))
+                .collect();
         }
         if !redirects.is_empty() {
-            out["redirects"] = redirects.iter().map(|(t, _)| json!({ "title": t })).collect();
+            out["redirects"] = redirects
+                .iter()
+                .map(|(t, _)| json!({ "title": t }))
+                .collect();
         }
         out
     }
@@ -415,7 +467,9 @@ impl FakeWiki {
         let get = |k: &str| q.get(k).map(String::as_str);
         if get("list") == Some("recentchanges") {
             if get("rclimit") == Some("1") {
-                return Ok(Some(json!({ "query": { "recentchanges": [{ "revid": self.latest() }] } })));
+                return Ok(Some(
+                    json!({ "query": { "recentchanges": [{ "revid": self.latest() }] } }),
+                ));
             }
             let since = get("rcend").unwrap_or("");
             let recent: Vec<Value> = self
@@ -437,7 +491,9 @@ impl FakeWiki {
             return Ok(Some(json!({ "query": { "recentchanges": recent } })));
         }
         if get("meta") == Some("siteinfo") {
-            return Ok(Some(json!({ "query": { "statistics": { "articles": self.pages.len() } } })));
+            return Ok(Some(
+                json!({ "query": { "statistics": { "articles": self.pages.len() } } }),
+            ));
         }
 
         if get("generator") == Some("allpages") {
@@ -455,10 +511,15 @@ impl FakeWiki {
                         v
                     })
                     .collect();
-                return Ok(Some(json!({ "batchcomplete": true, "query": { "pages": pages } })));
+                return Ok(Some(
+                    json!({ "batchcomplete": true, "query": { "pages": pages } }),
+                ));
             }
             // The full download: content pages only, 50 at a time.
-            let content: Vec<&String> = titles.iter().filter(|t| self.pages[*t].target.is_none()).collect();
+            let content: Vec<&String> = titles
+                .iter()
+                .filter(|t| self.pages[*t].target.is_none())
+                .collect();
             let start = get("gapcontinue")
                 .map(|from| content.iter().position(|t| *t == from).unwrap_or(0))
                 .unwrap_or(0);
@@ -481,14 +542,19 @@ impl FakeWiki {
                     match self.files.get(name) {
                         None => json!({ "title": title, "missing": true }),
                         Some(content) => {
-                            let url = format!("{}/images/{}", self.base, encode_uri_component(name));
-                            let sha1 = sha1_smol::Sha1::from(content.as_bytes()).digest().to_string();
+                            let url =
+                                format!("{}/images/{}", self.base, encode_uri_component(name));
+                            let sha1 = sha1_smol::Sha1::from(content.as_bytes())
+                                .digest()
+                                .to_string();
                             json!({ "title": title, "imageinfo": [{ "url": url, "sha1": sha1 }] })
                         }
                     }
                 })
                 .collect();
-            return Ok(Some(json!({ "batchcomplete": true, "query": { "pages": pages } })));
+            return Ok(Some(
+                json!({ "batchcomplete": true, "query": { "pages": pages } }),
+            ));
         }
 
         if let Some(titles) = get("titles") {
@@ -515,7 +581,9 @@ impl FakeWiki {
                 out.insert(resolved, v);
             }
             let pages: Vec<Value> = out.into_values().collect();
-            return Ok(Some(json!({ "batchcomplete": true, "query": { "pages": pages } })));
+            return Ok(Some(
+                json!({ "batchcomplete": true, "query": { "pages": pages } }),
+            ));
         }
         Err(format!("The fake wiki can't answer {q:?}"))
     }
@@ -526,7 +594,11 @@ impl FakeWiki {
 pub fn load_fixture_wiki(wiki: &mut FakeWiki, fillers: u32) {
     for e in fixture_entries() {
         match e {
-            FixtureEntry::Page { title, content, categories } => {
+            FixtureEntry::Page {
+                title,
+                content,
+                categories,
+            } => {
                 let cats: Vec<&str> = categories.iter().map(String::as_str).collect();
                 wiki.set(&title, &content, &cats);
             }
@@ -546,22 +618,54 @@ pub fn load_fixture_wiki(wiki: &mut FakeWiki, fillers: u32) {
 /// redirects. Also what the cross-check against the TS sync applies between its two syncs.
 pub fn apply_round1(w: &mut FakeWiki) {
     // An edit that changes fields, drops and links.
-    w.set("Green dragon", &monster("Green dragon", 80, "[[Taverley Dungeon]], [[Myths' Guild]]", &["Dragon bones", "Dragon dagger"]), &["Dragons"]);
+    w.set(
+        "Green dragon",
+        &monster(
+            "Green dragon",
+            80,
+            "[[Taverley Dungeon]], [[Myths' Guild]]",
+            &["Dragon bones", "Dragon dagger"],
+        ),
+        &["Dragons"],
+    );
     // An item that becomes discontinued moves folder.
-    w.set("Old sword", &item("Old sword", ""), &["Discontinued content"]);
+    w.set(
+        "Old sword",
+        &item("Old sword", ""),
+        &["Discontinued content"],
+    );
     // A move that only changes case leaves a redirect differing only in case.
     w.move_page("Fishing trawler", "Fishing Trawler");
     w.delete("Quest points");
     // A new redirect, which Dragon Slayer I (not re-fetched) already links to.
     w.redirect("DS2", "Dragon Slayer II");
     // A redirect replaced by a real page, which Dragon Slayer II (not re-fetched) links to.
-    w.set("Lost City", &quest("Lost City", "* {{SCP|Crafting|31}}", "", "", ""), &["Quests"]);
+    w.set(
+        "Lost City",
+        &quest("Lost City", "* {{SCP|Crafting|31}}", "", "", ""),
+        &["Quests"],
+    );
     // A quick guide edit: steps.json follows, and its unchanged image isn't downloaded again.
-    w.set("Dragon Slayer I/Quick guide", &quick_guide("1Can you sell me a rune platebody?|2Something else.", MAZE_IMAGE), &["Quick guides"]);
+    w.set(
+        "Dragon Slayer I/Quick guide",
+        &quick_guide(
+            "1Can you sell me a rune platebody?|2Something else.",
+            MAZE_IMAGE,
+        ),
+        &["Quick guides"],
+    );
     // An NPC that moves: places.json follows.
-    w.set("Oziach", &npc("Oziach", "{{Map|name=Oziach|3071,3518|mtype=pin}}"), &["Quest NPCs"]);
+    w.set(
+        "Oziach",
+        &npc("Oziach", "{{Map|name=Oziach|3071,3518|mtype=pin}}"),
+        &["Quest NPCs"],
+    );
     // A guide edit that changes a table row: its sections and training methods are replaced.
-    w.set("Agility training", &agility_guide("31,000–36,000"), &["Training guides"]);
+    w.set(
+        "Agility training",
+        &agility_guide("31,000–36,000"),
+        &["Training guides"],
+    );
 }
 
 pub type Shared = Arc<Mutex<FakeWiki>>;
@@ -600,7 +704,9 @@ pub async fn serve(wiki: Shared) -> String {
 
 /// Serves `wiki` on the given local port (0 for any free one).
 pub async fn serve_on(wiki: Shared, port: u16) -> String {
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     wiki.lock().unwrap().base = base.clone();
     let app = Router::new()
