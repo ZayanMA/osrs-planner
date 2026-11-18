@@ -144,6 +144,17 @@ fn top_folder(folder: &str) -> &str {
     folder.split('/').next().unwrap_or(folder)
 }
 
+/// Approximates JS's default-locale `String.prototype.localeCompare` closely enough to match its
+/// tie-break order on real wiki titles (all Latin-script, mostly ASCII): compare case-insensitively
+/// first (so "Abyssal demon" sorts before "Abyssal Sire", matching `localeCompare`'s base-letter
+/// comparison rather than plain byte order, which would put the capital S first), then fall back
+/// to the exact bytes so two titles differing only in case still sort deterministically.
+fn locale_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    a.to_lowercase()
+        .cmp(&b.to_lowercase())
+        .then_with(|| a.cmp(b))
+}
+
 /// Opens the database read-only for one request; `None` if there's none, or it's from an older
 /// app version. `dir` is the wiki mirror directory (`wiki.db` lives directly inside it).
 fn open_db(dir: &Path) -> Option<Connection> {
@@ -413,9 +424,6 @@ pub enum SubgraphOutcome {
 /// The pages within `depth` links of the focus, over the given kinds of link. When there are more
 /// than the limit, the neighbours most tied to what's already there are kept: typed links count
 /// for more than mentions, and several links for more than one.
-///
-/// Tie-breaking deviation from the TS port: ties on score are broken by plain string ordering
-/// here, rather than JS's locale-aware `localeCompare` — see this issue's final report.
 pub fn subgraph(dir: &Path, opts: &SubgraphOptions) -> Result<SubgraphOutcome> {
     let conn = match open_db(dir) {
         Some(c) => c,
@@ -472,7 +480,7 @@ pub fn subgraph(dir: &Path, opts: &SubgraphOptions) -> Result<SubgraphOutcome> {
             }
         }
         let mut ranked: Vec<(String, i64)> = score.into_iter().collect();
-        ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| locale_cmp(&a.0, &b.0)));
         let ranked: Vec<String> = ranked.into_iter().map(|(t, _)| t).collect();
 
         let room = (limit - included.len() as i64).max(0);
@@ -1614,6 +1622,26 @@ mod tests {
         let ctx2 = GraphContext::new(dir.path());
         let map = ctx2.wiki_map().unwrap();
         assert!(!map.folders.is_empty());
+    }
+
+    #[test]
+    fn locale_cmp_matches_js_localecompare_on_case_differences() {
+        // Regression for a real parity gap found against the full wiki copy: a plain byte
+        // compare puts "Abyssal Sire" before "Abyssal demon" (capital S < lowercase d in ASCII),
+        // but JS's default-locale `localeCompare` — which the TS port's tie-break uses — treats
+        // the base letters case-insensitively first, putting "demon" before "Sire".
+        assert_eq!(
+            locale_cmp("Abyssal demon", "Abyssal Sire"),
+            std::cmp::Ordering::Less
+        );
+        assert_eq!(
+            locale_cmp("Black demon", "Black Guard"),
+            std::cmp::Ordering::Less
+        );
+        assert_eq!(locale_cmp("same", "same"), std::cmp::Ordering::Equal);
+        // Two spellings differing only in case still order deterministically via the byte
+        // fallback, rather than comparing equal.
+        assert_eq!(locale_cmp("abc", "ABC"), std::cmp::Ordering::Greater);
     }
 
     #[test]
