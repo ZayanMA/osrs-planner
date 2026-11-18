@@ -604,26 +604,7 @@ async fn incremental_syncs_match_a_full_sync() {
     );
 
     println!("Round 1, from recent changes: edits, a folder move, a page move, a deletion, new and replaced redirects");
-    {
-        let mut w = env.wiki();
-        // An edit that changes fields, drops and links.
-        w.set("Green dragon", &monster("Green dragon", 80, "[[Taverley Dungeon]], [[Myths' Guild]]", &["Dragon bones", "Dragon dagger"]), &["Dragons"]);
-        // An item that becomes discontinued moves folder.
-        w.set("Old sword", &item("Old sword", ""), &["Discontinued content"]);
-        // A move that only changes case leaves a redirect differing only in case.
-        w.move_page("Fishing trawler", "Fishing Trawler");
-        w.delete("Quest points");
-        // A new redirect, which Dragon Slayer I (not re-fetched) already links to.
-        w.redirect("DS2", "Dragon Slayer II");
-        // A redirect replaced by a real page, which Dragon Slayer II (not re-fetched) links to.
-        w.set("Lost City", &quest("Lost City", "* {{SCP|Crafting|31}}", "", "", ""), &["Quests"]);
-        // A quick guide edit: steps.json follows, and its unchanged image isn't downloaded again.
-        w.set("Dragon Slayer I/Quick guide", &quick_guide("1Can you sell me a rune platebody?|2Something else.", MAZE_IMAGE), &["Quick guides"]);
-        // An NPC that moves: places.json follows.
-        w.set("Oziach", &npc("Oziach", "{{Map|name=Oziach|3071,3518|mtype=pin}}"), &["Quest NPCs"]);
-        // A guide edit that changes a table row: its sections and training methods are replaced.
-        w.set("Agility training", &agility_guide("31,000–36,000"), &["Training guides"]);
-    }
+    fake_wiki::apply_round1(&mut env.wiki());
     let r1 = env.incremental_then_full("incremental sync", &mut c).await;
     let downloads = env.wiki().downloads.len();
     c.check(downloads == 1, format!("an edited guide reuses its unchanged image, and so does the full resync ({downloads} downloads)"));

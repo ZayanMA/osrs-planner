@@ -542,6 +542,28 @@ pub fn load_fixture_wiki(wiki: &mut FakeWiki, fillers: u32) {
     wiki.changes.clear();
 }
 
+/// Round 1 of the sync test: edits, a folder move, a page move, a deletion, new and replaced
+/// redirects. Also what the cross-check against the TS sync applies between its two syncs.
+pub fn apply_round1(w: &mut FakeWiki) {
+    // An edit that changes fields, drops and links.
+    w.set("Green dragon", &monster("Green dragon", 80, "[[Taverley Dungeon]], [[Myths' Guild]]", &["Dragon bones", "Dragon dagger"]), &["Dragons"]);
+    // An item that becomes discontinued moves folder.
+    w.set("Old sword", &item("Old sword", ""), &["Discontinued content"]);
+    // A move that only changes case leaves a redirect differing only in case.
+    w.move_page("Fishing trawler", "Fishing Trawler");
+    w.delete("Quest points");
+    // A new redirect, which Dragon Slayer I (not re-fetched) already links to.
+    w.redirect("DS2", "Dragon Slayer II");
+    // A redirect replaced by a real page, which Dragon Slayer II (not re-fetched) links to.
+    w.set("Lost City", &quest("Lost City", "* {{SCP|Crafting|31}}", "", "", ""), &["Quests"]);
+    // A quick guide edit: steps.json follows, and its unchanged image isn't downloaded again.
+    w.set("Dragon Slayer I/Quick guide", &quick_guide("1Can you sell me a rune platebody?|2Something else.", MAZE_IMAGE), &["Quick guides"]);
+    // An NPC that moves: places.json follows.
+    w.set("Oziach", &npc("Oziach", "{{Map|name=Oziach|3071,3518|mtype=pin}}"), &["Quest NPCs"]);
+    // A guide edit that changes a table row: its sections and training methods are replaced.
+    w.set("Agility training", &agility_guide("31,000–36,000"), &["Training guides"]);
+}
+
 pub type Shared = Arc<Mutex<FakeWiki>>;
 
 async fn api(State(wiki): State<Shared>, Query(q): Query<HashMap<String, String>>) -> Response {
@@ -565,14 +587,26 @@ async fn image(State(wiki): State<Shared>, Path(name): Path<String>) -> Response
     }
 }
 
+/// Applies round 1 (for the cross-check, which drives the fake wiki from outside).
+async fn round1(State(wiki): State<Shared>) -> &'static str {
+    apply_round1(&mut wiki.lock().unwrap());
+    "ok"
+}
+
 /// Serves `wiki` on a free local port; returns its base URL (what WIKI_BASE_URL would be).
 pub async fn serve(wiki: Shared) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    serve_on(wiki, 0).await
+}
+
+/// Serves `wiki` on the given local port (0 for any free one).
+pub async fn serve_on(wiki: Shared, port: u16) -> String {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     wiki.lock().unwrap().base = base.clone();
     let app = Router::new()
         .route("/api.php", get(api))
         .route("/images/{name}", get(image))
+        .route("/_fake/round1", axum::routing::post(round1))
         .with_state(wiki);
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     base

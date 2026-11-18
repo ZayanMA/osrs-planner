@@ -29,7 +29,7 @@ use futures_util::{StreamExt, pin_mut};
 use indexmap::{IndexMap, IndexSet};
 use planner_osrs::wiki_api::{self, ApiError, ApiPage, Params};
 use planner_wikitext::js;
-use planner_wikitext::mirror::{classify, page_path, unique_path, wiki_url};
+use planner_wikitext::mirror::{classify, page_path, unique_path};
 use planner_wikitext::quest_guide::{all_steps, quest_details, quest_steps, walkthrough_steps};
 use planner_wikitext::wikitext::{ConvertOptions, convert_wikitext};
 use planner_wikitext::{extract_facts, re};
@@ -372,7 +372,8 @@ async fn write_page(
     }
     taken.insert(js::lower(&file));
 
-    let url = wiki_url(&page.title);
+    // The configured wiki's address, as osrs/wiki.ts's wikiUrl builds it.
+    let url = planner_osrs::wiki::wiki_url(&sync.wiki.base_url, &page.title);
     let mut header = vec![
         "---".to_string(),
         format!("title: {}", page.title),
