@@ -1117,9 +1117,11 @@ name = "osrs-planner"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "mime_guess",
  "planner-agent",
  "planner-core",
  "planner-osrs",
+ "planner-state",
  "rust-embed",
  "serde",
  "serde_json",
@@ -1130,6 +1132,7 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "url",
  "wiremock",
 ]
 

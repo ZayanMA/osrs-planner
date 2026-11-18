@@ -311,4 +311,26 @@ mod tests {
         v.sort_by(|a, b| locale_compare(a, b));
         assert_eq!(v, vec!["'Ab'", "1x", "a", "A", "a b", "Ab", "b"]);
     }
+
+    /// Compares [`locale_compare`] with Node's `localeCompare` on a list sorted by it: set
+    /// LOCALE_PROBE to a folder with `titles.txt` and Node's order in `titles.sorted`.
+    #[test]
+    #[ignore]
+    fn matches_node_on_a_title_list() {
+        let dir = std::env::var("LOCALE_PROBE").unwrap();
+        let titles = std::fs::read_to_string(format!("{dir}/titles.txt")).unwrap();
+        let want = std::fs::read_to_string(format!("{dir}/titles.sorted")).unwrap();
+        let mut got: Vec<&str> = titles.lines().collect();
+        got.sort_by(|a, b| locale_compare(a, b));
+        let want: Vec<&str> = want.lines().collect();
+        let diffs: Vec<String> = got
+            .iter()
+            .zip(&want)
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .take(15)
+            .map(|(i, (a, b))| format!("{i}: got {a:?} want {b:?}"))
+            .collect();
+        assert!(diffs.is_empty(), "{}", diffs.join("\n"));
+    }
 }

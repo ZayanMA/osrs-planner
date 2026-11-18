@@ -1,6 +1,8 @@
+mod chat;
 mod error;
 mod providers;
 mod routes;
+mod state_routes;
 mod static_files;
 
 use axum::Router;
@@ -18,6 +20,11 @@ pub struct AppState {
     pub config: Arc<config::Config>,
     pub settings: Arc<SettingsStore>,
     pub osrs: Arc<OsrsContext>,
+    /// Chats, plans and quest tracking (#87).
+    pub state: Arc<planner_state::StateContext>,
+    /// The chat providers, tools and system prompt the chat route uses (#87; tools and prompt
+    /// are placeholders until #86).
+    pub chat: Arc<chat::ChatHooks>,
 }
 
 const JSON_BODY_LIMIT: usize = 1024 * 1024; // 1 MB, matching express.json({ limit: "1mb" }).
@@ -34,6 +41,11 @@ async fn main() {
     let osrs = Arc::new(OsrsContext::new(&cfg));
     let state = AppState {
         config: cfg.clone(),
+        state: Arc::new(planner_state::StateContext::new(
+            &cfg.data_dir,
+            osrs.clone(),
+        )),
+        chat: Arc::new(chat::ChatHooks::standard(&cfg, settings.clone())),
         settings,
         osrs,
     };
@@ -160,6 +172,11 @@ mod tests {
         let settings = Arc::new(SettingsStore::new(&config));
         let osrs = Arc::new(OsrsContext::new(&config));
         AppState {
+            state: Arc::new(planner_state::StateContext::new(
+                &config.data_dir,
+                osrs.clone(),
+            )),
+            chat: Arc::new(chat::ChatHooks::standard(&config, settings.clone())),
             config,
             settings,
             osrs,

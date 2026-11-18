@@ -24,7 +24,10 @@ pub fn api_router() -> Router<AppState> {
             "/player/{username}/quests/live",
             get(get_player_quests_live),
         )
+        .merge(crate::state_routes::router())
         .fallback(api_fallback)
+        // Express answers a known path with the wrong method the same as an unknown path.
+        .method_not_allowed_fallback(api_fallback)
 }
 
 /// `{ ...settings, options: MODEL_OPTIONS }`, field order matching the TS object spread
