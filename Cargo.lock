@@ -1114,6 +1114,7 @@ dependencies = [
  "planner-agent",
  "planner-core",
  "planner-osrs",
+ "planner-wiki",
  "rust-embed",
  "serde",
  "serde_json",

@@ -24,6 +24,7 @@ pub fn api_router() -> Router<AppState> {
             "/player/{username}/quests/live",
             get(get_player_quests_live),
         )
+        .merge(crate::wiki_routes::router())
         .fallback(api_fallback)
 }
 

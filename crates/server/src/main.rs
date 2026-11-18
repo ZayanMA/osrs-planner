@@ -2,6 +2,7 @@ mod error;
 mod providers;
 mod routes;
 mod static_files;
+mod wiki_routes;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -11,13 +12,15 @@ use planner_osrs::OsrsContext;
 use std::sync::Arc;
 
 /// Shared across handlers: the resolved config (read-only after startup), the settings store
-/// (its own in-memory cache, kept in sync with `settings.json`), and the osrs crate's shared
-/// HTTP client/caches (#85: Hiscores, WikiSync, prices, live wiki, Quest State Exporter).
+/// (its own in-memory cache, kept in sync with `settings.json`), the osrs crate's shared HTTP
+/// client/caches (#85: Hiscores, WikiSync, prices, live wiki, Quest State Exporter), and the wiki
+/// crate's graph/overview context (#88: `wiki.db`'s Explore, quest tree and overview views).
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<config::Config>,
     pub settings: Arc<SettingsStore>,
     pub osrs: Arc<OsrsContext>,
+    pub wiki: Arc<planner_wiki::GraphContext>,
 }
 
 const JSON_BODY_LIMIT: usize = 1024 * 1024; // 1 MB, matching express.json({ limit: "1mb" }).
@@ -32,12 +35,15 @@ async fn main() {
     let cfg = Arc::new(cfg);
     let settings = Arc::new(SettingsStore::new(&cfg));
     let osrs = Arc::new(OsrsContext::new(&cfg));
+    let wiki = Arc::new(planner_wiki::GraphContext::new(&cfg.data_dir));
     let state = AppState {
         config: cfg.clone(),
         settings,
         osrs,
+        wiki,
     };
 
+    let wiki_for_warmup = state.wiki.clone();
     let app = build_app(state, static_files::dist_dir());
 
     let addr = format!("{}:{}", cfg.host, cfg.port);
@@ -57,8 +63,10 @@ async fn main() {
     };
 
     println!("osrs-planner listening on http://{}:{}", cfg.host, cfg.port);
-    // TODO(#88): warm the wiki map's overview here, once the wiki crate exists, matching
-    // index.ts's warmWikiMap() call right after listen.
+    // Matches index.ts's un-awaited `warmWikiMap()` call right after `listen()`: builds the
+    // overview ahead of time (or loads it from wiki-map-cache.json) on its own blocking OS
+    // thread, so the map's first visit doesn't pay for the aggregate queries.
+    std::thread::spawn(move || wiki_for_warmup.warm_wiki_map());
 
     axum::serve(listener, app.into_make_service())
         .with_graceful_shutdown(shutdown_signal())
@@ -159,10 +167,12 @@ mod tests {
         let config = Arc::new(config);
         let settings = Arc::new(SettingsStore::new(&config));
         let osrs = Arc::new(OsrsContext::new(&config));
+        let wiki = Arc::new(planner_wiki::GraphContext::new(&config.data_dir));
         AppState {
             config,
             settings,
             osrs,
+            wiki,
         }
     }
 
