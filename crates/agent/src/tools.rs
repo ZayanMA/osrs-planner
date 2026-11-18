@@ -735,13 +735,78 @@ impl ToolRunner for ToolRegistry {
 /// that's zod's `safeParse` error formatting, which `serde_json`'s isn't trying to reproduce.
 async fn parse_and_run<T, F, Fut>(args: Value, run: F) -> Result<ToolOutcome, String>
 where
-    T: for<'de> Deserialize<'de>,
+    T: for<'de> Deserialize<'de> + ValidateInput,
     F: FnOnce(T) -> Fut,
     Fut: std::future::Future<Output = Result<ToolOutcome, String>>,
 {
-    match serde_json::from_value::<T>(args) {
-        Ok(input) => run(input).await,
-        Err(e) => Err(format!("Invalid input: {e}")),
+    let input = serde_json::from_value::<T>(args).map_err(|e| format!("Invalid input: {e}"))?;
+    input
+        .validate()
+        .map_err(|e| format!("Invalid input: {e}"))?;
+    run(input).await
+}
+
+/// `serde`/`schemars` have no runtime equivalent of zod's `.min()`/`.max()` string-length checks
+/// — `#[schemars(length(...))]` only documents the constraint in the JSON Schema, it doesn't
+/// enforce it — so each input struct enforces its own here, run right after deserializing
+/// (`tools.ts`'s `t.schema.safeParse(rawInput)` does both at once). Message text doesn't try to
+/// match zod's; see `parse_and_run`'s doc comment.
+trait ValidateInput {
+    fn validate(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn check_len(field: &str, s: &str, min: usize, max: usize) -> Result<(), String> {
+    let n = s.chars().count();
+    if n < min {
+        Err(format!("{field} must be at least {min} character(s)"))
+    } else if n > max {
+        Err(format!("{field} must be at most {max} character(s)"))
+    } else {
+        Ok(())
+    }
+}
+
+impl ValidateInput for GetPlayerInput {
+    fn validate(&self) -> Result<(), String> {
+        check_len("username", &self.username, 1, 12)
+    }
+}
+
+impl ValidateInput for WikiQueryInput {
+    fn validate(&self) -> Result<(), String> {
+        if let Some(sql) = &self.sql {
+            check_len("sql", sql, 1, usize::MAX)?;
+        }
+        if let Some(username) = &self.username {
+            check_len("username", username, 1, 12)?;
+        }
+        Ok(())
+    }
+}
+
+impl ValidateInput for WikiReadInput {
+    fn validate(&self) -> Result<(), String> {
+        check_len("page", &self.page, 1, usize::MAX)
+    }
+}
+
+impl ValidateInput for WikiSearchInput {
+    fn validate(&self) -> Result<(), String> {
+        check_len("query", &self.query, 1, usize::MAX)
+    }
+}
+
+impl ValidateInput for WikiPageInput {
+    fn validate(&self) -> Result<(), String> {
+        check_len("title", &self.title, 1, usize::MAX)
+    }
+}
+
+impl ValidateInput for GePriceInput {
+    fn validate(&self) -> Result<(), String> {
+        check_len("item", &self.item, 1, usize::MAX)
     }
 }
 
