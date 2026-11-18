@@ -50,6 +50,7 @@ pub struct IndexEntry {
 
 /// Mirrors `mirror.ts`'s `WikiIndex`.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WikiIndex {
     pub synced_at: String,
     #[serde(default)]
