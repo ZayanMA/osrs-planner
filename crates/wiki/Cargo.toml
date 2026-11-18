@@ -11,6 +11,27 @@ thiserror = { workspace = true }
 # Not in the workspace deps yet (crates/core and crates/server don't need it): the SQL guard in
 # query.rs needs real regexes, so it's pinned here rather than hand-rolled string scanning.
 regex = "1"
+# The sync (#91): the parsers it writes pages with, the wiki API client, and the config it reads
+# the data folder, User-Agent and wiki URL from.
+planner-core = { path = "../core" }
+planner-wikitext = { path = "../wikitext" }
+planner-osrs = { path = "../osrs" }
+tokio = { workspace = true }
+reqwest = { workspace = true }
+tracing = { workspace = true }
+futures-util = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+indexmap = { version = "2", features = ["serde"] }
+# index.json is sorted with JS's localeCompare, which is ICU's root collation; ICU4X's collator
+# with its compiled CLDR data gives the same order.
+icu_collator = "2"
+
+[target.'cfg(unix)'.dependencies]
+# kill(pid, 0), to tell whether the process holding the sync lock is still alive.
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
+# The fake wiki the sync tests run against (tests/common/fake_wiki.rs).
+axum = { workspace = true }
+sha1_smol = "1"

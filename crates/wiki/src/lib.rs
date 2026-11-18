@@ -11,6 +11,7 @@ pub mod error;
 pub mod f2p;
 pub mod pool;
 pub mod query;
+pub mod sync;
 pub mod types;
 
 pub use db::{
