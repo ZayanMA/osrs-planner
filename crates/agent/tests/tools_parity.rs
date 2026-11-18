@@ -1,4 +1,4 @@
-//! Diffs the 6 ported tools' name/description/JSON-schema/help against a recorded dump of the TS
+//! Diffs all 13 ported tools' name/description/JSON-schema/help against a recorded dump of the TS
 //! backend's own tool definitions (`backend/src/tools.ts`, via `backend/src/toolsDump.ts`), per
 //! #86's acceptance check. The fixture (`fixtures/ts_tools_dump.json`) is committed rather than
 //! regenerated on every run, since regenerating it needs Node and the backend's node_modules
@@ -38,7 +38,7 @@ fn test_config(base_url: &str) -> Config {
 }
 
 /// A registry with the local-wiki tools switched on (an `index.json` present, even though it
-/// lists no pages), so `tool_specs()` includes all 6 — matching the TS dump, which lists every
+/// lists no pages), so `tool_specs()` includes all 13 — matching the TS dump, which lists every
 /// `PlannerTool` regardless of `activeTools()`'s runtime filter.
 fn registry_with_local_wiki_available(dir: &std::path::Path) -> ToolRegistry {
     std::fs::write(
@@ -49,12 +49,14 @@ fn registry_with_local_wiki_available(dir: &std::path::Path) -> ToolRegistry {
     let cfg = test_config("http://127.0.0.1:9");
     let osrs = Arc::new(OsrsContext::new(&cfg));
     let local_wiki = Arc::new(LocalWiki::new(dir, planner_wiki::db_path(dir)));
+    let state = Arc::new(planner_state::StateContext::new(dir, osrs.clone()));
     ToolRegistry::new(
         osrs,
         local_wiki,
         planner_wiki::db_path(dir),
         cfg.external_apis.hiscores_base_url.clone(),
         cfg.external_apis.wiki_base_url.clone(),
+        state,
         ToolContext::default(),
     )
     .expect("registry builds: no description is over the limit")
@@ -78,17 +80,17 @@ fn registry_build_refuses_an_over_length_description() {
 }
 
 #[test]
-fn all_6_tools_match_the_ts_backend_byte_for_byte() {
+fn all_13_tools_match_the_ts_backend_byte_for_byte() {
     let dir = tempfile::tempdir().unwrap();
     let registry = registry_with_local_wiki_available(dir.path());
     let specs = registry.tool_specs();
-    assert_eq!(specs.len(), 6, "expected all 6 ported tools to be active");
+    assert_eq!(specs.len(), 13, "expected all 13 ported tools to be active");
 
     let fixture = load_fixture();
     assert_eq!(
         fixture.len(),
-        6,
-        "fixture should list exactly the 6 ported tools"
+        13,
+        "fixture should list exactly the 13 ported tools"
     );
 
     for expected in &fixture {
@@ -144,12 +146,14 @@ fn wiki_query_help_matches_the_ts_backend() {
         dir.path(),
         planner_wiki::db_path(dir.path()),
     ));
+    let state = Arc::new(planner_state::StateContext::new(dir.path(), osrs.clone()));
     let registry = ToolRegistry::new(
         osrs,
         local_wiki,
         planner_wiki::db_path(dir.path()),
         cfg.external_apis.hiscores_base_url.clone(),
         cfg.external_apis.wiki_base_url.clone(),
+        state,
         ToolContext::default(),
     )
     .unwrap();
@@ -177,12 +181,14 @@ fn registry_hides_local_tools_until_a_mirror_exists() {
         dir.path(),
         planner_wiki::db_path(dir.path()),
     ));
+    let state = Arc::new(planner_state::StateContext::new(dir.path(), osrs.clone()));
     let registry = ToolRegistry::new(
         osrs,
         local_wiki,
         planner_wiki::db_path(dir.path()),
         cfg.external_apis.hiscores_base_url.clone(),
         cfg.external_apis.wiki_base_url.clone(),
+        state,
         ToolContext::default(),
     )
     .unwrap();
@@ -190,11 +196,21 @@ fn registry_hides_local_tools_until_a_mirror_exists() {
     let names: Vec<String> = registry.tool_specs().into_iter().map(|s| s.name).collect();
     assert_eq!(
         names.len(),
-        4,
-        "wiki_query and wiki_read should be hidden: {names:?}"
+        8,
+        "the 5 local tools (wiki_query, wiki_read, quest_progress, quest_steps, track_quest) should be hidden: {names:?}"
     );
-    assert!(!names.contains(&"wiki_query".to_string()));
-    assert!(!names.contains(&"wiki_read".to_string()));
+    for hidden in [
+        "wiki_query",
+        "wiki_read",
+        "quest_progress",
+        "quest_steps",
+        "track_quest",
+    ] {
+        assert!(
+            !names.contains(&hidden.to_string()),
+            "{hidden} should be hidden"
+        );
+    }
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     // Calling a hidden local tool by name is "Unknown tool", matching activeTools()-gated execute().

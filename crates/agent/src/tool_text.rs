@@ -39,6 +39,22 @@ pub const WIKI_PAGE_DESCRIPTION: &str = "Read a page from the live OSRS Wiki as 
 
 pub const GE_PRICE_DESCRIPTION: &str = "Live Grand Exchange price for an item from the OSRS Wiki real-time prices API: instant buy/sell price, items traded in the last hour, and the 4-hour buy limit.";
 
+// --- The 7 tools #87's planner-state crate made possible (quest tracking and goal plans). ---
+
+pub const QUEST_PROGRESS_DESCRIPTION: &str = r#"The player's tracked quests (they can do several at once; tracked in the app's quest guide or with track_quest), in order: the ones they can do now first, each with its current step (the first one not ticked off) in full for the first few: dialogue options in order, location (coordinates; plane 0 is the ground floor), NPCs, items, its stage's items required and the next steps; then quests whose group is waiting, with what it waits for (e.g. a level). Also each quest's group, how many steps are ticked, whether the account shows it started or completed (Quest State Exporter or WikiSync), and which are finished. Use it first for "what do I do next?": pick across quests, not only within one. quest narrows it to one quest. Cite guideUrl. If quests is empty they aren't tracking any: ask which one, or use quest_steps."#;
+
+pub const QUEST_STEPS_DESCRIPTION: &str = r#"A quest's quick guide from the local wiki copy as numbered steps under its stages (headings): each step's text, dialogue options in order (key is what to press), location (coordinates of the NPC or place), NPCs, items and images, each stage's items required and recommended, and the quest's start, items, recommended and kills. from and count pick a range of steps (default: all of them, which can be long); with username, steps the player has ticked are marked done. Quicker and more structured than wiki_read of the quick guide."#;
+
+pub const TRACK_QUEST_DESCRIPTION: &str = r#"Change the player's quest tracking when they ask ("I'm doing DS1", "track Monkey Madness too", "I've done the map pieces", "skip to the boat"): start tracking a quest (they can track several), stop (untrack: true; ticks are kept), or tick steps off as done (or not done) by their ids from quest_progress or quest_steps; ticking also starts tracking. group puts the quest in a group by name (made if it doesn't exist, as a sub-group of parentGroup if given; null takes it out); groupConditions sets what the account needs before that group opens, as plan checks (e.g. [{"type":"skill","skill":"Attack","level":60}]). Only use groups when the player asks for them or a plan orders quests. Returns that quest's progress as quest_progress does."#;
+
+pub const CREATE_PLAN_DESCRIPTION: &str = r#"Save a goal plan to the player's My Plans: a checklist of everything still needed to reach a goal (a quest, boss, money maker, item, unlock). Build the steps from the wiki first: wiki_query with username over requirements, money_maker_requirements and the recursive links kind = 'requires' quest tree, so you can leave out what the account already has. One step per thing to do: a quest, one skill level target ('Reach 70 Ranged', with a training method in notes), a diary tier, an item to get. Give a step a check when the account can show it's done (skill, quest, diary, combat, quest_points): those steps tick themselves. Leave check out for items, POH setup and other things only the player can tick. Use exact wiki quest titles in quest checks. Order steps so prerequisites come first (quest_order helps for quests) and set dependsOn to the ids of steps that must be done first. Check list_plans first so you don't make a duplicate. When the plan is mostly quests, trackQuests: true also tracks them in the app's quest guide as a group named after the plan, split into sub-groups where a level step comes first (by dependsOn, or listed before them). Returns the plan with each step's status and a link to it in the app; link to the plan in your reply."#;
+
+pub const LIST_PLANS_DESCRIPTION: &str = r#"List the player's saved plans (My Plans): id, title, tracked username and progress. Use before making a plan, or when the player mentions one."#;
+
+pub const GET_PLAN_DESCRIPTION: &str = r#"Read one saved plan with every step's status against its tracked account: done (ticked by hand), auto (the account shows it's done), blocked (waiting on dependsOn), or todo; check_unknown says when a check couldn't run (no quest or diary data). Use it for "what's next on my plan?"."#;
+
+pub const UPDATE_PLAN_DESCRIPTION: &str = r#"Change a saved plan when the player asks: rename it, add steps (after a step id, or at the end), edit steps (text, notes, method, group, sources, check, dependsOn, done), remove steps, or reorder them (order: every step id). Steps are as in create_plan. Read the plan with get_plan first so you have its step ids. Ticking a quest step done also finishes the quest in the quest guide. trackQuests: true tracks the plan's quests in the quest guide as a group, as in create_plan."#;
+
 /// `tools.ts`'s `COMPACT_SCHEMA`: `planner_wiki::SCHEMA` without column types, which take room and
 /// say little ("Text comparisons ... ignore case" covers the collations).
 ///
@@ -111,6 +127,13 @@ mod tests {
             WIKI_SEARCH_DESCRIPTION,
             WIKI_PAGE_DESCRIPTION,
             GE_PRICE_DESCRIPTION,
+            QUEST_PROGRESS_DESCRIPTION,
+            QUEST_STEPS_DESCRIPTION,
+            TRACK_QUEST_DESCRIPTION,
+            CREATE_PLAN_DESCRIPTION,
+            LIST_PLANS_DESCRIPTION,
+            GET_PLAN_DESCRIPTION,
+            UPDATE_PLAN_DESCRIPTION,
         ] {
             assert!(d.len() <= MAX_DESCRIPTION_CHARS, "{d} is over the limit");
         }

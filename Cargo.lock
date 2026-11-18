@@ -1296,6 +1296,7 @@ dependencies = [
  "futures-util",
  "planner-core",
  "planner-osrs",
+ "planner-state",
  "planner-wiki",
  "regex",
  "reqwest",

@@ -68,13 +68,19 @@ async fn main() {
             }
         }),
     );
+    let state_ctx = Arc::new(planner_state::StateContext::new(
+        &cfg.data_dir,
+        osrs.clone(),
+    ));
     let state = AppState {
         config: cfg.clone(),
-        state: Arc::new(planner_state::StateContext::new(
-            &cfg.data_dir,
+        state: state_ctx.clone(),
+        chat: Arc::new(chat::ChatHooks::standard(
+            &cfg,
+            settings.clone(),
             osrs.clone(),
+            state_ctx,
         )),
-        chat: Arc::new(chat::ChatHooks::standard(&cfg, settings.clone())),
         settings,
         osrs,
         wiki,
@@ -211,12 +217,18 @@ mod tests {
         let wiki_sync = Arc::new(WikiService::new(Arc::new(SyncContext::from_config(
             &config,
         ))));
+        let state_ctx = Arc::new(planner_state::StateContext::new(
+            &config.data_dir,
+            osrs.clone(),
+        ));
         AppState {
-            state: Arc::new(planner_state::StateContext::new(
-                &config.data_dir,
+            state: state_ctx.clone(),
+            chat: Arc::new(chat::ChatHooks::standard(
+                &config,
+                settings.clone(),
                 osrs.clone(),
+                state_ctx,
             )),
-            chat: Arc::new(chat::ChatHooks::standard(&config, settings.clone())),
             config,
             settings,
             osrs,

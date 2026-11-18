@@ -12,7 +12,7 @@ use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use planner_agent::providers::{ChatEvent, ChatTurn, Provider, Role};
-use planner_agent::tool_api::{NoTools, ToolRunner};
+use planner_agent::tool_api::ToolRunner;
 use planner_state::zod::{self, Z, object, string};
 use planner_state::{chats, js, quests};
 use serde_json::{Value, json};
@@ -20,14 +20,10 @@ use std::collections::HashSet;
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 
-/// What the conversation a tool runs in knows (`tools.ts`'s `ToolContext`).
-#[derive(Debug, Clone, Default)]
-pub struct ToolContext {
-    pub username: Option<String>,
-    pub chat_id: Option<String>,
-    /// Free-to-play mode (Settings): tools hide or flag members content.
-    pub free_to_play: bool,
-}
+/// What the conversation a tool runs in knows (`tools.ts`'s `ToolContext`); the one definition
+/// for the whole backend, built here per message and bound into the tool registry and prompt
+/// through [`ChatHooks`]'s `tools`/`system_prompt` hooks.
+pub use planner_agent::tools::ToolContext;
 
 /// Builds the tools offered for one chat message.
 pub type ToolsFor = Arc<dyn Fn(&ToolContext) -> Arc<dyn ToolRunner> + Send + Sync>;
@@ -57,26 +53,59 @@ impl ChatHooks {
         }
     }
 
-    /// The real providers, with no tools and a stand-in prompt until the registry lands.
+    /// The real providers (Claude Code first, in `providers/index.ts`'s order), the tool
+    /// registry bound fresh per message from the `ToolContext` the chat route builds, and
+    /// `prompt::system_prompt` with the local wiki's real `mirrorAvailable()`.
     pub fn standard(
         config: &planner_core::config::Config,
         settings: Arc<planner_core::settings::SettingsStore>,
+        osrs: Arc<planner_osrs::OsrsContext>,
+        state: Arc<planner_state::StateContext>,
     ) -> Self {
         use planner_agent::providers::anthropic::AnthropicProvider;
+        use planner_agent::providers::claude_code::ClaudeCodeProvider;
         use planner_agent::providers::ollama::OllamaProvider;
-        // TODO(#90): put the Claude Code provider first in this list once it exists. Until then a
-        // message for "claude-code" is refused the way the TS backend refuses a provider that
-        // isn't in its map: a 400 from the provider enum.
         let providers: Vec<Arc<dyn Provider>> = vec![
+            Arc::new(ClaudeCodeProvider::new(config, settings.clone())),
             Arc::new(AnthropicProvider::new(config, settings)),
             Arc::new(OllamaProvider::new(
                 config.ollama_url.clone(),
                 config.ollama_model.clone(),
             )),
         ];
-        // TODO(#86): the tool registry and prompt.ts's systemPrompt replace these at merge.
-        let tools: ToolsFor = Arc::new(|_| Arc::new(NoTools) as Arc<dyn ToolRunner>);
-        let prompt: SystemPrompt = Arc::new(|_| "TODO(#86): the system prompt".to_string());
+
+        // The registry needs its own `LocalWiki` (the one `planner_wiki` exposes read_wiki/
+        // mirror_available on; `StateContext`'s own wrapper is quests.ts's superset of it, not a
+        // substitute) over the same `data/wiki` folder `StateContext` already reads.
+        let wiki_dir = config.data_dir.join("wiki");
+        let wiki_db_path = planner_wiki::db_path(&wiki_dir);
+        let local_wiki = Arc::new(planner_wiki::LocalWiki::new(wiki_dir, wiki_db_path.clone()));
+        let hiscores_base_url = config.external_apis.hiscores_base_url.clone();
+        let wiki_base_url = config.external_apis.wiki_base_url.clone();
+        let state_for_tools = state.clone();
+        let tools: ToolsFor = Arc::new(move |ctx: &ToolContext| {
+            Arc::new(
+                planner_agent::tools::ToolRegistry::new(
+                    osrs.clone(),
+                    local_wiki.clone(),
+                    wiki_db_path.clone(),
+                    hiscores_base_url.clone(),
+                    wiki_base_url.clone(),
+                    state_for_tools.clone(),
+                    ctx.clone(),
+                )
+                .expect("every tool's description is under the Claude Code cutoff"),
+            ) as Arc<dyn ToolRunner>
+        });
+        let prompt: SystemPrompt = Arc::new(move |ctx: &ToolContext| {
+            planner_agent::prompt::system_prompt(
+                &planner_agent::prompt::PromptContext {
+                    username: ctx.username.clone(),
+                    free_to_play: ctx.free_to_play,
+                },
+                state.wiki().mirror_available(),
+            )
+        });
         Self::new(providers, tools, prompt)
     }
 

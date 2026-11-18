@@ -1,4 +1,4 @@
-// Dumps name/description/JSON-schema/help for the 6 tools ported to Rust in #86, exactly as the
+// Dumps name/description/JSON-schema/help for all 13 tools ported to Rust in #86, exactly as the
 // Anthropic provider builds them (z.toJSONSchema(t.schema)), for the Rust parity test
 // (crates/agent/tests/tools_parity.rs) to diff against. Lives under backend/src/ (not parity/) so
 // plain ESM module resolution finds backend's own node_modules (zod) by walking up from this
@@ -8,7 +8,10 @@
 import { z } from "zod";
 import { tools } from "./tools.js";
 
-const PORTED = new Set(["get_player", "wiki_query", "wiki_read", "wiki_search", "wiki_page", "ge_price"]);
+const PORTED = new Set([
+  "get_player", "wiki_query", "wiki_read", "wiki_search", "wiki_page", "ge_price",
+  "quest_progress", "quest_steps", "track_quest", "create_plan", "list_plans", "get_plan", "update_plan",
+]);
 
 const dump = tools
   .filter((t) => PORTED.has(t.name))
