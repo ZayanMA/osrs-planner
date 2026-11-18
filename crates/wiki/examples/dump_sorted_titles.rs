@@ -12,15 +12,19 @@ use rusqlite::Connection;
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let path = args.next().expect("usage: dump_sorted_titles <wiki.db path> <locale>");
+    let path = args
+        .next()
+        .expect("usage: dump_sorted_titles <wiki.db path> <locale>");
     let locale_str = args.next().unwrap_or_else(|| "en".to_string());
     let locale: Locale = locale_str.parse().expect("valid locale");
 
     let mut options = CollatorOptions::default();
     options.strength = Some(Strength::Quaternary);
-    let collator: CollatorBorrowed<'static> = Collator::try_new(locale.into(), options).expect("collator data");
+    let collator: CollatorBorrowed<'static> =
+        Collator::try_new(locale.into(), options).expect("collator data");
 
-    let conn = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let conn =
+        Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let mut stmt = conn.prepare("SELECT DISTINCT title FROM pages").unwrap();
     let mut rows = stmt.query([]).unwrap();
     let mut titles = Vec::new();

@@ -13,8 +13,10 @@ tracing = { workspace = true }
 # query.rs needs real regexes, so it's pinned here rather than hand-rolled string scanning.
 regex = "1"
 # graph.rs (#88) needs insertion-order-preserving maps/sets to match the TS `Map`/`Set` iteration
-# order the subgraph builder and quest tree depend on for deterministic output.
-indexmap = "2"
+# order the subgraph builder and quest tree depend on for deterministic output; "serde" so
+# Subgraph.quest_points (an IndexMap) serialises in that same insertion order, matching the plain
+# JS object `questTree` builds.
+indexmap = { version = "2", features = ["serde"] }
 # graph.rs's subgraph tie-break matches JS's `String.prototype.localeCompare()` (no explicit
 # locale) with a real Unicode collator rather than approximating it: verified exact against
 # Node's actual sort order on every one of the ~22k titles in a real wiki.db copy (see

@@ -127,9 +127,11 @@ pub struct Subgraph {
     pub truncated: bool,
     pub limit: i64,
     /// Quest tree only: quest points rewarded by every quest in the copy, so a player's total can
-    /// be worked out whatever is shown.
+    /// be worked out whatever is shown. An `IndexMap` (not a sorted map) so the JSON object's key
+    /// order matches the TS `Object.fromEntries([...quests.keys()].map(...))`'s insertion order
+    /// — the order `quests` (the `SELECT ... WHERE folder = 'quests' OR ...` scan) came back in.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub quest_points: Option<std::collections::BTreeMap<String, i64>>,
+    pub quest_points: Option<IndexMap<String, i64>>,
 }
 
 /// The largest a subgraph's node cap can be asked for; also the ceiling `subgraph` itself clamps
@@ -144,15 +146,25 @@ fn top_folder(folder: &str) -> &str {
     folder.split('/').next().unwrap_or(folder)
 }
 
-/// Approximates JS's default-locale `String.prototype.localeCompare` closely enough to match its
-/// tie-break order on real wiki titles (all Latin-script, mostly ASCII): compare case-insensitively
-/// first (so "Abyssal demon" sorts before "Abyssal Sire", matching `localeCompare`'s base-letter
-/// comparison rather than plain byte order, which would put the capital S first), then fall back
-/// to the exact bytes so two titles differing only in case still sort deterministically.
+/// Matches JS's default-locale `String.prototype.localeCompare()` for the subgraph tie-break:
+/// a real Unicode collator, not an approximation. ECMA-402's default `sensitivity: "variant"`
+/// (with `ignorePunctuation: false`) is `Strength::Quaternary` in ICU terms — see
+/// `icu_collator::options::Strength`'s own doc comment for that mapping. The locale is plain
+/// "en" rather than a specific region: Node's `new Intl.Collator().resolvedOptions().locale`
+/// resolves to "en-GB" in this environment (region depends on the host's `LANG`), but English
+/// wiki page titles sort identically under "en", "en-GB" and "en-US" — verified by sorting every
+/// one of the ~22,432 distinct titles in a real wiki.db copy with each and diffing against
+/// Node's actual `localeCompare` output (zero differences in all three cases; see this issue's
+/// final report for the full comparison).
+static COLLATOR: LazyLock<icu_collator::CollatorBorrowed<'static>> = LazyLock::new(|| {
+    let mut options = icu_collator::options::CollatorOptions::default();
+    options.strength = Some(icu_collator::options::Strength::Quaternary);
+    icu_collator::Collator::try_new(icu_locale::locale!("en").into(), options)
+        .expect("icu_collator's compiled-in \"en\" collation data")
+});
+
 fn locale_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    a.to_lowercase()
-        .cmp(&b.to_lowercase())
-        .then_with(|| a.cmp(b))
+    COLLATOR.compare(a, b)
 }
 
 /// Opens the database read-only for one request; `None` if there's none, or it's from an older
@@ -744,8 +756,7 @@ pub fn quest_tree(dir: &Path, focus_title: Option<&str>) -> Result<QuestTreeOutc
     // Quest points and series come from each quest's infobox. Series reads like "Myreque, #3" or
     // "None". Every quest is listed, miniquests at 0, so the map doubles as the list of quest
     // titles.
-    let mut quest_points: std::collections::BTreeMap<String, i64> =
-        quests.keys().map(|t| (t.clone(), 0)).collect();
+    let mut quest_points: IndexMap<String, i64> = quests.keys().map(|t| (t.clone(), 0)).collect();
     let mut series: HashMap<String, Option<Series>> = HashMap::new();
     let by_lower: HashMap<String, String> = quests
         .keys()
@@ -1625,23 +1636,53 @@ mod tests {
     }
 
     #[test]
-    fn locale_cmp_matches_js_localecompare_on_case_differences() {
-        // Regression for a real parity gap found against the full wiki copy: a plain byte
-        // compare puts "Abyssal Sire" before "Abyssal demon" (capital S < lowercase d in ASCII),
-        // but JS's default-locale `localeCompare` — which the TS port's tie-break uses — treats
-        // the base letters case-insensitively first, putting "demon" before "Sire".
+    fn locale_cmp_matches_js_localecompare_on_real_wiki_titles() {
+        use std::cmp::Ordering::{Equal, Less};
+        // Every pair below is an adjacent (or near-adjacent) line from sorting all ~22,432
+        // distinct titles in a real wiki.db copy with Node's `a.localeCompare(b)` — the exact
+        // comparator `backend/src/wiki/graph.ts`'s tie-break uses — and diffing that against
+        // this comparator (zero differences; see this issue's final report). These are the
+        // trickiest ones found: base-letter case-insensitivity, and punctuation/digits treated
+        // as a low-priority (quaternary) difference rather than sorting before letters.
+        assert_eq!(locale_cmp("Abyssal demon", "Abyssal Sire"), Less);
+        assert_eq!(locale_cmp("Black demon", "Black Guard"), Less);
+        // Punctuation is quaternary, not primary: "Antipoison" < "Antipoison (-)" < "Antipoison
+        // (+)", not sorted by the "(" byte before every letter-only title.
+        assert_eq!(locale_cmp("Antipoison", "Antipoison (-)"), Less);
+        assert_eq!(locale_cmp("Antipoison (-)", "Antipoison (+)"), Less);
+        // Digits inside parentheses are quaternary too, and compared as text, not numerically:
+        // "2006" < "2016" (lexicographic) still sorts before the parenthesis-free "Bird nest
+        // (Wyson)" compares greater once the parenthesised text differs this early.
         assert_eq!(
-            locale_cmp("Abyssal demon", "Abyssal Sire"),
-            std::cmp::Ordering::Less
+            locale_cmp(
+                "Bird nest (Wyson, 2006–2016)",
+                "Bird nest (Wyson, 2016-2019)"
+            ),
+            Less
         );
         assert_eq!(
-            locale_cmp("Black demon", "Black Guard"),
-            std::cmp::Ordering::Less
+            locale_cmp("Bird nest (Wyson, 2016-2019)", "Bird nest (Wyson)"),
+            Less
         );
-        assert_eq!(locale_cmp("same", "same"), std::cmp::Ordering::Equal);
-        // Two spellings differing only in case still order deterministically via the byte
-        // fallback, rather than comparing equal.
-        assert_eq!(locale_cmp("abc", "ABC"), std::cmp::Ordering::Greater);
+        // A bare title sorts before any parenthesised variant of itself.
+        assert_eq!(locale_cmp("Ghost", "Ghost (?)"), Less);
+        assert_eq!(
+            locale_cmp("Ghost (?)", "Ghost (2022 Halloween event)"),
+            Less
+        );
+        // Leading punctuation (apostrophes, tildes, question marks) doesn't sort before letters
+        // the way a byte compare would put '!'..'~' ahead of/behind letters arbitrarily; ICU
+        // treats it as a secondary distinction once the letters tie, so these interleave with
+        // plain-letter titles rather than clustering at one end.
+        assert_eq!(
+            locale_cmp("'Transmute' The Alchemist", "~ Uglug's stuffsies ~"),
+            Less
+        );
+        assert_eq!(
+            locale_cmp("~ Uglug's stuffsies ~", "10th birthday balloons"),
+            Less
+        );
+        assert_eq!(locale_cmp("same", "same"), Equal);
     }
 
     #[test]
