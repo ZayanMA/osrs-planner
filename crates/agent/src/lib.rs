@@ -6,3 +6,4 @@ pub mod prompt;
 pub mod providers;
 pub mod tool_api;
 pub mod tool_text;
+pub mod tools;
