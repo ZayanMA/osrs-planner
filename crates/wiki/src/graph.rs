@@ -211,7 +211,10 @@ fn node_of(p: &PageRow) -> GraphNode {
     }
 }
 
-fn pages_by_title(conn: &Connection, titles: &[String]) -> rusqlite::Result<HashMap<String, PageRow>> {
+fn pages_by_title(
+    conn: &Connection,
+    titles: &[String],
+) -> rusqlite::Result<HashMap<String, PageRow>> {
     let mut out = HashMap::new();
     for part in titles.chunks(CHUNK) {
         if part.is_empty() {
@@ -324,11 +327,30 @@ fn edges_touching(
             let map_row = |row: &rusqlite::Row| -> rusqlite::Result<(String, String, String)> {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             };
-            let out_rows = read_limited(conn, &mut budget, &mut truncated, &sql_out, &params, map_row)?;
-            let inc_rows = read_limited(conn, &mut budget, &mut truncated, &sql_inc, &params, map_row)?;
+            let out_rows = read_limited(
+                conn,
+                &mut budget,
+                &mut truncated,
+                &sql_out,
+                &params,
+                map_row,
+            )?;
+            let inc_rows = read_limited(
+                conn,
+                &mut budget,
+                &mut truncated,
+                &sql_inc,
+                &params,
+                map_row,
+            )?;
             for (source, target, row_kind) in out_rows.into_iter().chain(inc_rows) {
                 edges.push(if row_kind == "required_for" {
-                    GraphEdge { source: target, target: source, kind: EdgeKind::Requires, label: None }
+                    GraphEdge {
+                        source: target,
+                        target: source,
+                        kind: EdgeKind::Requires,
+                        label: None,
+                    }
                 } else {
                     GraphEdge {
                         source,
@@ -348,10 +370,19 @@ fn edges_touching(
                 let sql = format!("{DROPS} WHERE {where_col} IN ({ins}) GROUP BY m.title, i.title");
                 let params = to_sql_params(part);
                 let rows = read_limited(conn, &mut budget, &mut truncated, &sql, &params, |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?))
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                    ))
                 })?;
                 for (source, target, label) in rows {
-                    edges.push(GraphEdge { source, target, kind: EdgeKind::Drops, label });
+                    edges.push(GraphEdge {
+                        source,
+                        target,
+                        kind: EdgeKind::Drops,
+                        label,
+                    });
                 }
             }
         }
@@ -436,7 +467,8 @@ pub fn subgraph(dir: &Path, opts: &SubgraphOptions) -> Result<SubgraphOutcome> {
                 if !folders.is_empty() && !folders.contains(top_folder(&page.folder)) {
                     continue;
                 }
-                *score.entry(end.clone()).or_insert(0) += if e.kind == EdgeKind::Mentions { 1 } else { 10 };
+                *score.entry(end.clone()).or_insert(0) +=
+                    if e.kind == EdgeKind::Mentions { 1 } else { 10 };
             }
         }
         let mut ranked: Vec<(String, i64)> = score.into_iter().collect();
@@ -463,7 +495,11 @@ pub fn subgraph(dir: &Path, opts: &SubgraphOptions) -> Result<SubgraphOutcome> {
     // Typed links between the outermost pages weren't read above; they're what makes a
     // prerequisite chain or a monster's locations hang together, while mentions between them
     // would mostly add clutter.
-    let typed: IndexSet<EdgeKind> = kinds.iter().copied().filter(|k| *k != EdgeKind::Mentions).collect();
+    let typed: IndexSet<EdgeKind> = kinds
+        .iter()
+        .copied()
+        .filter(|k| *k != EdgeKind::Mentions)
+        .collect();
     if !typed.is_empty() && !frontier.is_empty() {
         let closing = edges_touching(&conn, &frontier, &typed, MAX_ROWS_PER_HOP)?;
         for e in &closing.edges {
@@ -475,7 +511,13 @@ pub fn subgraph(dir: &Path, opts: &SubgraphOptions) -> Result<SubgraphOutcome> {
 
     let nodes = included
         .iter()
-        .map(|t| node_of(pages.get(t).expect("every included title was added with its page")))
+        .map(|t| {
+            node_of(
+                pages
+                    .get(t)
+                    .expect("every included title was added with its page"),
+            )
+        })
         .collect();
 
     Ok(SubgraphOutcome::Found(Subgraph {
@@ -493,7 +535,9 @@ pub fn subgraph(dir: &Path, opts: &SubgraphOptions) -> Result<SubgraphOutcome> {
 pub fn transitive_reduction(edges: &[GraphEdge]) -> Vec<GraphEdge> {
     let mut out: HashMap<&str, HashSet<&str>> = HashMap::new();
     for e in edges {
-        out.entry(e.source.as_str()).or_default().insert(e.target.as_str());
+        out.entry(e.source.as_str())
+            .or_default()
+            .insert(e.target.as_str());
     }
     // Is `to` reachable from `from` without using the direct edge?
     let reachable_avoiding = |from: &str, to: &str| -> bool {
@@ -517,13 +561,18 @@ pub fn transitive_reduction(edges: &[GraphEdge]) -> Vec<GraphEdge> {
         }
         false
     };
-    edges.iter().filter(|e| !reachable_avoiding(&e.source, &e.target)).cloned().collect()
+    edges
+        .iter()
+        .filter(|e| !reachable_avoiding(&e.source, &e.target))
+        .cloned()
+        .collect()
 }
 
 /// A quest infobox's series field ("Myreque, #3", "Great Kourend, #3B", "None") as a name and a
 /// place in the series.
 pub fn parse_series(value: &str) -> Option<Series> {
-    static SERIES_ORDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(.*?),\s*#\s*(\d+)").unwrap());
+    static SERIES_ORDER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(.*?),\s*#\s*(\d+)").unwrap());
     static TRAILING_QUEST_SERIES: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\s+quest series$").unwrap());
 
@@ -532,10 +581,20 @@ pub fn parse_series(value: &str) -> Option<Series> {
         return None;
     }
     let caps = SERIES_ORDER.captures(first);
-    let name_raw = caps.as_ref().map(|c| c.get(1).unwrap().as_str()).unwrap_or(first);
-    let name = TRAILING_QUEST_SERIES.replace(name_raw, "").trim().to_string();
+    let name_raw = caps
+        .as_ref()
+        .map(|c| c.get(1).unwrap().as_str())
+        .unwrap_or(first);
+    let name = TRAILING_QUEST_SERIES
+        .replace(name_raw, "")
+        .trim()
+        .to_string();
     let order = caps.and_then(|c| c.get(2).unwrap().as_str().parse::<i64>().ok());
-    if name.is_empty() { None } else { Some(Series { name, order }) }
+    if name.is_empty() {
+        None
+    } else {
+        Some(Series { name, order })
+    }
 }
 
 const QUEST_PAGES_WHERE: &str = "folder = 'quests' OR folder LIKE 'quests/%'";
@@ -563,7 +622,9 @@ pub fn quest_tree(dir: &Path, focus_title: Option<&str>) -> Result<QuestTreeOutc
 
     let mut quests: IndexMap<String, PageRow> = IndexMap::new();
     {
-        let sql = format!("SELECT title, folder, summary, url, members FROM pages WHERE {QUEST_PAGES_WHERE}");
+        let sql = format!(
+            "SELECT title, folder, summary, url, members FROM pages WHERE {QUEST_PAGES_WHERE}"
+        );
         let mut stmt = conn.prepare(&sql)?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
@@ -594,9 +655,19 @@ pub fn quest_tree(dir: &Path, focus_title: Option<&str>) -> Result<QuestTreeOutc
             let target: String = row.get(1)?;
             let kind: String = row.get(2)?;
             let e = if kind == "required_for" {
-                GraphEdge { source: target, target: source, kind: EdgeKind::Requires, label: None }
+                GraphEdge {
+                    source: target,
+                    target: source,
+                    kind: EdgeKind::Requires,
+                    label: None,
+                }
             } else {
-                GraphEdge { source, target, kind: EdgeKind::Requires, label: None }
+                GraphEdge {
+                    source,
+                    target,
+                    kind: EdgeKind::Requires,
+                    label: None,
+                }
             };
             if e.source != e.target {
                 unique.insert(edge_key(&e), e);
@@ -652,7 +723,11 @@ pub fn quest_tree(dir: &Path, focus_title: Option<&str>) -> Result<QuestTreeOutc
             let mut rows = stmt.query(rusqlite::params_from_iter(to_sql_params(part)))?;
             while let Some(row) = rows.next()? {
                 let title: String = row.get(0)?;
-                let entry = ReqEntry { kind: row.get(1)?, name: row.get(2)?, level: row.get(3)? };
+                let entry = ReqEntry {
+                    kind: row.get(1)?,
+                    name: row.get(2)?,
+                    level: row.get(3)?,
+                };
                 reqs.entry(title).or_default().push(entry);
             }
         }
@@ -664,8 +739,10 @@ pub fn quest_tree(dir: &Path, focus_title: Option<&str>) -> Result<QuestTreeOutc
     let mut quest_points: std::collections::BTreeMap<String, i64> =
         quests.keys().map(|t| (t.clone(), 0)).collect();
     let mut series: HashMap<String, Option<Series>> = HashMap::new();
-    let by_lower: HashMap<String, String> =
-        quests.keys().map(|t| (t.to_lowercase(), t.clone())).collect();
+    let by_lower: HashMap<String, String> = quests
+        .keys()
+        .map(|t| (t.to_lowercase(), t.clone()))
+        .collect();
     {
         let sql = format!(
             "SELECT f.title, f.field, f.value, f.num FROM fields f JOIN pages p ON p.title = f.title
@@ -765,7 +842,8 @@ pub fn search_titles(dir: &Path, query: &str, limit: usize) -> Result<Option<Vec
                 let title: String = row.get(0)?;
                 let folder: String = row.get(1)?;
                 let via: Option<String> = row.get(2)?;
-                out.entry(title.clone()).or_insert(SearchHit { title, folder, via });
+                out.entry(title.clone())
+                    .or_insert(SearchHit { title, folder, via });
             }
         }
         Ok(out.into_values().collect())
@@ -803,7 +881,11 @@ pub fn links_between(
                 break;
             }
             // required_for rows point the other way, so the folders swap to keep "from needs to".
-            let (a, b) = if *kind == "required_for" { (to, from) } else { (from, to) };
+            let (a, b) = if *kind == "required_for" {
+                (to, from)
+            } else {
+                (from, to)
+            };
             let mut stmt = conn.prepare(
                 "SELECT s.title AS source, t.title AS target FROM links l JOIN pages s ON s.title = l.source JOIN pages t ON t.title = l.target
                  WHERE l.kind = ?1 AND (l.depth IS NULL OR l.depth <= 1)
@@ -815,7 +897,12 @@ pub fn links_between(
                 let source: String = row.get(0)?;
                 let target: String = row.get(1)?;
                 out.push(if *kind == "required_for" {
-                    GraphEdge { source: target, target: source, kind: EdgeKind::Requires, label: None }
+                    GraphEdge {
+                        source: target,
+                        target: source,
+                        kind: EdgeKind::Requires,
+                        label: None,
+                    }
                 } else {
                     GraphEdge {
                         source,
@@ -914,7 +1001,9 @@ fn file_mtime_ms(path: &Path) -> f64 {
 }
 
 fn top_expr(col: &str) -> String {
-    format!("CASE WHEN instr({col}, '/') > 0 THEN substr({col}, 1, instr({col}, '/') - 1) ELSE {col} END")
+    format!(
+        "CASE WHEN instr({col}, '/') > 0 THEN substr({col}, 1, instr({col}, '/') - 1) ELSE {col} END"
+    )
 }
 
 /// Owns the wiki map's in-memory cache and knows where its database and its on-disk cache file
@@ -986,10 +1075,15 @@ impl GraphContext {
 
         let mut folders = Vec::new();
         {
-            let mut stmt = conn.prepare("SELECT folder, count(*) AS pages FROM pages GROUP BY folder ORDER BY folder")?;
+            let mut stmt = conn.prepare(
+                "SELECT folder, count(*) AS pages FROM pages GROUP BY folder ORDER BY folder",
+            )?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
-                folders.push(FolderCount { folder: row.get(0)?, pages: row.get(1)? });
+                folders.push(FolderCount {
+                    folder: row.get(0)?,
+                    pages: row.get(1)?,
+                });
             }
         }
 
@@ -1030,11 +1124,22 @@ impl GraphContext {
             )?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
-                hubs.push(HubEntry { title: row.get(0)?, folder: row.get(1)?, inbound: row.get(2)? });
+                hubs.push(HubEntry {
+                    title: row.get(0)?,
+                    folder: row.get(1)?,
+                    inbound: row.get(2)?,
+                });
             }
         }
 
-        Ok(MapCache { mtime_ms, map: WikiMap { folders, connections }, hubs })
+        Ok(MapCache {
+            mtime_ms,
+            map: WikiMap {
+                folders,
+                connections,
+            },
+            hubs,
+        })
     }
 
     /// Aggregates over the whole links table take a few seconds, so this is cached on disk and
@@ -1047,10 +1152,10 @@ impl GraphContext {
         let mtime_ms = file_mtime_ms(&db_file);
 
         let mut guard = self.state.lock().expect("wiki map cache lock");
-        if let Some(cached) = guard.as_ref() {
-            if cached.mtime_ms == mtime_ms {
-                return Ok(Some(cached.clone()));
-            }
+        if let Some(cached) = guard.as_ref()
+            && cached.mtime_ms == mtime_ms
+        {
+            return Ok(Some(cached.clone()));
         }
         if let Some(saved) = self.read_saved_cache(mtime_ms) {
             *guard = Some(saved.clone());
@@ -1094,7 +1199,11 @@ impl GraphContext {
         let top: Vec<&HubEntry> = cache
             .hubs
             .iter()
-            .filter(|h| folder.is_empty() || h.folder == folder || h.folder.starts_with(&format!("{folder}/")))
+            .filter(|h| {
+                folder.is_empty()
+                    || h.folder == folder
+                    || h.folder.starts_with(&format!("{folder}/"))
+            })
             .take(limit)
             .collect();
         let titles: Vec<String> = top.iter().map(|h| h.title.clone()).collect();
@@ -1108,7 +1217,12 @@ impl GraphContext {
         };
         Some(
             top.into_iter()
-                .filter_map(|h| pages.get(&h.title).map(|p| HubPage { node: node_of(p), inbound: h.inbound }))
+                .filter_map(|h| {
+                    pages.get(&h.title).map(|p| HubPage {
+                        node: node_of(p),
+                        inbound: h.inbound,
+                    })
+                })
                 .collect(),
         )
     }
@@ -1118,7 +1232,9 @@ impl GraphContext {
 mod tests {
     use super::*;
     use crate::db::WikiDbWriter;
-    use crate::types::{DropFact, FieldRow, LinkFact, LinkKind, PageRecord, RequirementFact, RequirementKind};
+    use crate::types::{
+        DropFact, FieldRow, LinkFact, LinkKind, PageRecord, RequirementFact, RequirementKind,
+    };
 
     /// A small mirror: a chain of three "quests" needing each other, a monster dropping an item
     /// seen in a location, and a page only reachable via mentions — enough to exercise every edge
@@ -1136,7 +1252,11 @@ mod tests {
             summary: "Help the cook.".to_string(),
             ..Default::default()
         };
-        quest_a.fields = vec![FieldRow { field: "series".to_string(), version: None, value: "None".to_string() }];
+        quest_a.fields = vec![FieldRow {
+            field: "series".to_string(),
+            version: None,
+            value: "None".to_string(),
+        }];
         quest_a.facts.fields = vec![crate::types::SimpleField {
             field: "quest points reward".to_string(),
             value: "1".to_string(),
@@ -1150,12 +1270,20 @@ mod tests {
             summary: "Slay a demon.".to_string(),
             ..Default::default()
         };
-        quest_b.facts.links = vec![LinkFact { target: "Cook's Assistant".to_string(), kind: LinkKind::Requires, depth: Some(1) }];
+        quest_b.facts.links = vec![LinkFact {
+            target: "Cook's Assistant".to_string(),
+            kind: LinkKind::Requires,
+            depth: Some(1),
+        }];
         quest_b.facts.fields = vec![crate::types::SimpleField {
             field: "quest points reward".to_string(),
             value: "3".to_string(),
         }];
-        quest_b.fields = vec![FieldRow { field: "series".to_string(), version: None, value: "Myreque, #1".to_string() }];
+        quest_b.fields = vec![FieldRow {
+            field: "series".to_string(),
+            version: None,
+            value: "Myreque, #1".to_string(),
+        }];
         writer.write(&quest_b).unwrap();
 
         let mut quest_c = PageRecord {
@@ -1165,8 +1293,16 @@ mod tests {
             summary: "Meet the Myreque.".to_string(),
             ..Default::default()
         };
-        quest_c.facts.links = vec![LinkFact { target: "Demon Slayer".to_string(), kind: LinkKind::Requires, depth: Some(1) }];
-        quest_c.fields = vec![FieldRow { field: "series".to_string(), version: None, value: "Myreque, #2".to_string() }];
+        quest_c.facts.links = vec![LinkFact {
+            target: "Demon Slayer".to_string(),
+            kind: LinkKind::Requires,
+            depth: Some(1),
+        }];
+        quest_c.fields = vec![FieldRow {
+            field: "series".to_string(),
+            version: None,
+            value: "Myreque, #2".to_string(),
+        }];
         writer.write(&quest_c).unwrap();
 
         let mut monster = PageRecord {
@@ -1183,13 +1319,40 @@ mod tests {
             rarity: Some("Always".to_string()),
             rate: Some(1.0),
         }];
-        monster.facts.links = vec![LinkFact { target: "Lumbridge".to_string(), kind: LinkKind::Location, depth: Some(1) }];
-        monster.facts.requirements = vec![RequirementFact { kind: RequirementKind::Combat, name: "Combat level".to_string(), level: 3, boostable: Some(false) }];
+        monster.facts.links = vec![LinkFact {
+            target: "Lumbridge".to_string(),
+            kind: LinkKind::Location,
+            depth: Some(1),
+        }];
+        monster.facts.requirements = vec![RequirementFact {
+            kind: RequirementKind::Combat,
+            name: "Combat level".to_string(),
+            level: 3,
+            boostable: Some(false),
+        }];
         writer.write(&monster).unwrap();
 
-        writer.write(&PageRecord { title: "Bones".to_string(), folder: "items".to_string(), url: "https://oldschool.runescape.wiki/w/Bones".to_string(), summary: "Bones.".to_string(), ..Default::default() }).unwrap();
-        let mut lumbridge = PageRecord { title: "Lumbridge".to_string(), folder: "locations".to_string(), url: "https://oldschool.runescape.wiki/w/Lumbridge".to_string(), summary: "A town.".to_string(), ..Default::default() };
-        lumbridge.facts.links = vec![LinkFact { target: "Giant rat".to_string(), kind: LinkKind::Mentions, depth: None }];
+        writer
+            .write(&PageRecord {
+                title: "Bones".to_string(),
+                folder: "items".to_string(),
+                url: "https://oldschool.runescape.wiki/w/Bones".to_string(),
+                summary: "Bones.".to_string(),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut lumbridge = PageRecord {
+            title: "Lumbridge".to_string(),
+            folder: "locations".to_string(),
+            url: "https://oldschool.runescape.wiki/w/Lumbridge".to_string(),
+            summary: "A town.".to_string(),
+            ..Default::default()
+        };
+        lumbridge.facts.links = vec![LinkFact {
+            target: "Giant rat".to_string(),
+            kind: LinkKind::Mentions,
+            depth: None,
+        }];
         writer.write(&lumbridge).unwrap();
 
         writer.commit().unwrap();
@@ -1200,7 +1363,13 @@ mod tests {
     #[test]
     fn subgraph_returns_no_db_without_a_mirror() {
         let dir = tempfile::tempdir().unwrap();
-        let opts = SubgraphOptions { focus: "Anything".to_string(), depth: 1, kinds: vec![EdgeKind::Requires], folders: vec![], limit: 500 };
+        let opts = SubgraphOptions {
+            focus: "Anything".to_string(),
+            depth: 1,
+            kinds: vec![EdgeKind::Requires],
+            folders: vec![],
+            limit: 500,
+        };
         match subgraph(&dir.path().join("wiki"), &opts).unwrap() {
             SubgraphOutcome::NoDb => {}
             _ => panic!("expected NoDb"),
@@ -1210,7 +1379,13 @@ mod tests {
     #[test]
     fn subgraph_not_found_for_unknown_focus() {
         let dir = sample_dir();
-        let opts = SubgraphOptions { focus: "Nope".to_string(), depth: 1, kinds: vec![EdgeKind::Requires], folders: vec![], limit: 500 };
+        let opts = SubgraphOptions {
+            focus: "Nope".to_string(),
+            depth: 1,
+            kinds: vec![EdgeKind::Requires],
+            folders: vec![],
+            limit: 500,
+        };
         match subgraph(&dir.path().join("wiki"), &opts).unwrap() {
             SubgraphOutcome::NotFound => {}
             _ => panic!("expected NotFound"),
@@ -1220,16 +1395,33 @@ mod tests {
     #[test]
     fn subgraph_follows_requires_edges_and_flips_direction() {
         let dir = sample_dir();
-        let opts = SubgraphOptions { focus: "Demon Slayer".to_string(), depth: 1, kinds: vec![EdgeKind::Requires], folders: vec![], limit: 500 };
+        let opts = SubgraphOptions {
+            focus: "Demon Slayer".to_string(),
+            depth: 1,
+            kinds: vec![EdgeKind::Requires],
+            folders: vec![],
+            limit: 500,
+        };
         match subgraph(&dir.path().join("wiki"), &opts).unwrap() {
             SubgraphOutcome::Found(g) => {
+                // Both directions: what Demon Slayer itself requires (Cook's Assistant) and what
+                // requires Demon Slayer in turn (In Search of the Myreque) are one link away.
                 let ids: HashSet<_> = g.nodes.iter().map(|n| n.id.as_str()).collect();
-                assert!(ids.contains("Demon Slayer"));
-                assert!(ids.contains("Cook's Assistant"));
-                assert_eq!(g.edges.len(), 1);
-                assert_eq!(g.edges[0].source, "Demon Slayer");
-                assert_eq!(g.edges[0].target, "Cook's Assistant");
-                assert_eq!(g.edges[0].kind, EdgeKind::Requires);
+                assert_eq!(
+                    ids,
+                    HashSet::from([
+                        "Demon Slayer",
+                        "Cook's Assistant",
+                        "In Search of the Myreque"
+                    ])
+                );
+                assert_eq!(g.edges.len(), 2);
+                let forward = g.edges.iter().find(|e| e.source == "Demon Slayer").unwrap();
+                assert_eq!(forward.target, "Cook's Assistant");
+                assert_eq!(forward.kind, EdgeKind::Requires);
+                let backward = g.edges.iter().find(|e| e.target == "Demon Slayer").unwrap();
+                assert_eq!(backward.source, "In Search of the Myreque");
+                assert_eq!(backward.kind, EdgeKind::Requires);
             }
             _ => panic!("expected a graph"),
         }
@@ -1238,7 +1430,13 @@ mod tests {
     #[test]
     fn subgraph_resolves_focus_case_insensitively() {
         let dir = sample_dir();
-        let opts = SubgraphOptions { focus: "demon slayer".to_string(), depth: 1, kinds: vec![EdgeKind::Requires], folders: vec![], limit: 500 };
+        let opts = SubgraphOptions {
+            focus: "demon slayer".to_string(),
+            depth: 1,
+            kinds: vec![EdgeKind::Requires],
+            folders: vec![],
+            limit: 500,
+        };
         match subgraph(&dir.path().join("wiki"), &opts).unwrap() {
             SubgraphOutcome::Found(g) => assert_eq!(g.focus, Some("Demon Slayer".to_string())),
             _ => panic!("expected a graph"),
@@ -1268,7 +1466,13 @@ mod tests {
     #[test]
     fn subgraph_drops_edge_carries_the_rarity_label() {
         let dir = sample_dir();
-        let opts = SubgraphOptions { focus: "Giant rat".to_string(), depth: 1, kinds: vec![EdgeKind::Drops], folders: vec![], limit: 500 };
+        let opts = SubgraphOptions {
+            focus: "Giant rat".to_string(),
+            depth: 1,
+            kinds: vec![EdgeKind::Drops],
+            folders: vec![],
+            limit: 500,
+        };
         match subgraph(&dir.path().join("wiki"), &opts).unwrap() {
             SubgraphOutcome::Found(g) => {
                 let drop = g.edges.iter().find(|e| e.kind == EdgeKind::Drops).unwrap();
@@ -1327,7 +1531,14 @@ mod tests {
         match quest_tree(&dir.path().join("wiki"), Some("Demon Slayer")).unwrap() {
             QuestTreeOutcome::Found(g) => {
                 let ids: HashSet<_> = g.nodes.iter().map(|n| n.id.as_str()).collect();
-                assert_eq!(ids, HashSet::from(["Demon Slayer", "Cook's Assistant", "In Search of the Myreque"]));
+                assert_eq!(
+                    ids,
+                    HashSet::from([
+                        "Demon Slayer",
+                        "Cook's Assistant",
+                        "In Search of the Myreque"
+                    ])
+                );
             }
             _ => panic!("expected a graph"),
         }
@@ -1345,8 +1556,13 @@ mod tests {
     #[test]
     fn search_titles_prefers_prefix_then_substring_then_titles_before_redirects() {
         let dir = sample_dir();
-        let hits = search_titles(&dir.path().join("wiki"), "Demon", 10).unwrap().unwrap();
-        assert!(hits.iter().any(|h| h.title == "Demon Slayer" && h.via.is_none()));
+        let hits = search_titles(&dir.path().join("wiki"), "Demon", 10)
+            .unwrap()
+            .unwrap();
+        assert!(
+            hits.iter()
+                .any(|h| h.title == "Demon Slayer" && h.via.is_none())
+        );
     }
 
     #[test]
@@ -1359,7 +1575,15 @@ mod tests {
     #[test]
     fn links_between_samples_requested_kinds() {
         let dir = sample_dir();
-        let links = links_between(&dir.path().join("wiki"), "monsters", "items", &[EdgeKind::Drops], 10).unwrap().unwrap();
+        let links = links_between(
+            &dir.path().join("wiki"),
+            "monsters",
+            "items",
+            &[EdgeKind::Drops],
+            10,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].source, "Giant rat");
         assert_eq!(links[0].target, "Bones");
@@ -1399,6 +1623,9 @@ mod tests {
         assert_eq!(parse_series("Great Kourend, #3B").unwrap().order, Some(3));
         assert!(parse_series("None").is_none());
         assert!(parse_series("none").is_none());
-        assert_eq!(parse_series("Myreque quest series").unwrap().name, "Myreque");
+        assert_eq!(
+            parse_series("Myreque quest series").unwrap().name,
+            "Myreque"
+        );
     }
 }
