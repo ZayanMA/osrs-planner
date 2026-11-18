@@ -50,12 +50,20 @@ async fn wiki_query_and_wiki_read_work_against_the_real_mirror() {
     let cfg = test_config();
     let osrs = Arc::new(OsrsContext::new(&cfg));
     let local_wiki = Arc::new(LocalWiki::new(&dir, planner_wiki::db_path(&dir)));
+    // Only wiki_query/wiki_read (via `local_wiki` above) are exercised here, so the state
+    // context's own wiki folder (unrelated to this test) can be an empty scratch directory.
+    let state_dir = tempfile::tempdir().unwrap();
+    let state = Arc::new(planner_state::StateContext::new(
+        state_dir.path(),
+        osrs.clone(),
+    ));
     let registry = ToolRegistry::new(
         osrs,
         local_wiki,
         planner_wiki::db_path(&dir),
         cfg.external_apis.hiscores_base_url.clone(),
         cfg.external_apis.wiki_base_url.clone(),
+        state,
         ToolContext::default(),
     )
     .unwrap();

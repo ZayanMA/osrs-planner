@@ -180,12 +180,14 @@ fn registry(dir: &std::path::Path, base_url: &str, context: ToolContext) -> Tool
     let cfg = test_config(base_url);
     let osrs = Arc::new(OsrsContext::new(&cfg));
     let local_wiki = Arc::new(LocalWiki::new(dir, planner_wiki::db_path(dir)));
+    let state = Arc::new(planner_state::StateContext::new(dir, osrs.clone()));
     ToolRegistry::new(
         osrs,
         local_wiki,
         planner_wiki::db_path(dir),
         cfg.external_apis.hiscores_base_url.clone(),
         cfg.external_apis.wiki_base_url.clone(),
+        state,
         context,
     )
     .unwrap()
