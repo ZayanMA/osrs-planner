@@ -1222,12 +1222,14 @@ dependencies = [
 name = "planner-wiki"
 version = "0.1.0"
 dependencies = [
+ "indexmap",
  "regex",
  "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
+ "tracing",
 ]
 
 [[package]]
