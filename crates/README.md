@@ -14,6 +14,9 @@ parallel work on different issues doesn't collide on the same files.
 - **agent** (not yet added) — the tool registry, system prompt, and the three chat providers
   (Claude Code, Anthropic API, Ollama). Ports `backend/src/tools.ts`, `backend/src/prompt.ts`,
   `backend/src/providers/*`.
+- **state** (`planner-state`) — chats, goal plans and quest tracking (ports `chats.ts`, `plans.ts`,
+  `quests.ts`): the files under `data/chats`, `data/plans` and `data/quest-tracking`, quest guide
+  views, plan checks, group conditions and the per-player tracking change broadcast (#87).
 - **server** (`osrs-planner`) — the axum app: routes, SSE streams, static/embedded frontend, and
   the `osrs-planner` binary. Ports `backend/src/index.ts` and wires the other crates together.
 - **desktop** (not yet added, later) — the Tauri 2 shell that replaces `desktop/` (Electron). See

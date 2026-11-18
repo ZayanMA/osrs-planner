@@ -241,7 +241,7 @@ pub fn steps(plan: &Plan) -> &[Value] {
         .map_or(&[], Vec::as_slice)
 }
 
-pub(crate) fn steps_mut(plan: &mut Plan) -> &mut Vec<Value> {
+pub fn steps_mut(plan: &mut Plan) -> &mut Vec<Value> {
     if !plan.get("steps").is_some_and(Value::is_array) {
         plan.insert("steps".into(), json!([]));
     }

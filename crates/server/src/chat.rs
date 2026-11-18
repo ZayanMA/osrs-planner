@@ -319,3 +319,7 @@ async fn answer(
     );
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "chat_tests.rs"]
+mod tests;
