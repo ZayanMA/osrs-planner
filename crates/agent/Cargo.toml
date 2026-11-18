@@ -16,6 +16,8 @@ reqwest = { workspace = true, features = ["stream"] }
 # JSON Schemas for each tool's input, from the Rust input structs (issue #86), matching what
 # zod-to-json-schema produces for the TS backend's zod schemas as closely as the providers need.
 schemars = "1"
+# membersSkillIn (f2p.rs) and the SQL `IN (...)` list building in the tool registry.
+regex = "1"
 # Async trait methods on `Provider`/`ToolRunner` (object-safe `dyn` trait objects). The 2024
 # edition supports `async fn` in traits natively, but not yet in a way that's object-safe, which
 # both the registry seam and the provider dispatch need.
