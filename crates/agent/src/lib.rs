@@ -2,5 +2,6 @@
 //! registry (#86) will plug into (`backend/src/tools.ts`). See `crates/README.md`.
 
 pub mod f2p;
+pub mod prompt;
 pub mod providers;
 pub mod tool_api;
