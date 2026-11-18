@@ -15,6 +15,12 @@ regex = "1"
 # graph.rs (#88) needs insertion-order-preserving maps/sets to match the TS `Map`/`Set` iteration
 # order the subgraph builder and quest tree depend on for deterministic output.
 indexmap = "2"
+# graph.rs's subgraph tie-break matches JS's `String.prototype.localeCompare()` (no explicit
+# locale) with a real Unicode collator rather than approximating it: verified exact against
+# Node's actual sort order on every one of the ~22k titles in a real wiki.db copy (see
+# examples/dump_sorted_titles.rs and this issue's final report).
+icu_collator = "2.4.0"
+icu_locale = "2.4.0"
 
 [dev-dependencies]
 tempfile = "3"
