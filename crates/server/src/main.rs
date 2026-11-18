@@ -11,6 +11,8 @@ use axum::extract::DefaultBodyLimit;
 use planner_core::config;
 use planner_core::settings::SettingsStore;
 use planner_osrs::OsrsContext;
+use planner_wiki::sync::SyncContext;
+use planner_wiki::sync::service::WikiService;
 use std::sync::Arc;
 
 /// Shared across handlers: the resolved config (read-only after startup), the settings store
@@ -28,6 +30,8 @@ pub struct AppState {
     /// are placeholders until #86).
     pub chat: Arc<chat::ChatHooks>,
     pub wiki: Arc<planner_wiki::GraphContext>,
+    /// Background wiki syncs and the local copy's status (#91).
+    pub wiki_sync: Arc<WikiService>,
 }
 
 const JSON_BODY_LIMIT: usize = 1024 * 1024; // 1 MB, matching express.json({ limit: "1mb" }).
@@ -39,10 +43,31 @@ async fn main() {
         .init();
 
     let (cfg, env_file) = config::load();
+    // `osrs-planner wiki sync [--full]`, in place of `npm run wiki:sync`.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("wiki") {
+        if args.get(1).map(String::as_str) != Some("sync") {
+            eprintln!("Usage: osrs-planner wiki sync [--full]");
+            std::process::exit(2);
+        }
+        let sync = SyncContext::from_config(&cfg);
+        std::process::exit(planner_wiki::sync::cli::run(&sync, &args[2..]).await);
+    }
     let cfg = Arc::new(cfg);
     let settings = Arc::new(SettingsStore::new(&cfg));
     let osrs = Arc::new(OsrsContext::new(&cfg));
     let wiki = Arc::new(planner_wiki::GraphContext::new(&cfg.data_dir));
+    let wiki_sync = Arc::new(
+        WikiService::new(Arc::new(SyncContext::from_config(&cfg))).with_after_sync({
+            // As the TS sync does: a finished sync changes the counts, so rebuild the overview now
+            // rather than on its next visit.
+            let wiki = wiki.clone();
+            move || {
+                let wiki = wiki.clone();
+                std::thread::spawn(move || wiki.warm_wiki_map());
+            }
+        }),
+    );
     let state = AppState {
         config: cfg.clone(),
         state: Arc::new(planner_state::StateContext::new(
@@ -53,6 +78,7 @@ async fn main() {
         settings,
         osrs,
         wiki,
+        wiki_sync,
     };
 
     let wiki_for_warmup = state.wiki.clone();
@@ -182,6 +208,9 @@ mod tests {
         let settings = Arc::new(SettingsStore::new(&config));
         let osrs = Arc::new(OsrsContext::new(&config));
         let wiki = Arc::new(planner_wiki::GraphContext::new(&config.data_dir));
+        let wiki_sync = Arc::new(WikiService::new(Arc::new(SyncContext::from_config(
+            &config,
+        ))));
         AppState {
             state: Arc::new(planner_state::StateContext::new(
                 &config.data_dir,
@@ -192,6 +221,7 @@ mod tests {
             settings,
             osrs,
             wiki,
+            wiki_sync,
         }
     }
 
@@ -199,6 +229,30 @@ mod tests {
         let dist = dir.join("empty-dist");
         std::fs::create_dir_all(&dist).unwrap();
         dist
+    }
+
+    /// `GET /api/wiki` with no copy yet: the same keys, in the same order, as `wikiStatus()`.
+    #[tokio::test]
+    async fn wiki_status_without_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = build_app(test_state(dir.path()), empty_dist(dir.path()));
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/wiki")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::str::from_utf8(&body).unwrap(),
+            r#"{"running":null,"last":null,"outdated":0,"created":0,"available":false,"stale":false,"needsDatabase":false}"#
+        );
     }
 
     #[tokio::test]

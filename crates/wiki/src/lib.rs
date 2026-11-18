@@ -13,6 +13,7 @@ pub mod graph;
 pub mod local;
 pub mod pool;
 pub mod query;
+pub mod sync;
 pub mod types;
 
 pub use db::{

@@ -84,6 +84,9 @@ fn app(dir: &std::path::Path, fake: Arc<Fake>) -> (axum::Router, AppState) {
         state: Arc::new(planner_state::StateContext::new(dir, osrs.clone())),
         chat: Arc::new(ChatHooks::new(vec![fake], tools, prompt)),
         wiki: Arc::new(planner_wiki::GraphContext::new(dir)),
+        wiki_sync: Arc::new(crate::WikiService::new(Arc::new(
+            planner_wiki::sync::SyncContext::from_config(&config),
+        ))),
         config,
         settings,
         osrs,

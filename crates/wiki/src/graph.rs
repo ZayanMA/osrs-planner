@@ -1347,7 +1347,7 @@ mod tests {
         monster.facts.requirements = vec![RequirementFact {
             kind: RequirementKind::Combat,
             name: "Combat level".to_string(),
-            level: 3,
+            level: 3.0,
             boostable: Some(false),
         }];
         writer.write(&monster).unwrap();

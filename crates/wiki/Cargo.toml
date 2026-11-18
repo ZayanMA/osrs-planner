@@ -23,6 +23,22 @@ indexmap = { version = "2", features = ["serde"] }
 # examples/dump_sorted_titles.rs and this issue's final report).
 icu_collator = "2.4.0"
 icu_locale = "2.4.0"
+# The sync (#91): the parsers it writes pages with, the wiki API client, and the config it reads
+# the data folder, User-Agent and wiki URL from.
+planner-core = { path = "../core" }
+planner-wikitext = { path = "../wikitext" }
+planner-osrs = { path = "../osrs" }
+tokio = { workspace = true }
+reqwest = { workspace = true }
+futures-util = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+
+[target.'cfg(unix)'.dependencies]
+# kill(pid, 0), to tell whether the process holding the sync lock is still alive.
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
+# The fake wiki the sync tests run against (tests/common/fake_wiki.rs).
+axum = { workspace = true }
+sha1_smol = "1"

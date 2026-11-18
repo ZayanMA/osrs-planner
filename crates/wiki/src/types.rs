@@ -21,10 +21,12 @@ pub struct FieldRow {
 /// point, the first of each version.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Place {
-    pub x: i64,
-    pub y: i64,
-    pub plane: i64,
-    pub map_id: Option<i64>,
+    // JS numbers, as the parser reads them: bound as SQLite does a JS number, so an integer column
+    // stores whole ones as integers and anything else as it is.
+    pub x: f64,
+    pub y: f64,
+    pub plane: f64,
+    pub map_id: Option<f64>,
     pub version: Option<String>,
 }
 
@@ -94,7 +96,7 @@ impl RequirementKind {
 pub struct RequirementFact {
     pub kind: RequirementKind,
     pub name: String,
-    pub level: i64,
+    pub level: f64,
     pub boostable: Option<bool>,
 }
 
@@ -134,10 +136,11 @@ pub struct TrainingMethodRow {
     pub section: String,
     pub method: String,
     pub levels: String,
-    pub min_level: i64,
-    pub max_level: i64,
-    pub xp_per_hour: String,
-    pub xp_rate: i64,
+    pub min_level: f64,
+    /// None (NULL) for an open-ended range such as "Level 99".
+    pub max_level: Option<f64>,
+    pub xp_per_hour: Option<String>,
+    pub xp_rate: Option<f64>,
     pub details: String,
     pub out_of_date: bool,
 }
@@ -147,7 +150,7 @@ pub struct TrainingMethodRow {
 pub struct QuestOrderRow {
     pub position: i64,
     pub quest: String,
-    pub quest_points: i64,
+    pub quest_points: Option<f64>,
     pub notes: String,
     pub location: String,
 }

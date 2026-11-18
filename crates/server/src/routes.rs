@@ -5,7 +5,7 @@ use axum::extract::{OriginalUri, Path, State};
 use axum::http::{Method, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use planner_core::settings::{SettingsPatch, model_options};
 use serde::Serialize;
@@ -19,6 +19,8 @@ pub fn api_router() -> Router<AppState> {
     Router::new()
         .route("/providers", get(get_providers))
         .route("/settings", get(get_settings).patch(patch_settings))
+        .route("/wiki", get(get_wiki))
+        .route("/wiki/sync", post(post_wiki_sync))
         .route("/player/{username}", get(get_player))
         .route(
             "/player/{username}/quests/live",
@@ -78,6 +80,38 @@ async fn load_settings(state: &AppState) -> Result<planner_core::settings::Setti
         .await
         .map_err(AppError::internal)?
         .map_err(AppError::from)
+}
+
+/// `GET /api/wiki`: how up to date the local wiki copy is, and any sync running.
+async fn get_wiki(State(state): State<AppState>) -> Response {
+    Json(state.wiki_sync.wiki_status().await).into_response()
+}
+
+/// `POST /api/wiki/sync`: starts a sync in the background (`{ full: true }` for a full resync).
+/// A body that isn't `{ full?: boolean }` counts as an update, as `safeParse` does in index.ts.
+async fn post_wiki_sync(State(state): State<AppState>, body: axum::body::Bytes) -> Response {
+    let full = serde_json::from_slice::<Value>(&body)
+        .ok()
+        .filter(|b| b.is_object())
+        .map(|b| match b.get("full") {
+            None => Some(false),
+            Some(Value::Bool(f)) => Some(*f),
+            Some(_) => None,
+        })
+        .unwrap_or(Some(false))
+        .unwrap_or(false);
+    if !state.wiki_sync.start_sync(full) {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "A wiki sync is already running." })),
+        )
+            .into_response();
+    }
+    (
+        StatusCode::ACCEPTED,
+        Json(state.wiki_sync.wiki_status().await),
+    )
+        .into_response()
 }
 
 /// `GET /api/player/:username`, matching `index.ts`'s route exactly: 404 when neither the

@@ -215,10 +215,10 @@ fn members_flag(fields: &[FieldRow]) -> Option<bool> {
 /// Where a page is on the game map, as `places.json` holds it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlacePoint {
-    pub x: i64,
-    pub y: i64,
-    pub plane: i64,
-    pub map_id: Option<i64>,
+    pub x: f64,
+    pub y: f64,
+    pub plane: f64,
+    pub map_id: Option<f64>,
 }
 
 /// Every mirrored page whose infobox has a map, by title, at its first point (the first version's,
@@ -606,7 +606,7 @@ mod tests {
                 requirements: vec![RequirementFact {
                     kind: RequirementKind::Combat,
                     name: "Combat level".to_string(),
-                    level: 50,
+                    level: 50.0,
                     boostable: Some(false),
                 }],
                 fields: vec![SimpleField {
@@ -626,9 +626,9 @@ mod tests {
             training_methods: vec![],
             quest_order: vec![],
             places: vec![Place {
-                x: 100,
-                y: 200,
-                plane: 0,
+                x: 100.0,
+                y: 200.0,
+                plane: 0.0,
                 map_id: None,
                 version: None,
             }],
@@ -987,16 +987,16 @@ mod tests {
         let mut record = sample_record("Varrock");
         record.places = vec![
             Place {
-                x: 1,
-                y: 1,
-                plane: 0,
+                x: 1.0,
+                y: 1.0,
+                plane: 0.0,
                 map_id: None,
                 version: Some("v1".to_string()),
             },
             Place {
-                x: 2,
-                y: 2,
-                plane: 0,
+                x: 2.0,
+                y: 2.0,
+                plane: 0.0,
                 map_id: None,
                 version: Some("v2".to_string()),
             },
@@ -1008,7 +1008,7 @@ mod tests {
         let places = places_from(dir.path()).unwrap();
         let (title, point) = places.iter().find(|(t, _)| t == "Varrock").unwrap();
         assert_eq!(title, "Varrock");
-        assert_eq!(point.x, 1);
+        assert_eq!(point.x, 1.0);
     }
 
     #[test]
@@ -1066,10 +1066,10 @@ mod tests {
             section: "Shrimp".to_string(),
             method: "Net fishing".to_string(),
             levels: "1-20".to_string(),
-            min_level: 1,
-            max_level: 20,
-            xp_per_hour: "10,000-20,000".to_string(),
-            xp_rate: 15000,
+            min_level: 1.0,
+            max_level: Some(20.0),
+            xp_per_hour: Some("10,000-20,000".to_string()),
+            xp_rate: Some(15000.0),
             details: "At a fishing spot.".to_string(),
             out_of_date: false,
         }];
@@ -1079,7 +1079,7 @@ mod tests {
         quest_guide.quest_order = vec![QuestOrderRow {
             position: 1,
             quest: "Cook's Assistant".to_string(),
-            quest_points: 1,
+            quest_points: Some(1.0),
             notes: "".to_string(),
             location: "Lumbridge".to_string(),
         }];
