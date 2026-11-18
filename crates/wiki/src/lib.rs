@@ -9,6 +9,7 @@
 pub mod db;
 pub mod error;
 pub mod f2p;
+pub mod graph;
 pub mod local;
 pub mod pool;
 pub mod query;
@@ -21,6 +22,13 @@ pub use db::{
 pub use error::{Result, WikiDbError};
 pub use f2p::FREE_TO_PLAY_VIEWS;
 pub use local::{IndexEntry, LocalWiki, ReadOptions, WikiIndex};
+// The wiki graph (#88): the Explore/overview/quest-tree views over `wiki.db`.
+pub use graph::locale_cmp as locale_compare;
+pub use graph::{
+    DEFAULT_GRAPH_KINDS, EDGE_KINDS, EdgeKind, FolderConnection, FolderCount, FolderLink,
+    GraphContext, GraphEdge, GraphNode, HubEntry, HubPage, MAX_NODES, QuestTreeOutcome, ReqEntry,
+    SearchHit, Series, Subgraph, SubgraphOptions, SubgraphOutcome, WikiMap,
+};
 pub use pool::{PooledConnection, ReadPool};
 pub use query::{
     QueryJob, QueryResult, database_available, mentions_money_makers, query_wiki_db,

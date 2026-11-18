@@ -19,6 +19,7 @@ planner-core = { path = "../core" }
 planner-agent = { path = "../agent" }
 planner-osrs = { path = "../osrs" }
 planner-state = { path = "../state" }
+planner-wiki = { path = "../wiki" }
 tokio = { workspace = true }
 axum = { workspace = true }
 serde = { workspace = true }

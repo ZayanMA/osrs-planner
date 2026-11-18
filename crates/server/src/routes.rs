@@ -25,6 +25,7 @@ pub fn api_router() -> Router<AppState> {
             get(get_player_quests_live),
         )
         .merge(crate::state_routes::router())
+        .merge(crate::wiki_routes::router())
         .fallback(api_fallback)
         // Express answers a known path with the wrong method the same as an unknown path.
         .method_not_allowed_fallback(api_fallback)

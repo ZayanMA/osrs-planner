@@ -83,6 +83,7 @@ fn app(dir: &std::path::Path, fake: Arc<Fake>) -> (axum::Router, AppState) {
     let state = AppState {
         state: Arc::new(planner_state::StateContext::new(dir, osrs.clone())),
         chat: Arc::new(ChatHooks::new(vec![fake], tools, prompt)),
+        wiki: Arc::new(planner_wiki::GraphContext::new(dir)),
         config,
         settings,
         osrs,

@@ -222,65 +222,10 @@ pub fn read_dir_sorted(dir: &Path) -> std::io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// Where a character sorts at the first level of the Unicode collation (the root locale that
-/// `localeCompare` uses): spaces, then punctuation, then symbols, then digits, then letters, the
-/// letters alphabetically whatever their case or accent.
-fn primary(c: char) -> (u8, u32) {
-    const PUNCTUATION: &str = "_-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
-    if is_space(c) {
-        return (0, c as u32);
-    }
-    if let Some(i) = PUNCTUATION.find(c) {
-        return (1, i as u32);
-    }
-    if c.is_ascii_digit() {
-        return (3, c as u32);
-    }
-    let base = fold_accent(c).to_lowercase().next().unwrap_or(c);
-    if base.is_alphabetic() {
-        return (4, base as u32);
-    }
-    (2, c as u32)
-}
-
-/// The letter under an accent, for the common Latin ones.
-fn fold_accent(c: char) -> char {
-    match c {
-        'à'..='å' => 'a',
-        'À'..='Å' => 'A',
-        'ç' => 'c',
-        'Ç' => 'C',
-        'è'..='ë' => 'e',
-        'È'..='Ë' => 'E',
-        'ì'..='ï' => 'i',
-        'Ì'..='Ï' => 'I',
-        'ñ' => 'n',
-        'Ñ' => 'N',
-        'ò'..='ö' => 'o',
-        'Ò'..='Ö' => 'O',
-        'ù'..='ü' => 'u',
-        'Ù'..='Ü' => 'U',
-        'ý' | 'ÿ' => 'y',
-        'Ý' => 'Y',
-        _ => c,
-    }
-}
-
-/// `a.localeCompare(b)` for the titles the app sorts: compares letters first (ignoring case and
-/// accents), then accents, then case (lower case first), as ICU's root collation does.
+/// `a.localeCompare(b)`, through the same ICU collator the wiki graph sorts with (checked
+/// against Node on every title in a real wiki copy).
 pub fn locale_compare(a: &str, b: &str) -> Ordering {
-    let pa: Vec<(u8, u32)> = a.chars().map(primary).collect();
-    let pb: Vec<(u8, u32)> = b.chars().map(primary).collect();
-    pa.cmp(&pb)
-        .then_with(|| {
-            let accents = |s: &str| s.chars().map(|c| fold_accent(c) != c).collect::<Vec<_>>();
-            accents(a).cmp(&accents(b))
-        })
-        .then_with(|| {
-            let cases = |s: &str| s.chars().map(char::is_uppercase).collect::<Vec<_>>();
-            cases(a).cmp(&cases(b))
-        })
-        .then_with(|| a.cmp(b))
+    planner_wiki::locale_compare(a, b)
 }
 
 #[cfg(test)]
