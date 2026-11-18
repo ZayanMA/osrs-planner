@@ -133,6 +133,19 @@ fn expand_tilde(value: &str, home_dir: &Path) -> PathBuf {
     PathBuf::from(value)
 }
 
+impl Config {
+    /// Every default, with data (and RuneLite's folder) in `data_dir`: for tests, which then
+    /// change only the fields they care about with `Config { ..Config::for_tests(dir) }`. Building
+    /// a Config field by field breaks every such test whenever a setting is added.
+    pub fn for_tests(data_dir: impl Into<PathBuf>) -> Config {
+        let data_dir = data_dir.into();
+        let mut config = resolve(&HashMap::new(), &data_dir, &data_dir, &data_dir, None);
+        config.runelite_dir = data_dir.clone();
+        config.data_dir = data_dir;
+        config
+    }
+}
+
 /// Pure config resolution from an env map (as if read from `process.env` after dotenv loaded),
 /// the backend root, and the user's home directory — no real env/filesystem access, so tests can
 /// drive it without mutating global process state.

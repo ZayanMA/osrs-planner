@@ -96,24 +96,16 @@ fn wiki(dir: &Path) {
 fn context(dir: &Path) -> StateContext {
     let nowhere = "http://127.0.0.1:9".to_string();
     let config = planner_core::config::Config {
-        settings_location: "backend/.env".into(),
-        host: "127.0.0.1".into(),
-        port: 0,
-        data_dir: dir.to_path_buf(),
         runelite_dir: dir.join(".runelite"),
-        user_agent: "test".into(),
         default_provider: "anthropic-api".into(),
-        claude_code_model: "m".into(),
-        anthropic_api_key: None,
-        anthropic_model: "m".into(),
         ollama_url: nowhere.clone(),
-        ollama_model: "m".into(),
         external_apis: planner_core::config::ExternalApis {
             hiscores_base_url: nowhere.clone(),
             wiki_sync_base_url: nowhere.clone(),
             prices_base_url: nowhere.clone(),
             wiki_base_url: nowhere,
         },
+        ..planner_core::config::Config::for_tests(dir)
     };
     StateContext::new(dir, Arc::new(OsrsContext::new(&config)))
 }

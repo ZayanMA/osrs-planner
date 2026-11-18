@@ -65,24 +65,16 @@ impl Provider for Fake {
 fn app(dir: &std::path::Path, fake: Arc<Fake>) -> (axum::Router, AppState) {
     let nowhere = "http://127.0.0.1:9".to_string();
     let config = Arc::new(planner_core::config::Config {
-        settings_location: "backend/.env".into(),
-        host: "127.0.0.1".into(),
-        port: 0,
-        data_dir: dir.to_path_buf(),
         runelite_dir: dir.join(".runelite"),
-        user_agent: "test".into(),
         default_provider: "fake".into(),
-        claude_code_model: "m".into(),
-        anthropic_api_key: None,
-        anthropic_model: "m".into(),
         ollama_url: nowhere.clone(),
-        ollama_model: "m".into(),
         external_apis: planner_core::config::ExternalApis {
             hiscores_base_url: nowhere.clone(),
             wiki_sync_base_url: nowhere.clone(),
             prices_base_url: nowhere.clone(),
             wiki_base_url: nowhere,
         },
+        ..planner_core::config::Config::for_tests(dir)
     });
     let settings = Arc::new(planner_core::settings::SettingsStore::new(&config));
     let osrs = Arc::new(planner_osrs::OsrsContext::new(&config));
