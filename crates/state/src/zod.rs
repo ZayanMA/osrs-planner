@@ -398,15 +398,50 @@ fn run(
             }
         }
         Z::Union(options) => {
-            let mut errors = Vec::new();
+            // zod's own `handleUnionResults`: a branch's issues are "continuable" (`.min()`/
+            // `.max()`'s own too_small/too_big) or not (everything else here — a type mismatch,
+            // a nested invalid_union, ...). Any branch succeeds outright if it raised no issues
+            // at all; failing that, when exactly one branch raised *only* continuable issues,
+            // zod reports that branch's issues directly (relocated onto this union's own path)
+            // instead of wrapping every branch's issues in an `invalid_union` — it's unambiguously
+            // the branch the value was meant for, just one that failed a refinement, not its type.
+            let mut results: Vec<Vec<Issue>> = Vec::with_capacity(options.len());
+            let mut outs: Vec<Option<Value>> = Vec::with_capacity(options.len());
             for option in options {
                 let mut own = Vec::new();
-                let out = run(option, v, &mut Vec::new(), &mut own);
+                outs.push(run(option, v, &mut Vec::new(), &mut own));
                 if own.is_empty() {
-                    return out;
+                    return outs.pop().unwrap();
                 }
-                errors.push(Value::Array(own.into_iter().map(Value::Object).collect()));
+                results.push(own);
             }
+            let continuable = |iss: &Issue| {
+                matches!(
+                    js::get_str(iss, "code"),
+                    Some("too_big") | Some("too_small")
+                )
+            };
+            let nonaborted: Vec<usize> = results
+                .iter()
+                .enumerate()
+                .filter(|(_, own)| own.iter().all(continuable))
+                .map(|(i, _)| i)
+                .collect();
+            if let [only] = nonaborted[..] {
+                for mut iss in results.into_iter().nth(only).unwrap() {
+                    let mut full_path = path.clone();
+                    if let Some(Value::Array(rel)) = iss.get("path") {
+                        full_path.extend(rel.clone());
+                    }
+                    iss.insert("path".to_string(), path_value(&full_path));
+                    issues.push(iss);
+                }
+                return outs.into_iter().nth(only).unwrap();
+            }
+            let errors: Vec<Value> = results
+                .into_iter()
+                .map(|own| Value::Array(own.into_iter().map(Value::Object).collect()))
+                .collect();
             issues.push(issue(vec![
                 ("code", json!("invalid_union")),
                 ("errors", Value::Array(errors)),

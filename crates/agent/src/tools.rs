@@ -309,11 +309,23 @@ struct QuestStepsInput {
     username: Option<String>,
 }
 
+/// `T` deserialized and always wrapped in `Some` — unlike `Option<T>`'s own `Deserialize`, which
+/// treats a JSON `null` the same as the key being absent (both produce `None`, collapsing exactly
+/// the distinction a nullable-and-optional field needs: see [`TrackQuestInput::group`]).
+/// `#[serde(default, deserialize_with = "deserialize_present")]` on an `Option<Option<U>>` field
+/// then gets the usual three states: absent -> `None` (serde's own `#[serde(default)]`), present
+/// and `null` -> `Some(None)`, present with a value -> `Some(Some(u))`.
+fn deserialize_present<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
 /// `z.string().trim().min(1).max(80).nullable().optional()` (`group`): absent (not in the JSON at
 /// all) parses as `None`; explicit `null` as `Some(None)` (take the quest out of its group);
-/// a string as `Some(Some(s))`. Serde's nested-`Option` `Deserialize` does this for free: the
-/// outer sees whether the key was there at all (`#[serde(default)]`), the inner whether its value
-/// was `null`.
+/// a string as `Some(Some(s))`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TrackQuestInput {
@@ -326,7 +338,7 @@ struct TrackQuestInput {
     done: Option<Vec<String>>,
     #[serde(default)]
     undone: Option<Vec<String>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_present")]
     group: Option<Option<String>>,
     #[serde(default, rename = "parentGroup")]
     parent_group: Option<String>,
@@ -919,7 +931,7 @@ impl ToolRegistry {
             .iter()
             .take(4)
             .map(|q| Source {
-                title: format!("OSRS Wiki: {}", js::template(q.get("quest"))),
+                title: format!("OSRS Wiki: {}/Quick guide", js::template(q.get("quest"))),
                 url: js::template(q.get("guideUrl")),
             })
             .collect();
@@ -1669,7 +1681,11 @@ impl ToolRunner for ToolRegistry {
                     plan: o.plan,
                 },
             },
-            Err(message) => failed(name, message),
+            // `tools.ts`'s `execute()`'s generic `catch`: a thrown error (or, here, any `Err`
+            // the tool body itself returned, after the zod-equivalent parse already succeeded)
+            // becomes "Tool failed: <message>" — the parse failure above is the only path to
+            // "Invalid input: ...", so every `Err` reaching this point is one of these instead.
+            Err(message) => failed(name, format!("Tool failed: {message}")),
         }
     }
 }
@@ -1686,7 +1702,7 @@ where
     F: FnOnce(T) -> Fut,
     Fut: std::future::Future<Output = Result<ToolOutcome, String>>,
 {
-    let input = serde_json::from_value::<T>(parsed).map_err(|e| format!("Invalid input: {e}"))?;
+    let input = serde_json::from_value::<T>(parsed).map_err(|e| e.to_string())?;
     run(input).await
 }
 

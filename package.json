@@ -11,6 +11,7 @@
     "dev:backend": "npm --prefix backend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
     "parity": "backend/node_modules/.bin/tsx parity/runner.ts",
-    "parity:bench": "backend/node_modules/.bin/tsx parity/bench.ts"
+    "parity:bench": "backend/node_modules/.bin/tsx parity/bench.ts",
+    "parity:tools": "backend/node_modules/.bin/tsx parity/tools/run.ts"
   }
 }
