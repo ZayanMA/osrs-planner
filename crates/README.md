@@ -6,17 +6,20 @@ parallel work on different issues doesn't collide on the same files.
 - **core** (`planner-core`) — config (port of `config.ts`), settings (port of `settings.ts`),
   shared types, and JSON storage helpers (atomic write, read) that chats, plans and tracking will
   reuse. No I/O beyond the data folder; no HTTP.
-- **wiki** (not yet added) — `wiki.db`, `wiki_query`, wikitext and section parsers, the quest guide
-  parser, wiki sync, and the wiki graph (map, quest tree, links-between). Ports
-  `backend/src/wiki/*`.
+- **wiki** (`planner-wiki`) — `wiki.db` and `wiki_query` (#83), reading the local copy for
+  `wiki_read` (`local`), the wiki graph: map, quest tree, links-between (`graph`, #88), and the wiki
+  sync with its images and status (`sync`, #91). Ports `backend/src/wiki/*` apart from the parsers.
 - **wikitext** (`planner-wikitext`) — the pure wiki parsers (issue #84): wikitext to markdown,
   facts, sections, quest guide steps and the mirror's classification. No I/O. Checked against the
   TS output page by page by `tests/golden.rs` (see `backend/src/wiki/golden.ts`).
-- **osrs** (not yet added) — Hiscores, WikiSync, GE prices, the live wiki feed, and the Quest State
-  Exporter watcher. Ports `backend/src/osrs/*`.
-- **agent** (not yet added) — the tool registry, system prompt, and the three chat providers
+- **osrs** (`planner-osrs`) — Hiscores, WikiSync, GE prices, the live wiki feed, and the Quest State
+  Exporter watcher, plus the MediaWiki API client the sync uses. Ports `backend/src/osrs/*` and
+  `backend/src/wiki/api.ts` (#85).
+- **agent** (`planner-agent`) — the tool registry, system prompt, and the three chat providers
   (Claude Code, Anthropic API, Ollama). Ports `backend/src/tools.ts`, `backend/src/prompt.ts`,
-  `backend/src/providers/*`.
+  `backend/src/providers/*` (#86, #89, #90). Claude Code mode runs the user's own `claude` CLI.
+- **eval** (`planner-eval`) — `osrs-planner wiki eval`, the port of `backend/src/wiki/eval.ts`
+  (#94).
 - **state** (`planner-state`) — chats, goal plans and quest tracking (ports `chats.ts`, `plans.ts`,
   `quests.ts`): the files under `data/chats`, `data/plans` and `data/quest-tracking`, quest guide
   views, plan checks, group conditions and the per-player tracking change broadcast (#87).
