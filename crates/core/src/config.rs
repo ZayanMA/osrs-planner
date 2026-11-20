@@ -281,6 +281,29 @@ pub fn load() -> (Config, EnvFile) {
     (config, env_file)
 }
 
+/// The desktop app's config, with `OSRS_PLANNER_HOME` semantics for `home` (its per-user
+/// folder): settings from `home/config.env`, data in `home/data`, and the "change it in the app's
+/// settings" wording. Unlike [`load`], nothing is put in the process environment: `config.env`
+/// is read into a map, with `process_env` (the environment the app started with) taking
+/// precedence as dotenv's no-override rule gives, so the app can call this again after the
+/// settings change and pick the new values up. Relative `DATA_DIR`/`RUNELITE_DIR` values resolve
+/// against `home`, the folder the Electron app ran the backend in.
+pub fn load_for_home(home: &Path, process_env: &HashMap<String, String>) -> (Config, EnvFile) {
+    let env_file = env_file(Some(&home.to_string_lossy()), home);
+    let mut env: HashMap<String, String> = read_env_file(&env_file.path);
+    env.extend(process_env.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let config = resolve(&env, home, &dirs_home(), home, env_file.home.as_deref());
+    (config, env_file)
+}
+
+/// A dotenv file's settings (empty if it's missing or unreadable), parsed as [`load`] parses it.
+pub fn read_env_file(path: &Path) -> HashMap<String, String> {
+    match dotenvy::from_path_iter(path) {
+        Ok(iter) => iter.filter_map(Result::ok).collect(),
+        Err(_) => HashMap::new(),
+    }
+}
+
 /// The current user's home directory (`os.homedir()`'s equivalent).
 fn dirs_home() -> PathBuf {
     std::env::var("HOME")
@@ -504,5 +527,32 @@ mod tests {
         let cwd = Path::new("/anywhere");
         let c = resolve(&env(&[("HOST", "")]), backend_root, home_dir, cwd, None);
         assert_eq!(c.host, "");
+    }
+
+    #[test]
+    fn load_for_home_reads_config_env_and_lets_the_environment_win() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        std::fs::write(
+            home.join("config.env"),
+            "PORT=4321\n# OLLAMA_MODEL=commented\nOLLAMA_MODEL='llama 3'\nDEFAULT_PROVIDER=ollama\n",
+        )
+        .unwrap();
+        let process = env(&[("DEFAULT_PROVIDER", "anthropic-api")]);
+        let (c, f) = load_for_home(home, &process);
+        assert_eq!(f.path, home.join("config.env"));
+        assert_eq!(f.home.as_deref(), Some(home));
+        assert_eq!(c.port, 4321);
+        assert_eq!(c.ollama_model, "llama 3");
+        assert_eq!(c.default_provider, "anthropic-api");
+        assert_eq!(c.data_dir, home.join("data"));
+        assert_eq!(
+            c.settings_location,
+            "the app's settings (Settings → App settings in the menu bar)"
+        );
+
+        // Read again after the file changes: the new value, not the first one.
+        std::fs::write(home.join("config.env"), "PORT=4322\n").unwrap();
+        assert_eq!(load_for_home(home, &process).0.port, 4322);
     }
 }
