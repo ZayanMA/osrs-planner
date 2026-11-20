@@ -4,6 +4,9 @@ dist/
 *.log
 *.tsbuildinfo
 CLAUDE.md
-backend/data/
+# The Rust server's data folder (chats, plans, the local wiki copy), at the repo root since the
+# TS backend's backend/data/ went away with backend/ itself (#95).
+/data/
 .claude/launch.json
+.claude/worktrees/
 /target
