@@ -6,7 +6,8 @@
 # The packages aren't code signed yet: Windows SmartScreen and macOS Gatekeeper warn on first launch
 # (the README's Download section says how to get past that).
 #
-# The Electron app in desktop/ isn't built any more; it stays in the repo until #95 removes it.
+# The Electron app that used to live in desktop/ was removed in #95; this builds crates/desktop
+# (Tauri) only.
 name: Release
 
 on:
