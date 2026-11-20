@@ -1,12 +1,12 @@
-//! Diffs all 13 ported tools' name/description/JSON-schema/help against a recorded dump of the TS
-//! backend's own tool definitions (`backend/src/tools.ts`, via `backend/src/toolsDump.ts`), per
-//! #86's acceptance check. The fixture (`fixtures/ts_tools_dump.json`) is committed rather than
-//! regenerated on every run, since regenerating it needs Node and the backend's node_modules
-//! (symlinked in, not present in CI or a fresh worktree); re-run the dump and copy it over by hand
-//! when `tools.ts` actually changes:
+//! Diffs all 13 ported tools' name/description/JSON-schema/help against a recorded dump of the
+//! old TS backend's own tool definitions (`backend/src/tools.ts`, via `backend/src/toolsDump.ts`),
+//! per #86's acceptance check. The fixture (`fixtures/ts_tools_dump.json`) is committed and, since
+//! #95 deleted the TS backend from this repo, now frozen: there's no `tools.ts` left here to
+//! regenerate it from. If a checkout of a commit that still has it is needed (e.g. `git worktree
+//! add ../ts-backend main`), the dump was produced with:
 //!
 //! ```sh
-//! ln -s /path/to/checkout/backend/node_modules backend/node_modules   # once
+//! ln -s /path/to/checkout/backend/node_modules backend/node_modules   # once, in that checkout
 //! cd backend && node_modules/.bin/tsx src/toolsDump.ts > ../crates/agent/tests/fixtures/ts_tools_dump.json
 //! ```
 //!

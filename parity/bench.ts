@@ -16,14 +16,14 @@ import { buildFixture, FIXTURE_QUEST } from "./fixtures/build.js";
 import { startBackend, type BackendHandle } from "./lib/backend.js";
 import { envFor } from "./lib/env.js";
 import { freePort } from "./lib/freePort.js";
-import { GENERATED_ROOT } from "./lib/paths.js";
+import { GENERATED_ROOT, TS_BACKEND_DIR } from "./lib/paths.js";
 import { startMockServer } from "./lib/mockServer.js";
 
 interface Args { targets: { label: string; cmd: string; cwd: string }[]; runs: number; keep: boolean }
 
 function parseArgs(argv: string[]): Args {
-  const tsx = path.resolve(import.meta.dirname, "../backend/node_modules/.bin/tsx");
-  const defaultCwd = path.resolve(import.meta.dirname, "../backend");
+  const tsx = path.join(TS_BACKEND_DIR, "backend/node_modules/.bin/tsx");
+  const defaultCwd = path.join(TS_BACKEND_DIR, "backend");
   const defaultCmd = `${tsx} src/index.ts`;
   const get = (flag: string, fallback?: string) => {
     const i = argv.indexOf(flag);

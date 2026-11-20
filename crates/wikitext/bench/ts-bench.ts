@@ -1,17 +1,34 @@
 /**
  * The TS half of the parser benchmark (issue #84): times the same calls golden.ts's buildRecord
- * makes, for every page of a golden dump, so it can be compared with examples/bench.rs. Reading and
- * parsing the JSONL isn't timed. Run from backend/ (for its node_modules):
- *   npx tsx ../crates/wikitext/bench/ts-bench.ts <dump dir> [runs]
+ * made, for every page of a golden dump, so it can be compared with examples/bench.rs. Reading and
+ * parsing the JSONL isn't timed.
+ *
+ * This repo's own backend/ was deleted once the Rust port replaced it (#95), so this now needs a
+ * separate checkout of a commit that still has it (e.g. `git worktree add ../ts-backend main`,
+ * run from the repo root) — set TS_BACKEND_DIR if that checkout isn't at the default sibling
+ * path. Run with that checkout's own tsx, from its backend/ (for its node_modules):
+ *   <ts-backend>/backend/node_modules/.bin/tsx ts-bench.ts <dump dir> [runs]
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { wikiUrl } from "../../../backend/src/osrs/wiki.js";
-import { extractFacts } from "../../../backend/src/wiki/facts.js";
-import { classify, isQuestFolder, isQuickGuide, pagePath } from "../../../backend/src/wiki/mirror.js";
-import { questDetails, questSteps, walkthroughSteps } from "../../../backend/src/wiki/questGuide.js";
-import { guideSkill, noticeSections, outOfDateSections, ownText, questOrder, sectionsOf, trainingMethods } from "../../../backend/src/wiki/sections.js";
-import { convertWikitext, type ConvertOptions } from "../../../backend/src/wiki/wikitext.js";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, "../../..");
+const tsBackendSrc = path.join(
+  process.env.TS_BACKEND_DIR ?? path.join(repoRoot, "../ts-backend"),
+  "backend/src",
+);
+const tsImport = (rel: string) => pathToFileURL(path.join(tsBackendSrc, rel)).href;
+
+const { wikiUrl } = await import(tsImport("osrs/wiki.js"));
+const { extractFacts } = await import(tsImport("wiki/facts.js"));
+const { classify, isQuestFolder, isQuickGuide, pagePath } = await import(tsImport("wiki/mirror.js"));
+const { questDetails, questSteps, walkthroughSteps } = await import(tsImport("wiki/questGuide.js"));
+const { guideSkill, noticeSections, outOfDateSections, ownText, questOrder, sectionsOf, trainingMethods } =
+  await import(tsImport("wiki/sections.js"));
+const { convertWikitext } = await import(tsImport("wiki/wikitext.js"));
+type ConvertOptions = { links?: boolean; images?: boolean };
 
 interface Input { pageid?: number; wikitext?: string; categories: string[]; missing?: boolean; redirect?: boolean }
 

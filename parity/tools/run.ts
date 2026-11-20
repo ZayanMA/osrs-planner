@@ -18,7 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildFixture } from "../fixtures/build.js";
 import { startMockServer } from "../lib/mockServer.js";
-import { REPO_ROOT } from "../lib/paths.js";
+import { REPO_ROOT, TS_BACKEND_DIR } from "../lib/paths.js";
 import { compareRuns, type CaseResult } from "./compare.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -76,7 +76,7 @@ async function main() {
 
   try {
     console.log("Running cases through the TS backend");
-    const tsxBin = path.join(REPO_ROOT, "backend/node_modules/.bin/tsx");
+    const tsxBin = path.join(TS_BACKEND_DIR, "backend/node_modules/.bin/tsx");
     const ts = await run(tsxBin, [path.join(here, "run-ts.ts")], REPO_ROOT, envFor(tsDir));
     if (ts.code !== 0) {
       console.error(ts.stderr);

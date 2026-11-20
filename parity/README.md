@@ -1,14 +1,26 @@
 # Parity harness
 
-Proves two backend builds — the TS one today, the Rust one once it exists (#81) — give the same
-answers on the same data, and reports how they compare on memory and speed. Every later issue in
-the Rust port (#83–#95) uses this as its acceptance check: run it with `--b` pointed at the new
-Rust binary, and it should come back with zero differences.
+Proves two backend builds — the TS one, the Rust one — give the same answers on the same data,
+and reports how they compare on memory and speed. Every issue in the Rust port (#83–#95) used
+this as its acceptance check, run with `--b` pointed at the Rust binary, until it came back with
+zero differences.
 
-Plain Node ESM/TypeScript, run with the backend's own `tsx` (no new dependencies, nothing to
-install here — see "Running it" below). Nothing in here touches `backend/data/` in a real
-checkout; everything it builds lives under `parity/.generated/` (gitignored) and is deleted after
-each run unless you pass `--keep`.
+**This repo's own `backend/` (the TS backend) was deleted once the Rust port replaced it (#95).**
+This harness is kept for anyone who still wants to re-run the comparison, but it now needs a
+separate checkout of a commit that still has `backend/` — `main`, until this branch merges:
+
+```sh
+git worktree add ../ts-backend main   # from the repo root; creates a sibling checkout
+ln -s /path/to/main-checkout/backend/node_modules ../ts-backend/backend/node_modules
+```
+
+Everything below that used to say "symlink `backend/node_modules`" now reads from that checkout
+instead, via `TS_BACKEND_DIR` (default: the sibling `../ts-backend` path above; set it to point
+elsewhere). See "Running it" below.
+
+Plain Node ESM/TypeScript, run with that checkout's own `tsx` (no new dependencies, nothing to
+install here). Nothing in here touches a real checkout's data folder; everything it builds lives
+under `parity/.generated/` (gitignored) and is deleted after each run unless you pass `--keep`.
 
 ## What's here
 
@@ -48,29 +60,29 @@ each run unless you pass `--keep`.
 
 ## Running it
 
-Node modules aren't installed in a worktree; symlink them once from the main checkout (see the
-repo's own setup notes), then everything here runs through the backend's `tsx`:
+With the TS checkout set up as above (and its `backend/node_modules` symlinked in from some
+checkout's `npm install`), everything here runs through its `tsx`:
 
 ```sh
-ln -s /path/to/main-checkout/backend/node_modules backend/node_modules
+export TS_BACKEND_DIR=../ts-backend   # the default; only needed if your checkout is elsewhere
 
-# TS backend against itself — the harness proving itself before a Rust backend exists:
-backend/node_modules/.bin/tsx parity/runner.ts
+# TS backend against itself — the harness proving itself:
+"$TS_BACKEND_DIR/backend/node_modules/.bin/tsx" parity/runner.ts
 
-# Once a Rust backend exists (#81+):
-backend/node_modules/.bin/tsx parity/runner.ts \
-  --a "node dist/index.js" --a-cwd backend --a-label TS \
+# TS vs the Rust binary:
+"$TS_BACKEND_DIR/backend/node_modules/.bin/tsx" parity/runner.ts \
+  --a "node dist/index.js" --a-cwd "$TS_BACKEND_DIR/backend" --a-label TS \
   --b "cargo run -p osrs-planner --release" --b-cwd . --b-label Rust
 
 # Benchmarks, same flags:
-backend/node_modules/.bin/tsx parity/bench.ts --runs 100 \
-  --a "node dist/index.js" --a-cwd backend --a-label TS \
+"$TS_BACKEND_DIR/backend/node_modules/.bin/tsx" parity/bench.ts --runs 100 \
+  --a "node dist/index.js" --a-cwd "$TS_BACKEND_DIR/backend" --a-label TS \
   --b "cargo run -p osrs-planner --release" --b-cwd . --b-label Rust
 ```
 
 `--a`/`--b` are full shell commands (quotes and flags included); `--a-cwd`/`--b-cwd` default to
-`backend/`. With no flags at all, both sides run `tsx src/index.ts` in `backend/` — i.e. the TS
-backend against itself. Add `--keep` to leave `parity/.generated/runs/<timestamp>/` (or
+`$TS_BACKEND_DIR/backend`. With no flags at all, both sides run `tsx src/index.ts` there — i.e.
+the TS backend against itself. Add `--keep` to leave `parity/.generated/runs/<timestamp>/` (or
 `.../bench/<timestamp>/`) on disk afterwards, for example to inspect what a backend actually wrote.
 
 `runner.ts` exits non-zero if anything differs (or errors), after printing every route's result
@@ -114,8 +126,8 @@ Each of these is marked `skip` with a `TODO` right in `requests.ts`, printed by 
 
 ## A note on the fixture wiki
 
-The fixture's wiki copy comes from `backend/src/wiki/fixtures.ts` — the same fake wiki
-`backend/src/wiki/test.ts` (the sync test) and `backend/src/wiki/golden.ts --fake` use. If you add
-a page there for one of those, this harness's fixture picks it up too, automatically, the next
-time it builds (nothing here needs updating unless a request in `requests.ts` should exercise the
-new page specifically).
+The fixture's wiki copy comes from the TS checkout's `backend/src/wiki/fixtures.ts` — the same
+fake wiki `backend/src/wiki/test.ts` (the sync test) and `backend/src/wiki/golden.ts --fake` used.
+If you add a page there for one of those, this harness's fixture picks it up too, automatically,
+the next time it builds (nothing here needs updating unless a request in `requests.ts` should
+exercise the new page specifically).
