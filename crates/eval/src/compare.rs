@@ -29,7 +29,9 @@ fn totals(results: &[EvalResult]) -> Totals {
 /// Routes are checked again with today's budgets, so a changed budget doesn't make one run look
 /// better (`eval.ts`'s `rescore`).
 fn rescore(r: EvalResult, by_id: &HashMap<&str, &Question>) -> EvalResult {
-    let Some(q) = by_id.get(r.id.as_str()) else { return r };
+    let Some(q) = by_id.get(r.id.as_str()) else {
+        return r;
+    };
     let route_problems = check_route(&q.route, &r.tool_calls);
     let answer_ok = r.answer_ok;
     EvalResult {
@@ -53,7 +55,10 @@ fn ordered_ids(a: &[(String, Vec<EvalResult>)], b: &[(String, Vec<EvalResult>)])
 }
 
 /// Groups a run's (rescored) results by question id, preserving each id's first-seen order.
-fn by_id(run: &SavedRun, questions_by_id: &HashMap<&str, &Question>) -> Vec<(String, Vec<EvalResult>)> {
+fn by_id(
+    run: &SavedRun,
+    questions_by_id: &HashMap<&str, &Question>,
+) -> Vec<(String, Vec<EvalResult>)> {
     let mut order: Vec<String> = Vec::new();
     let mut map: HashMap<String, Vec<EvalResult>> = HashMap::new();
     for r in run.results.clone() {
@@ -64,7 +69,10 @@ fn by_id(run: &SavedRun, questions_by_id: &HashMap<&str, &Question>) -> Vec<(Str
         });
         map.get_mut(&rescored.id).unwrap().push(rescored);
     }
-    order.into_iter().map(|id| (id.clone(), map.remove(&id).unwrap_or_default())).collect()
+    order
+        .into_iter()
+        .map(|id| (id.clone(), map.remove(&id).unwrap_or_default()))
+        .collect()
 }
 
 fn find<'a>(grouped: &'a [(String, Vec<EvalResult>)], id: &str) -> Option<&'a Vec<EvalResult>> {
@@ -72,15 +80,18 @@ fn find<'a>(grouped: &'a [(String, Vec<EvalResult>)], id: &str) -> Option<&'a Ve
 }
 
 fn pass_cell(t: Option<Totals>) -> String {
-    t.map(|t| format!("{}/{}", t.passes, t.runs)).unwrap_or_else(|| "–".to_string())
+    t.map(|t| format!("{}/{}", t.passes, t.runs))
+        .unwrap_or_else(|| "–".to_string())
 }
 
 fn calls_cell(t: Option<Totals>) -> String {
-    t.map(|t| format!("{:.1}", t.calls as f64 / t.runs as f64)).unwrap_or_else(|| "–".to_string())
+    t.map(|t| format!("{:.1}", t.calls as f64 / t.runs as f64))
+        .unwrap_or_else(|| "–".to_string())
 }
 
 fn context_cell(t: Option<Totals>) -> String {
-    t.map(|t| format!("{:.1}k", t.context as f64 / t.runs as f64 / 1000.0)).unwrap_or_else(|| "–".to_string())
+    t.map(|t| format!("{:.1}k", t.context as f64 / t.runs as f64 / 1000.0))
+        .unwrap_or_else(|| "–".to_string())
 }
 
 /// Builds one row's "before → after" cell text for a metric.
@@ -91,7 +102,10 @@ fn arrow(before: String, after: String, mark: &str) -> String {
 fn row_cells(ta: Option<Totals>, tb: Option<Totals>) -> String {
     let mark = match (ta, tb) {
         (Some(a), Some(b)) if a.runs > 0 && b.runs > 0 => {
-            let (pa, pb) = (a.passes as f64 / a.runs as f64, b.passes as f64 / b.runs as f64);
+            let (pa, pb) = (
+                a.passes as f64 / a.runs as f64,
+                b.passes as f64 / b.runs as f64,
+            );
             if pb > pa {
                 " ▲"
             } else if pb < pa {
@@ -102,12 +116,26 @@ fn row_cells(ta: Option<Totals>, tb: Option<Totals>) -> String {
         }
         _ => "",
     };
-    format!("{} | {} | {}", arrow(pass_cell(ta), pass_cell(tb), mark), arrow(calls_cell(ta), calls_cell(tb), ""), arrow(context_cell(ta), context_cell(tb), ""))
+    format!(
+        "{} | {} | {}",
+        arrow(pass_cell(ta), pass_cell(tb), mark),
+        arrow(calls_cell(ta), calls_cell(tb), ""),
+        arrow(context_cell(ta), context_cell(tb), "")
+    )
 }
 
 fn describe(run: &SavedRun, file: &str) -> String {
-    let name = Path::new(file).file_name().and_then(|n| n.to_str()).unwrap_or(file);
-    format!("{name}: {} ({}), judged by {}, ×{}", run.provider, run.model, run.judge_model, run.repeat.unwrap_or(1))
+    let name = Path::new(file)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(file);
+    format!(
+        "{name}: {} ({}), judged by {}, ×{}",
+        run.provider,
+        run.model,
+        run.judge_model,
+        run.repeat.unwrap_or(1)
+    )
 }
 
 /// Prints (returns, for the caller to print) a Markdown table comparing two saved runs question
@@ -117,7 +145,8 @@ pub fn compare(data_dir: &Path, file_a: &str, file_b: &str) -> Result<String, St
     let b = load_run(data_dir, file_b)?;
 
     let all_questions = questions::questions();
-    let questions_by_id: HashMap<&str, &Question> = all_questions.iter().map(|q| (q.id, q)).collect();
+    let questions_by_id: HashMap<&str, &Question> =
+        all_questions.iter().map(|q| (q.id, q)).collect();
     let ra = by_id(&a, &questions_by_id);
     let rb = by_id(&b, &questions_by_id);
     let ids = ordered_ids(&ra, &rb);
@@ -134,15 +163,31 @@ pub fn compare(data_dir: &Path, file_a: &str, file_b: &str) -> Result<String, St
     }
 
     // Overall numbers only over questions in both runs, so added or dropped questions don't skew them.
-    let shared: Vec<&String> = ids.iter().filter(|id| find(&ra, id).is_some() && find(&rb, id).is_some()).collect();
+    let shared: Vec<&String> = ids
+        .iter()
+        .filter(|id| find(&ra, id).is_some() && find(&rb, id).is_some())
+        .collect();
     let all = |grouped: &[(String, Vec<EvalResult>)]| -> Totals {
-        let flat: Vec<EvalResult> = shared.iter().flat_map(|id| find(grouped, id).cloned().unwrap_or_default()).collect();
+        let flat: Vec<EvalResult> = shared
+            .iter()
+            .flat_map(|id| find(grouped, id).cloned().unwrap_or_default())
+            .collect();
         totals(&flat)
     };
-    out.push_str(&format!("| **All {} in both** | {} |\n", shared.len(), row_cells(Some(all(&ra)), Some(all(&rb)))));
+    out.push_str(&format!(
+        "| **All {} in both** | {} |\n",
+        shared.len(),
+        row_cells(Some(all(&ra)), Some(all(&rb)))
+    ));
 
-    let only_in = |grouped: &[(String, Vec<EvalResult>)], other: &[(String, Vec<EvalResult>)]| -> Vec<String> {
-        grouped.iter().map(|(id, _)| id.clone()).filter(|id| find(other, id).is_none()).collect()
+    let only_in = |grouped: &[(String, Vec<EvalResult>)],
+                   other: &[(String, Vec<EvalResult>)]|
+     -> Vec<String> {
+        grouped
+            .iter()
+            .map(|(id, _)| id.clone())
+            .filter(|id| find(other, id).is_none())
+            .collect()
     };
     let only_before = only_in(&ra, &rb);
     if !only_before.is_empty() {
@@ -167,7 +212,11 @@ mod tests {
             run: Some(1),
             pass,
             route_ok: pass,
-            route_problems: if pass { vec![] } else { vec!["didn't use x".to_string()] },
+            route_problems: if pass {
+                vec![]
+            } else {
+                vec!["didn't use x".to_string()]
+            },
             answer_ok: pass,
             verdict: None,
             calls: calls.len(),
@@ -216,8 +265,18 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(5));
         let b_file = save(dir.path(), &after).unwrap();
 
-        let table = compare(dir.path(), a_file.file_name().unwrap().to_str().unwrap(), b_file.file_name().unwrap().to_str().unwrap()).unwrap();
-        assert!(table.contains("| thanks | 1/1 | 0.0 | 0.0k |"));
+        let table = compare(
+            dir.path(),
+            a_file.file_name().unwrap().to_str().unwrap(),
+            b_file.file_name().unwrap().to_str().unwrap(),
+        )
+        .unwrap();
+        // Same pass rate before and after, so no ▲/▼ mark, but the "before → after" arrows are
+        // always shown (even when the two sides are equal).
+        assert!(
+            table.contains("| thanks | 1/1 → 1/1 | 0.0 → 0.0 | 0.0k → 0.0k |"),
+            "table was:\n{table}"
+        );
         assert!(table.contains("All 1 in both"));
     }
 
@@ -225,7 +284,15 @@ mod tests {
     fn rescoring_uses_current_budgets_not_the_saved_route_ok() {
         // Saved as a pass, but with 7 calls where "quests-unlock"'s current budget is maxCalls: 6:
         // rescore should flip it to a route failure regardless of what was saved.
-        let calls: Vec<ToolCall> = (0..7).map(|i| ToolCall { name: format!("get_player_{i}"), input: serde_json::Value::Null, output_chars: 0, output: String::new(), ok: true }).collect();
+        let calls: Vec<ToolCall> = (0..7)
+            .map(|i| ToolCall {
+                name: format!("get_player_{i}"),
+                input: serde_json::Value::Null,
+                output_chars: 0,
+                output: String::new(),
+                ok: true,
+            })
+            .collect();
         let mut r = minimal_result("quests-unlock", true, calls);
         r.route_ok = true;
         let all_questions = questions::questions();

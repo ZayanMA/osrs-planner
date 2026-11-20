@@ -56,8 +56,13 @@ async fn main() {
                 let cfg = Arc::new(cfg);
                 let settings = Arc::new(SettingsStore::new(&cfg));
                 let osrs = Arc::new(OsrsContext::new(&cfg));
-                let state = Arc::new(planner_state::StateContext::new(&cfg.data_dir, osrs.clone()));
-                std::process::exit(planner_eval::cli_run(&args[2..], &cfg, settings, osrs, state).await);
+                let state = Arc::new(planner_state::StateContext::new(
+                    &cfg.data_dir,
+                    osrs.clone(),
+                ));
+                std::process::exit(
+                    planner_eval::cli_run(&args[2..], &cfg, settings, osrs, state).await,
+                );
             }
             _ => {
                 eprintln!("Usage: osrs-planner wiki sync [--full] | osrs-planner wiki eval [...]");

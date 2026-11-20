@@ -37,7 +37,7 @@ fn round_to(x: f64, decimals: i32) -> f64 {
 /// `results.len()`, which also counts `--repeat`.
 pub fn summarize(results: &[EvalResult], num_questions: usize, repeat: usize) -> Summary {
     let n = results.len().max(1) as f64;
-    let sum = |f: &dyn Fn(&EvalResult) -> f64| results.iter().map(|r| f(r)).sum::<f64>();
+    let sum = |f: &dyn Fn(&EvalResult) -> f64| results.iter().map(f).sum::<f64>();
     let mut pass_counts: HashMap<&str, usize> = HashMap::new();
     for r in results {
         *pass_counts.entry(r.id.as_str()).or_insert(0) += usize::from(r.pass);
@@ -46,11 +46,21 @@ pub fn summarize(results: &[EvalResult], num_questions: usize, repeat: usize) ->
     Summary {
         questions: num_questions,
         runs: results.len(),
-        pass_rate: format!("{passed}/{} ({}%)", results.len(), (100.0 * passed as f64 / n).round() as i64),
-        always_passed: format!("{}/{num_questions}", pass_counts.values().filter(|&&p| p == repeat).count()),
+        pass_rate: format!(
+            "{passed}/{} ({}%)",
+            results.len(),
+            (100.0 * passed as f64 / n).round() as i64
+        ),
+        always_passed: format!(
+            "{}/{num_questions}",
+            pass_counts.values().filter(|&&p| p == repeat).count()
+        ),
         route_ok: results.iter().filter(|r| r.route_ok).count(),
         answer_ok: results.iter().filter(|r| r.answer_ok).count(),
-        off_topic: results.iter().filter(|r| r.verdict.as_ref().is_some_and(|v| !v.on_topic)).count(),
+        off_topic: results
+            .iter()
+            .filter(|r| r.verdict.as_ref().is_some_and(|v| !v.on_topic))
+            .count(),
         avg_calls: round_to(sum(&|r| r.calls as f64) / n, 2),
         avg_context_chars: (sum(&|r| r.context as f64) / n).round() as usize,
         live_calls: sum(&|r| r.live as f64) as usize,
@@ -100,15 +110,25 @@ pub fn save(data_dir: &Path, run: &SavedRun) -> std::io::Result<PathBuf> {
 /// Reads a saved run by path, or by file name in `data/wiki-eval` (`eval.ts`'s `loadRun`).
 pub fn load_run(data_dir: &Path, file: &str) -> Result<SavedRun, String> {
     let dir = eval_dir(data_dir);
-    let candidates = [PathBuf::from(file), dir.join(file), dir.join(format!("{file}.json"))];
+    let candidates = [
+        PathBuf::from(file),
+        dir.join(file),
+        dir.join(format!("{file}.json")),
+    ];
     for candidate in &candidates {
         match std::fs::read_to_string(candidate) {
-            Ok(text) => return serde_json::from_str(&text).map_err(|e| format!("{}: {e}", candidate.display())),
+            Ok(text) => {
+                return serde_json::from_str(&text)
+                    .map_err(|e| format!("{}: {e}", candidate.display()));
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(format!("{}: {e}", candidate.display())),
         }
     }
-    Err(format!("No saved run at {file} (also looked in {})", dir.display()))
+    Err(format!(
+        "No saved run at {file} (also looked in {})",
+        dir.display()
+    ))
 }
 
 #[cfg(test)]

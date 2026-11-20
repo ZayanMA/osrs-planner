@@ -54,7 +54,15 @@ pub struct EvalResult {
 /// `ask` — only the `ask` call's tool calls are recorded (wrapped in a fresh
 /// [`RecordingTools`]), matching the TS comment that the `before` messages' tool calls "aren't
 /// counted".
-pub async fn run_once(q: &Question, provider: &dyn Provider, system_prompt: &str, tools: &dyn ToolRunner, judge_model: &str, driver: &dyn Judge, state: &StateContext) -> EvalResult {
+pub async fn run_once(
+    q: &Question,
+    provider: &dyn Provider,
+    system_prompt: &str,
+    tools: &dyn ToolRunner,
+    judge_model: &str,
+    driver: &dyn Judge,
+    state: &StateContext,
+) -> EvalResult {
     let started = Instant::now();
     let mut history: Vec<ChatTurn> = Vec::new();
     let mut session: Option<String> = None;
@@ -67,10 +75,18 @@ pub async fn run_once(q: &Question, provider: &dyn Provider, system_prompt: &str
     // Earlier messages go through the provider like a real chat, but their tool calls aren't
     // counted.
     for content in &q.before {
-        history.push(ChatTurn { role: Role::User, content: content.to_string() });
-        match chat_ignoring_events(provider, &history, system_prompt, tools, session.as_deref()).await {
+        history.push(ChatTurn {
+            role: Role::User,
+            content: content.to_string(),
+        });
+        match chat_ignoring_events(provider, &history, system_prompt, tools, session.as_deref())
+            .await
+        {
             Ok(res) => {
-                history.push(ChatTurn { role: Role::Assistant, content: res.reply.clone() });
+                history.push(ChatTurn {
+                    role: Role::Assistant,
+                    content: res.reply.clone(),
+                });
                 if let Some(s) = res.session.clone() {
                     sessions_seen.insert(s.clone());
                     session = Some(s);
@@ -85,9 +101,20 @@ pub async fn run_once(q: &Question, provider: &dyn Provider, system_prompt: &str
 
     if error.is_none() {
         let mut turns = history.clone();
-        turns.push(ChatTurn { role: Role::User, content: q.ask.to_string() });
+        turns.push(ChatTurn {
+            role: Role::User,
+            content: q.ask.to_string(),
+        });
         let recording = RecordingTools::new(tools);
-        match chat_ignoring_events(provider, &turns, system_prompt, &recording, session.as_deref()).await {
+        match chat_ignoring_events(
+            provider,
+            &turns,
+            system_prompt,
+            &recording,
+            session.as_deref(),
+        )
+        .await
+        {
             Ok(res) => {
                 if let Some(s) = res.session.clone() {
                     sessions_seen.insert(s);
@@ -114,14 +141,26 @@ pub async fn run_once(q: &Question, provider: &dyn Provider, system_prompt: &str
 
     let mut verdict: Option<Verdict> = None;
     if let Some(reply) = &reply {
-        match judge::judge(q, &history, reply, &ask_steps, &ask_calls, judge_model, driver).await {
+        match judge::judge(
+            q,
+            &history,
+            reply,
+            &ask_steps,
+            &ask_calls,
+            judge_model,
+            driver,
+        )
+        .await
+        {
             Ok(v) => verdict = Some(v),
             Err(err) => error = Some(err),
         }
     }
 
     let route_problems = check_route(&q.route, &ask_calls);
-    let answer_ok = verdict.as_ref().is_some_and(|v| v.on_topic && v.facts.iter().all(|f| *f));
+    let answer_ok = verdict
+        .as_ref()
+        .is_some_and(|v| v.on_topic && v.facts.iter().all(|f| *f));
     let context: usize = ask_calls.iter().map(|c| c.output_chars).sum();
     EvalResult {
         id: q.id.to_string(),
@@ -132,13 +171,31 @@ pub async fn run_once(q: &Question, provider: &dyn Provider, system_prompt: &str
         answer_ok,
         verdict,
         calls: ask_calls.len(),
-        live: ask_calls.iter().filter(|c| LIVE.contains(&c.name.as_str())).count(),
+        live: ask_calls
+            .iter()
+            .filter(|c| LIVE.contains(&c.name.as_str()))
+            .count(),
         // A miss on wiki_read still succeeds as a tool call; its label says so.
-        failed_reads: ask_steps.iter().filter(|s| s.name == "wiki_read" && (!s.ok || s.label.starts_with("Tried to read"))).count(),
-        full_reads: ask_calls.iter().filter(|c| c.name == "wiki_read" && c.input.get("full").and_then(serde_json::Value::as_bool) == Some(true)).count(),
+        failed_reads: ask_steps
+            .iter()
+            .filter(|s| s.name == "wiki_read" && (!s.ok || s.label.starts_with("Tried to read")))
+            .count(),
+        full_reads: ask_calls
+            .iter()
+            .filter(|c| {
+                c.name == "wiki_read"
+                    && c.input.get("full").and_then(serde_json::Value::as_bool) == Some(true)
+            })
+            .count(),
         context,
         seconds: started.elapsed().as_secs_f64(),
-        tool_calls: ask_calls.into_iter().map(|c| ToolCall { output: judge::trim_for_judge(&c.output), ..c }).collect(),
+        tool_calls: ask_calls
+            .into_iter()
+            .map(|c| ToolCall {
+                output: judge::trim_for_judge(&c.output),
+                ..c
+            })
+            .collect(),
         reply,
         error,
     }
@@ -149,12 +206,21 @@ pub async fn run_once(q: &Question, provider: &dyn Provider, system_prompt: &str
 /// directly (unlike the TS `ChatResult`, which only gets `steps` by collecting `"step"` events),
 /// so the receiver is dropped immediately — a provider sending to a closed channel just treats
 /// it as "nobody's listening", the same as a closed SSE stream.
-async fn chat_ignoring_events(provider: &dyn Provider, history: &[ChatTurn], system_prompt: &str, tools: &dyn ToolRunner, session: Option<&str>) -> planner_agent::providers::Result<planner_agent::providers::ChatResult> {
+async fn chat_ignoring_events(
+    provider: &dyn Provider,
+    history: &[ChatTurn],
+    system_prompt: &str,
+    tools: &dyn ToolRunner,
+    session: Option<&str>,
+) -> planner_agent::providers::Result<planner_agent::providers::ChatResult> {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<ChatEvent>();
     drop(rx);
-    provider.chat(history, system_prompt, tools, tx, session).await
+    provider
+        .chat(history, system_prompt, tools, tx, session)
+        .await
 }
 
 /// Builds the tools a question needs, bound to its account and free-to-play flag — one per
 /// question, reused for its `before` messages and its `ask` (see [`run_once`]'s doc comment).
-pub type ToolsFor = Arc<dyn Fn(&planner_agent::tools::ToolContext) -> Arc<dyn ToolRunner> + Send + Sync>;
+pub type ToolsFor =
+    Arc<dyn Fn(&planner_agent::tools::ToolContext) -> Arc<dyn ToolRunner> + Send + Sync>;

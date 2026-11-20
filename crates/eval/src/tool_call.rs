@@ -62,13 +62,16 @@ impl ToolRunner for RecordingTools<'_> {
 
     async fn run(&self, name: &str, args: Value) -> ToolResult {
         let result = self.inner.run(name, args.clone()).await;
-        self.calls.lock().expect("recording tools lock").push(ToolCall {
-            name: name.to_string(),
-            input: args,
-            output_chars: utf16_len(&result.output),
-            output: result.output.clone(),
-            ok: result.ok,
-        });
+        self.calls
+            .lock()
+            .expect("recording tools lock")
+            .push(ToolCall {
+                name: name.to_string(),
+                input: args,
+                output_chars: utf16_len(&result.output),
+                output: result.output.clone(),
+                ok: result.ok,
+            });
         result
     }
 }
@@ -82,7 +85,9 @@ mod tests {
     async fn records_name_input_output_and_ok() {
         let inner = NoTools;
         let recording = RecordingTools::new(&inner);
-        let _ = recording.run("not_a_tool", serde_json::json!({"a": 1})).await;
+        let _ = recording
+            .run("not_a_tool", serde_json::json!({"a": 1}))
+            .await;
         let calls = recording.calls();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].name, "not_a_tool");

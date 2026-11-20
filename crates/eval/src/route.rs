@@ -54,7 +54,10 @@ mod tests {
             ..Default::default()
         };
         assert!(check_route(&route, &[call("b", 0)]).is_empty());
-        assert_eq!(check_route(&route, &[call("c", 0)]), vec!["didn't use a or b"]);
+        assert_eq!(
+            check_route(&route, &[call("c", 0)]),
+            vec!["didn't use a or b"]
+        );
     }
 
     #[test]
@@ -68,7 +71,11 @@ mod tests {
         let problems = check_route(&route, &[call("wiki_search", 6), call("wiki_read", 6)]);
         assert_eq!(
             problems,
-            vec!["used wiki_search".to_string(), "2 calls (max 1)".to_string(), "12 chars of context (max 10)".to_string()]
+            vec![
+                "used wiki_search".to_string(),
+                "2 calls (max 1)".to_string(),
+                "12 chars of context (max 10)".to_string()
+            ]
         );
     }
 }

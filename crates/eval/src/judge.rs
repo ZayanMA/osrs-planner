@@ -78,15 +78,33 @@ struct RawVerdict {
 
 /// Builds the one-shot prompt `judge()` sends (everything but the system prompt, which is
 /// [`JUDGE_PROMPT`]).
-pub fn build_prompt(q: &Question, earlier: &[ChatTurn], reply: &str, steps: &[ToolStep], calls: &[ToolCall]) -> String {
+pub fn build_prompt(
+    q: &Question,
+    earlier: &[ChatTurn],
+    reply: &str,
+    steps: &[ToolStep],
+    calls: &[ToolCall],
+) -> String {
     let tools: Vec<String> = steps
         .iter()
         .enumerate()
         .map(|(i, s)| {
-            let detail = s.detail.as_deref().map(|d| format!(" ({d})")).unwrap_or_default();
-            let input = calls.get(i).map(|c| c.input.clone()).unwrap_or_else(|| json!({}));
+            let detail = s
+                .detail
+                .as_deref()
+                .map(|d| format!(" ({d})"))
+                .unwrap_or_default();
+            let input = calls
+                .get(i)
+                .map(|c| c.input.clone())
+                .unwrap_or_else(|| json!({}));
             let output = calls.get(i).map(|c| c.output.as_str()).unwrap_or("");
-            format!("- {}{detail}\n  Input: {}\n  Result: {}", s.label, input, trim_for_judge(output))
+            format!(
+                "- {}{detail}\n  Input: {}\n  Result: {}",
+                s.label,
+                input,
+                trim_for_judge(output)
+            )
         })
         .collect();
 
@@ -95,19 +113,38 @@ pub fn build_prompt(q: &Question, earlier: &[ChatTurn], reply: &str, steps: &[To
         let lines: Vec<String> = earlier
             .iter()
             .map(|t| {
-                let who = if matches!(t.role, planner_agent::providers::Role::User) { "Player" } else { "Assistant" };
+                let who = if matches!(t.role, planner_agent::providers::Role::User) {
+                    "Player"
+                } else {
+                    "Assistant"
+                };
                 format!("{who}: {}", t.content)
             })
             .collect();
-        parts.push(format!("Earlier in the chat (for context only; grade the last answer):\n{}", lines.join("\n\n")));
+        parts.push(format!(
+            "Earlier in the chat (for context only; grade the last answer):\n{}",
+            lines.join("\n\n")
+        ));
     }
     if q.free_to_play {
         parts.push("The player has free-to-play mode on in the app's settings, so the assistant was told they're on a free-to-play account without them saying so.".to_string());
     }
     parts.push(format!("Question: {}", q.ask));
-    parts.push(format!("Tools called:\n{}", if tools.is_empty() { "- none".to_string() } else { tools.join("\n") }));
+    parts.push(format!(
+        "Tools called:\n{}",
+        if tools.is_empty() {
+            "- none".to_string()
+        } else {
+            tools.join("\n")
+        }
+    ));
     parts.push(format!("Answer:\n{reply}"));
-    let facts: Vec<String> = q.facts.iter().enumerate().map(|(i, f)| format!("{}. {f}", i + 1)).collect();
+    let facts: Vec<String> = q
+        .facts
+        .iter()
+        .enumerate()
+        .map(|(i, f)| format!("{}. {f}", i + 1))
+        .collect();
     parts.push(format!("Required points:\n{}", facts.join("\n")));
     parts.join("\n\n")
 }
@@ -123,19 +160,40 @@ pub trait Judge: Send + Sync {
 /// Grades one reply against `q.facts`, the way `eval.ts`'s `judge()` does: builds the prompt,
 /// asks the judge model, and parses its JSON verdict leniently (a missing or non-`true` entry
 /// just reads as `false`, rather than failing the whole eval run).
-pub async fn judge(q: &Question, earlier: &[ChatTurn], reply: &str, steps: &[ToolStep], calls: &[ToolCall], model: &str, driver: &dyn Judge) -> Result<Verdict, String> {
+pub async fn judge(
+    q: &Question,
+    earlier: &[ChatTurn],
+    reply: &str,
+    steps: &[ToolStep],
+    calls: &[ToolCall],
+    model: &str,
+    driver: &dyn Judge,
+) -> Result<Verdict, String> {
     let prompt = build_prompt(q, earlier, reply, steps, calls);
     let text = driver.ask(JUDGE_PROMPT, &prompt, model).await?;
-    let json = extract_json(&text).ok_or_else(|| format!("Judge gave no verdict: {}", &text[..text.len().min(200)]))?;
+    let json = extract_json(&text)
+        .ok_or_else(|| format!("Judge gave no verdict: {}", &text[..text.len().min(200)]))?;
     let raw: RawVerdict = serde_json::from_str(json).map_err(|e| e.to_string())?;
     let facts = q
         .facts
         .iter()
         .enumerate()
-        .map(|(i, _)| raw.facts.as_ref().and_then(|f| f.get(i)).is_some_and(|v| v == &Value::Bool(true)))
+        .map(|(i, _)| {
+            raw.facts
+                .as_ref()
+                .and_then(|f| f.get(i))
+                .is_some_and(|v| v == &Value::Bool(true))
+        })
         .collect();
-    let on_topic = raw.on_topic.as_ref().is_some_and(|v| v == &Value::Bool(true));
-    Ok(Verdict { facts, on_topic, notes: raw.notes.unwrap_or_default() })
+    let on_topic = raw
+        .on_topic
+        .as_ref()
+        .is_some_and(|v| v == &Value::Bool(true));
+    Ok(Verdict {
+        facts,
+        on_topic,
+        notes: raw.notes.unwrap_or_default(),
+    })
 }
 
 /// JS's `text.match(/\{[\s\S]*\}/)?.[0]`: from the first `{` to the last `}` in the text (greedy,
@@ -156,14 +214,20 @@ pub struct ClaudeCodeJudge {
 
 impl ClaudeCodeJudge {
     pub fn new(judge_dir: PathBuf, configured_path: Option<String>) -> Self {
-        ClaudeCodeJudge { configured_path, judge_dir }
+        ClaudeCodeJudge {
+            configured_path,
+            judge_dir,
+        }
     }
 }
 
 fn request_id() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+    let nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
     format!("judge_{n}_{nanos:x}")
 }
 
@@ -182,7 +246,9 @@ impl Judge for ClaudeCodeJudge {
             Located::ConfiguredMissing(path) => return Err(format!("CLAUDE_CODE_PATH is set to {}, but there's no file there.", path.display())),
             Located::NotFound => return Err("Claude Code isn't installed on this machine (no `claude` on PATH or in its usual install folders).".to_string()),
         };
-        tokio::fs::create_dir_all(&self.judge_dir).await.map_err(|e| format!("Couldn't create {}: {e}", self.judge_dir.display()))?;
+        tokio::fs::create_dir_all(&self.judge_dir)
+            .await
+            .map_err(|e| format!("Couldn't create {}: {e}", self.judge_dir.display()))?;
 
         let mut child = tokio::process::Command::new(&exe)
             .args([
@@ -236,12 +302,18 @@ impl Judge for ClaudeCodeJudge {
             if line.trim().is_empty() {
                 continue;
             }
-            let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
             match message.get("type").and_then(Value::as_str) {
                 // No MCP server was offered, so any control_request from the CLI (there
                 // shouldn't be one, with no tools and maxTurns 1) just gets a generic error.
                 Some("control_request") => {
-                    let request_id = message.get("request_id").and_then(Value::as_str).unwrap_or("").to_string();
+                    let request_id = message
+                        .get("request_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
                     let response = json!({
                         "type": "control_response",
                         "response": { "subtype": "error", "request_id": request_id, "error": "No tools are offered to the judge." },
@@ -250,19 +322,37 @@ impl Judge for ClaudeCodeJudge {
                 }
                 Some("control_response") => {
                     let response = message.get("response");
-                    let is_init = response.and_then(|r| r.get("request_id")).and_then(Value::as_str) == Some(init_id.as_str());
-                    if is_init && response.and_then(|r| r.get("subtype")).and_then(Value::as_str) == Some("error") {
-                        let error = response.and_then(|r| r.get("error")).and_then(Value::as_str).unwrap_or("initialize failed");
+                    let is_init = response
+                        .and_then(|r| r.get("request_id"))
+                        .and_then(Value::as_str)
+                        == Some(init_id.as_str());
+                    if is_init
+                        && response
+                            .and_then(|r| r.get("subtype"))
+                            .and_then(Value::as_str)
+                            == Some("error")
+                    {
+                        let error = response
+                            .and_then(|r| r.get("error"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("initialize failed");
                         break Err(error.to_string());
                     }
                 }
                 Some("result") => {
-                    session = message.get("session_id").and_then(Value::as_str).map(str::to_string);
+                    session = message
+                        .get("session_id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
                     let subtype = message.get("subtype").and_then(Value::as_str).unwrap_or("");
                     if subtype != "success" {
                         break Err(format!("Claude Code stopped: {subtype}"));
                     }
-                    let text = message.get("result").and_then(Value::as_str).unwrap_or("").to_string();
+                    let text = message
+                        .get("result")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
                     if message.get("is_error").and_then(Value::as_bool) == Some(true) {
                         break Err(text);
                     }
@@ -274,7 +364,10 @@ impl Judge for ClaudeCodeJudge {
 
         drop(stdin);
         tokio::spawn(async move {
-            if tokio::time::timeout(std::time::Duration::from_secs(10), child.wait()).await.is_err() {
+            if tokio::time::timeout(std::time::Duration::from_secs(10), child.wait())
+                .await
+                .is_err()
+            {
                 let _ = child.kill().await;
             }
         });
@@ -300,7 +393,10 @@ mod tests {
 
     #[test]
     fn extracts_from_first_brace_to_last() {
-        assert_eq!(extract_json("noise {\"a\":1} more {\"b\":2} tail").unwrap(), "{\"a\":1} more {\"b\":2}");
+        assert_eq!(
+            extract_json("noise {\"a\":1} more {\"b\":2} tail").unwrap(),
+            "{\"a\":1} more {\"b\":2}"
+        );
         assert_eq!(extract_json("no braces here"), None);
     }
 
@@ -317,13 +413,28 @@ mod tests {
         struct Scripted(String);
         #[async_trait]
         impl Judge for Scripted {
-            async fn ask(&self, _system_prompt: &str, _prompt: &str, _model: &str) -> Result<String, String> {
+            async fn ask(
+                &self,
+                _system_prompt: &str,
+                _prompt: &str,
+                _model: &str,
+            ) -> Result<String, String> {
                 Ok(self.0.clone())
             }
         }
-        let q = Question { id: "x", ask: "q", facts: vec!["a", "b", "c"], ..Default::default() };
-        let driver = Scripted("blah {\"facts\":[true,false],\"onTopic\":true,\"notes\":\"missing c\"} blah".to_string());
-        let v = judge(&q, &[], "reply", &[], &[], "model", &driver).await.unwrap();
+        let q = Question {
+            id: "x",
+            ask: "q",
+            facts: vec!["a", "b", "c"],
+            ..Default::default()
+        };
+        let driver = Scripted(
+            "blah {\"facts\":[true,false],\"onTopic\":true,\"notes\":\"missing c\"} blah"
+                .to_string(),
+        );
+        let v = judge(&q, &[], "reply", &[], &[], "model", &driver)
+            .await
+            .unwrap();
         // Only two facts were in the array; the third (out of range) reads as false, not an error.
         assert_eq!(v.facts, vec![true, false, false]);
         assert!(v.on_topic);
@@ -339,8 +450,15 @@ mod tests {
                 Ok("I refuse to grade this.".to_string())
             }
         }
-        let q = Question { id: "x", ask: "q", facts: vec!["a"], ..Default::default() };
-        let err = judge(&q, &[], "reply", &[], &[], "model", &NoJson).await.unwrap_err();
+        let q = Question {
+            id: "x",
+            ask: "q",
+            facts: vec!["a"],
+            ..Default::default()
+        };
+        let err = judge(&q, &[], "reply", &[], &[], "model", &NoJson)
+            .await
+            .unwrap_err();
         assert!(err.contains("Judge gave no verdict"));
     }
 }
