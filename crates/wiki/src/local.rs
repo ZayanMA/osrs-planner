@@ -554,7 +554,11 @@ impl LocalWiki {
         let outline: Vec<String> = sections[1..]
             .iter()
             .map(|s| {
-                let sz = human_size(s.end - s.start);
+                // `s.end - s.start` (`local.ts`'s `size()` call) is JS string `.length`: UTF-16
+                // code units, not the UTF-8 byte offsets `s.start`/`s.end` are here — a section
+                // with any multi-byte character (the wiki's "–" en dashes, say) would otherwise
+                // come out longer than TS's own count.
+                let sz = human_size(utf16_len(&text[s.start..s.end]));
                 let indent = "  ".repeat(s.level.saturating_sub(2));
                 let stale_note = if stale.contains(&s.index) {
                     ", out of date"
@@ -572,10 +576,17 @@ impl LocalWiki {
         let header = header_of(&text);
 
         if options.header_only {
-            return Ok(json!({
-                "found": true, "title": entry.title, "url": entry.url, "redirectedFrom": redirected_from,
-                "header": header, "sections": outline, "length": utf16_len(&text),
-            }));
+            let mut out = serde_json::Map::new();
+            out.insert("found".to_string(), json!(true));
+            out.insert("title".to_string(), json!(entry.title));
+            out.insert("url".to_string(), json!(entry.url));
+            if let Some(from) = &redirected_from {
+                out.insert("redirectedFrom".to_string(), json!(from));
+            }
+            out.insert("header".to_string(), json!(header));
+            out.insert("sections".to_string(), json!(outline));
+            out.insert("length".to_string(), json!(utf16_len(&text)));
+            return Ok(Json::Object(out));
         }
 
         let wanted: Vec<String> = options
@@ -645,52 +656,65 @@ impl LocalWiki {
                 parts_content.push((name, out_of_date, content));
             }
             let truncated = parts_content.iter().any(|(_, _, c)| utf16_len(c) > each);
+            // `{ section: p.section, ...(p.outOfDate ? { outOfDate: p.outOfDate } : {}), content:
+            // ... }` (`local.ts`): outOfDate, when present, sits *between* section and content.
             let parts: Vec<Json> = parts_content
                 .into_iter()
                 .map(|(name, out_of_date, content)| {
                     let (clipped, _) = js_truncate(&content, each);
-                    let mut v = json!({ "section": name, "content": clipped });
+                    let mut v = serde_json::Map::new();
+                    v.insert("section".to_string(), json!(name));
                     if let Some(o) = out_of_date {
-                        v.as_object_mut()
-                            .unwrap()
-                            .insert("outOfDate".to_string(), json!(o));
+                        v.insert("outOfDate".to_string(), json!(o));
                     }
-                    v
+                    v.insert("content".to_string(), json!(clipped));
+                    Json::Object(v)
                 })
                 .collect();
-            let mut out = json!({
-                "found": true, "title": entry.title, "url": entry.url, "redirectedFrom": redirected_from,
-                "truncated": truncated, "parts": parts,
-            });
-            if !missing.is_empty() {
-                out.as_object_mut()
-                    .unwrap()
-                    .insert("notFound".to_string(), json!(missing));
+            // `{ found, title, url, redirectedFrom, ...(missing.length ? { notFound } : {}),
+            // truncated, ...(truncated ? { note } : {}), parts }` (`local.ts`): notFound and note
+            // each sit where the spread puts them, not appended after parts.
+            let mut out = serde_json::Map::new();
+            out.insert("found".to_string(), json!(true));
+            out.insert("title".to_string(), json!(entry.title));
+            out.insert("url".to_string(), json!(entry.url));
+            if let Some(from) = &redirected_from {
+                out.insert("redirectedFrom".to_string(), json!(from));
             }
+            if !missing.is_empty() {
+                out.insert("notFound".to_string(), json!(missing));
+            }
+            out.insert("truncated".to_string(), json!(truncated));
             if truncated {
-                out.as_object_mut().unwrap().insert(
+                out.insert(
                     "note".to_string(),
                     json!("Cut to fit. If you need the rest, read fewer sections at once, or their subsections (see the outline)."),
                 );
             }
-            return Ok(out);
+            out.insert("parts".to_string(), json!(parts));
+            return Ok(Json::Object(out));
         }
 
         // Short pages come whole; there's nothing to save by reading them a section at a time.
         let char_len = utf16_len(&text);
         if options.full || char_len <= SHORT_PAGE_CHARS {
             let (content, _) = js_truncate(&text, MAX_READ_CHARS);
-            let mut out = json!({
-                "found": true, "title": entry.title, "url": entry.url, "redirectedFrom": redirected_from,
-                "truncated": char_len > MAX_READ_CHARS,
-                "content": content,
-            });
-            if char_len > SHORT_PAGE_CHARS {
-                out.as_object_mut()
-                    .unwrap()
-                    .insert("sections".to_string(), json!(outline));
+            // `{ found, title, url, redirectedFrom, ...(text.length > SHORT_PAGE_CHARS ?
+            // { sections } : {}), truncated, content }` (`local.ts`): sections, when present,
+            // sits *before* truncated/content, not appended after them.
+            let mut out = serde_json::Map::new();
+            out.insert("found".to_string(), json!(true));
+            out.insert("title".to_string(), json!(entry.title));
+            out.insert("url".to_string(), json!(entry.url));
+            if let Some(from) = &redirected_from {
+                out.insert("redirectedFrom".to_string(), json!(from));
             }
-            return Ok(out);
+            if char_len > SHORT_PAGE_CHARS {
+                out.insert("sections".to_string(), json!(outline));
+            }
+            out.insert("truncated".to_string(), json!(char_len > MAX_READ_CHARS));
+            out.insert("content".to_string(), json!(content));
+            return Ok(Json::Object(out));
         }
 
         let intro_full = text[sections[0].start..sections[0].end].trim();
@@ -700,11 +724,22 @@ impl LocalWiki {
         } else {
             intro_full.to_string()
         };
-        Ok(json!({
-            "found": true, "title": entry.title, "url": entry.url, "redirectedFrom": redirected_from,
-            "header": header, "intro": intro, "sections": outline, "length": char_len,
-            "note": "This is the page's introduction and outline. Read the sections you need with section (a number, heading, or list of them), or the whole page with full: true.",
-        }))
+        let mut out = serde_json::Map::new();
+        out.insert("found".to_string(), json!(true));
+        out.insert("title".to_string(), json!(entry.title));
+        out.insert("url".to_string(), json!(entry.url));
+        if let Some(from) = &redirected_from {
+            out.insert("redirectedFrom".to_string(), json!(from));
+        }
+        out.insert("header".to_string(), json!(header));
+        out.insert("intro".to_string(), json!(intro));
+        out.insert("sections".to_string(), json!(outline));
+        out.insert("length".to_string(), json!(char_len));
+        out.insert(
+            "note".to_string(),
+            json!("This is the page's introduction and outline. Read the sections you need with section (a number, heading, or list of them), or the whole page with full: true."),
+        );
+        Ok(Json::Object(out))
     }
 }
 

@@ -40,7 +40,7 @@ pub async fn get_json<T: DeserializeOwned>(
         .send()
         .await?;
     if res.status() == reqwest::StatusCode::NOT_FOUND {
-        return Err(HttpError::NotFound(format!("Not found: {url}")));
+        return Err(HttpError::NotFound(url.to_string()));
     }
     if !res.status().is_success() {
         let host = reqwest::Url::parse(url)

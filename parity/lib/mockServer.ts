@@ -30,11 +30,16 @@ export interface MockServer {
 /** Starts the mock server on a free port and returns the base URLs to give each backend. */
 export async function startMockServer(): Promise<MockServer> {
   // Loaded once per server start; these are small enough to keep in memory for the run's lifetime.
-  const [hiscores, wikiSync, mapping, latest] = await Promise.all([
+  const [hiscores, wikiSync, mapping, latest, wikiSearch, wikiPage, wikiPageNotFound, moneyMakersBucket, obsoleteCategory] = await Promise.all([
     loadRecorded("hiscores-lynx-titan"),
     loadRecorded("wikisync-lynx-titan"),
     loadRecorded("prices-mapping"),
     loadRecorded("prices-latest"),
+    loadRecorded("wiki-search-cabbage"),
+    loadRecorded("wiki-page-cabbage"),
+    loadRecorded("wiki-page-notfound"),
+    loadRecorded("wiki-money-makers-bucket"),
+    loadRecorded("wiki-obsolete-money-makers-category"),
   ]);
 
   const send = (res: import("node:http").ServerResponse, recorded: Recorded) => {
@@ -68,8 +73,27 @@ export async function startMockServer(): Promise<MockServer> {
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify({ data: {} })); // Not recorded: the parity routes don't need hourly volume.
     }
-    // The live wiki API (api.php): none of the plain HTTP routes the runner exercises call it
-    // (the mirror sync uses the fake wiki, not this server), so any request here is unexpected.
+    // The live wiki API (wiki_search/wiki_page tools; the mirror sync itself uses the fake wiki,
+    // not this server). Only the "Cabbage" page and search term are recorded, so that's what
+    // every case in the tool parity harness uses.
+    if (api === "wiki" && rest === "/api.php") {
+      const action = url.searchParams.get("action");
+      if (action === "query" && url.searchParams.get("list") === "search") {
+        return send(res, wikiSearch);
+      }
+      if (action === "parse") {
+        const page = url.searchParams.get("page") ?? "";
+        return send(res, page === "Cabbage" ? wikiPage : wikiPageNotFound);
+      }
+      // loadMoneyMakers (wiki_query's money_makers/obsolete_money_makers tables): one bucket row
+      // and an empty obsolete-guides category, enough for wiki_query to actually run rather than
+      // fail on both backends' own network-race error (whichever of the two requests Promise.all/
+      // try_join! sees reject first, which isn't reliably the same request every run).
+      if (action === "bucket") return send(res, moneyMakersBucket);
+      if (action === "query" && url.searchParams.get("list") === "categorymembers") {
+        return send(res, obsoleteCategory);
+      }
+    }
     notFound(res, { error: `mock server has no recorded response for ${req.method} ${url.pathname}${url.search}` });
   });
 
