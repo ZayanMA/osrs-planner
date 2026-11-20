@@ -91,6 +91,8 @@ Open http://127.0.0.1:4100. Stop the app with Ctrl+C.
 
 Settings such as `PORT` or `ANTHROPIC_API_KEY` go in `.env`. Every setting has a default, so you only need to edit it to change something.
 
+Updating a clone from before the Rust rewrite: its settings and data were in `backend/.env` and `backend/data`. `npm run setup` moves them to `.env` and `data/` at the repo root, keeping your chats, plans and wiki copy. Until then, the server keeps reading them from `backend/`, and says so when it starts.
+
 <details>
 <summary>Doing the same steps by hand</summary>
 

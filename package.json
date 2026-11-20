@@ -6,7 +6,7 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "setup": "npm --prefix frontend install && npm --prefix frontend run build && cargo build --release -p osrs-planner && node -e \"const fs=require('fs');if(!fs.existsSync('.env')){fs.copyFileSync('.env.example','.env');console.log('Created .env from .env.example')}\"",
+    "setup": "npm --prefix frontend install && npm --prefix frontend run build && cargo build --release -p osrs-planner && node scripts/setup-files.cjs",
     "start": "cargo run --release -p osrs-planner",
     "dev:backend": "command -v cargo-watch >/dev/null 2>&1 && cargo-watch -x 'run -p osrs-planner' || cargo run -p osrs-planner",
     "dev:frontend": "npm --prefix frontend run dev",
