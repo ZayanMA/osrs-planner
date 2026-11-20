@@ -89,7 +89,7 @@ impl AppState {
 /// What [`start`] needs: the resolved config and where it came from.
 pub struct StartOptions {
     pub config: config::Config,
-    /// The settings file the config was read from (`backend/.env`, or the desktop app's
+    /// The settings file the config was read from (`.env` at the repo root, or the desktop app's
     /// `config.env`), named in the "port in use" message.
     pub env_file: PathBuf,
     /// `frontend/dist`, served from disk when the frontend isn't embedded (the `embed-frontend`
@@ -310,7 +310,7 @@ mod tests {
     ) -> AppState {
         let base = |default: &str| mock_base.unwrap_or(default).to_string();
         let config = Config {
-            settings_location: "backend/.env".into(),
+            settings_location: ".env".into(),
             host: "127.0.0.1".into(),
             port: 4100,
             data_dir: data_dir.to_path_buf(),

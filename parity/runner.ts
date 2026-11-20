@@ -17,7 +17,7 @@ import { buildFixture, FIXTURE_USERNAME } from "./fixtures/build.js";
 import { startBackend, type BackendHandle } from "./lib/backend.js";
 import { diffNormalised, normalise } from "./lib/compare.js";
 import { freePort } from "./lib/freePort.js";
-import { GENERATED_ROOT, REPO_ROOT } from "./lib/paths.js";
+import { GENERATED_ROOT, TS_BACKEND_DIR } from "./lib/paths.js";
 import { envFor } from "./lib/env.js";
 import { startMockServer, type MockServer } from "./lib/mockServer.js";
 import { REQUESTS, type StepContext } from "./requests.js";
@@ -25,9 +25,9 @@ import { REQUESTS, type StepContext } from "./requests.js";
 interface Args { aCmd: string; aCwd: string; aLabel: string; bCmd: string; bCwd: string; bLabel: string; keep: boolean }
 
 function parseArgs(argv: string[]): Args {
-  const tsx = path.join(REPO_ROOT, "backend/node_modules/.bin/tsx");
+  const tsx = path.join(TS_BACKEND_DIR, "backend/node_modules/.bin/tsx");
   const defaultCmd = `${tsx} src/index.ts`;
-  const defaultCwd = path.join(REPO_ROOT, "backend");
+  const defaultCwd = path.join(TS_BACKEND_DIR, "backend");
   const get = (flag: string, fallback: string) => {
     const i = argv.indexOf(flag);
     return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback;

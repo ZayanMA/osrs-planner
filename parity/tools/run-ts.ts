@@ -30,7 +30,8 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { TS_BACKEND_DIR } from "../lib/paths.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -58,7 +59,7 @@ async function main() {
   // config.ts (and everything that imports it) reads these env vars once, at import time, so the
   // import has to happen after they're set — the same ordering fixtures/build.ts's buildWikiCopy
   // uses for the same reason.
-  const { runTool } = await import("../../backend/src/tools.js");
+  const { runTool } = await import(pathToFileURL(path.join(TS_BACKEND_DIR, "backend/src/tools.js")).href);
 
   const cases: Case[] = JSON.parse(await readFile(path.join(here, "cases.json"), "utf8"));
   const vars: Record<string, string> = {};

@@ -3,18 +3,26 @@
 //
 // planner-wiki (this crate) takes MoneyMakerRow with `requirements`/`missing` already computed
 // (see crates/wiki/src/types.rs's doc comment) because that computation needs the real
-// MoneyMaker/Player types from backend/src/osrs/moneyMakers.ts, which the osrs crate (#85) will
-// own. Until that crate exists, this script stands in for it: it calls the real
-// `requirementsText`/`missingFor` against our hand-written sample-money-makers.json and
-// sample-player.json, and writes out the finished rows both harnesses load verbatim.
+// MoneyMaker/Player types that used to live in backend/src/osrs/moneyMakers.ts (now planner-osrs,
+// #85). This repo's own backend/ was deleted once the Rust port replaced it (#95); this script
+// now reads those TS functions from a separate checkout (TS_BACKEND_DIR, default sibling
+// ../ts-backend — see parity/README.md) and calls the real `requirementsText`/`missingFor`
+// against our hand-written sample-money-makers.json and sample-player.json, writing out the
+// finished rows both harnesses load verbatim.
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { missingFor, requirementsText, type MoneyMaker } from "../../../backend/src/osrs/moneyMakers.js";
-import { wikiUrl } from "../../../backend/src/osrs/wiki.js";
-import type { Player } from "../../../backend/src/osrs/player.js";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const tsBackendSrc = path.join(
+  process.env.TS_BACKEND_DIR ?? path.join(here, "../../../../ts-backend"),
+  "backend/src",
+);
+const tsImport = (rel: string) => pathToFileURL(path.join(tsBackendSrc, rel)).href;
+const { missingFor, requirementsText } = await import(tsImport("osrs/moneyMakers.js"));
+type MoneyMaker = any;
+const { wikiUrl } = await import(tsImport("osrs/wiki.js"));
+type Player = any;
 
 const moneyMakers = JSON.parse(readFileSync(path.join(here, "sample-money-makers.json"), "utf8")) as MoneyMaker[];
 const player = JSON.parse(readFileSync(path.join(here, "sample-player.json"), "utf8")) as Player;

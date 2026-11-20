@@ -1,6 +1,7 @@
-//! Times the whole parser pipeline (everything golden.ts records for a page) over a golden dump:
+//! Times the whole parser pipeline (everything golden.ts recorded for a page) over a golden dump:
 //!   cargo run -p planner-wikitext --release --example bench -- <dump dir> [runs]
-//! The TS counterpart is backend/src/wiki/goldenBench.ts. Reading and parsing the JSONL isn't timed.
+//! The TS counterpart is bench/ts-bench.ts (needs a separate TS backend checkout since #95; see
+//! its own doc comment). Reading and parsing the JSONL isn't timed.
 
 #[path = "../tests/common/mod.rs"]
 mod common;

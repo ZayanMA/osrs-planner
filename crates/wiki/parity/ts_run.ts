@@ -2,14 +2,22 @@
 // copy, through the real `runInWorker` (the per-query child process) with the same validation and
 // char-truncation `queryWikiDb` applies — reimplemented here only so `money_makers` queries can use
 // our generated fixture instead of `loadMoneyMakers()`'s network call, everything else is the real
-// backend code, unmodified.
+// backend code, unmodified. This repo's own backend/ was deleted once the Rust port replaced it
+// (#95); TS_BACKEND_DIR (default sibling ../ts-backend — see parity/README.md) points at a
+// separate checkout that still has it.
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { runInWorker, type QueryJob } from "../../../backend/src/wiki/query.js";
-import { dbPath } from "../../../backend/src/wiki/db.js";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const tsBackendSrc = path.join(
+  process.env.TS_BACKEND_DIR ?? path.join(here, "../../../../ts-backend"),
+  "backend/src",
+);
+const tsImport = (rel: string) => pathToFileURL(path.join(tsBackendSrc, rel)).href;
+const { runInWorker } = await import(tsImport("wiki/query.js"));
+type QueryJob = any;
+const { dbPath } = await import(tsImport("wiki/db.js"));
 const dbDir = process.argv[2] ?? path.join(here, "db-copy");
 const runs = Number(process.argv[3] ?? "1");
 

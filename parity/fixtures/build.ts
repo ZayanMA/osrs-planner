@@ -13,11 +13,14 @@
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { TS_BACKEND_DIR } from "../lib/paths.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const PARITY_ROOT = path.resolve(here, "..");
-export const BACKEND_SRC = path.resolve(PARITY_ROOT, "../backend/src");
+// This repo's own backend/ was deleted (#95); the TS source now comes from a separate checkout
+// (TS_BACKEND_DIR, see lib/paths.ts) with that file still in it.
+export const BACKEND_SRC = path.join(TS_BACKEND_DIR, "backend/src");
 export const DEFAULT_FIXTURE_DIR = path.join(PARITY_ROOT, ".generated", "fixtures", "base");
 
 // --- Fixed ids, so the request list can refer to them without reading anything back -----------
@@ -37,8 +40,10 @@ async function buildWikiCopy(dir: string): Promise<void> {
   // once at import time) is pulled in by any of them — the same ordering backend/src/wiki/test.ts
   // uses for the same reason.
   process.env.DATA_DIR = dir;
-  const { FakeWiki, installFakeFetch, loadFixtureWiki } = await import("../../backend/src/wiki/fixtures.js");
-  const { syncWiki } = await import("../../backend/src/wiki/sync.js");
+  const { FakeWiki, installFakeFetch, loadFixtureWiki } = await import(
+    pathToFileURL(path.join(BACKEND_SRC, "wiki/fixtures.js")).href
+  );
+  const { syncWiki } = await import(pathToFileURL(path.join(BACKEND_SRC, "wiki/sync.js")).href);
 
   // installFakeFetch replaces globalThis.fetch for the whole process, which the runner (this
   // script may be imported into, not just run standalone) also uses to talk to the real backends

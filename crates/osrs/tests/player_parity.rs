@@ -8,9 +8,11 @@
 //! account has never used the plugin). Both backends are pointed at a local mock server replaying
 //! those exact bytes, so the comparison never touches the network.
 //!
-//! Requires `backend/node_modules` (symlinked from the main checkout, per `crates/README.md`'s
-//! worktree setup note) so the TS side can run under `tsx`; skips itself with a message if that
-//! isn't there, rather than failing a checkout that hasn't set up the symlink.
+//! This repo's own `backend/` was deleted once the Rust port replaced it (#95), so the TS side
+//! needs a separate checkout of a commit that still has it — `TS_BACKEND_DIR` (default: a sibling
+//! `../ts-backend`, the path `git worktree add ../ts-backend main` creates from the repo root),
+//! with `backend/node_modules` installed there. Skips itself with a message if that `tsx` isn't
+//! found, rather than failing a checkout that hasn't set one up.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -61,13 +63,16 @@ fn response_from(recorded: &Recorded) -> ResponseTemplate {
 }
 
 /// Runs `getPlayer` on the TS side via `tsx`, pointed at the same mock server, and returns the
-/// JSON it printed. `None` if `backend/node_modules` isn't symlinked in this worktree.
+/// JSON it printed. `None` if no `backend/node_modules` is found under `TS_BACKEND_DIR`.
 fn ts_get_player(mock_base: &str, runelite_dir: &std::path::Path, username: &str) -> Option<Value> {
     let root = repo_root();
-    let tsx = root.join("backend/node_modules/.bin/tsx");
+    let ts_backend_dir = std::env::var("TS_BACKEND_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| root.join("../ts-backend"));
+    let tsx = ts_backend_dir.join("backend/node_modules/.bin/tsx");
     if !tsx.exists() {
         eprintln!(
-            "skipping TS-side comparison: {} not found (symlink backend/node_modules from the main checkout)",
+            "skipping TS-side comparison: {} not found (see this file's doc comment for TS_BACKEND_DIR)",
             tsx.display()
         );
         return None;
@@ -75,7 +80,7 @@ fn ts_get_player(mock_base: &str, runelite_dir: &std::path::Path, username: &str
 
     let script = root.join("target/tmp-parity-get-player.mjs");
     std::fs::create_dir_all(script.parent().unwrap()).unwrap();
-    let player_ts = root.join("backend/src/osrs/player.js");
+    let player_ts = ts_backend_dir.join("backend/src/osrs/player.js");
     std::fs::write(
         &script,
         format!(

@@ -1,7 +1,7 @@
 //! The app's per-user folder: the same one the Electron app used, so an install of this one over
 //! it keeps its settings, chats, plans and wiki copy.
 //!
-//!   config.env   the settings from backend/.env (provider, ANTHROPIC_API_KEY, PORT, RUNELITE_DIR, ...)
+//!   config.env   the settings from the repo root's .env (provider, ANTHROPIC_API_KEY, PORT, RUNELITE_DIR, ...)
 //!   data/        chats, plans, model choices and the local wiki copy
 //!   logs/        the server's log (backend.log, and backend.previous.log from the run before)
 //!   window/      the window's caches and browser storage (Windows and Linux; see `window_data_dir`)
@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 /// Electron's `app.getName()` for this app, which names its folder.
 pub const PRODUCT_NAME: &str = "OSRS Planner";
 
-/// `backend/.env.example`, copied to `config.env` on first run so the file documents every setting.
-pub const ENV_EXAMPLE: &str = include_str!("../../../backend/.env.example");
+/// The repo root's `.env.example` (moved from `backend/.env.example` when the TS backend was
+/// deleted, #95), copied to `config.env` on first run so the file documents every setting.
+pub const ENV_EXAMPLE: &str = include_str!("../../../.env.example");
 
 /// The folder Electron's `app.getPath("userData")` gives for `PRODUCT_NAME`: `appData/OSRS Planner`.
 ///

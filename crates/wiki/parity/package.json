@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "ESM, same as parity/package.json: these scripts use top-level await to import from a separate TS backend checkout (TS_BACKEND_DIR)."
+}

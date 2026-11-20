@@ -16,7 +16,7 @@ use support::{EchoTool, Scripted, chunk_bytes, mock_server, sse_event};
 
 fn test_config() -> Config {
     Config {
-        settings_location: "backend/.env".into(),
+        settings_location: ".env".into(),
         host: "127.0.0.1".into(),
         port: 4100,
         data_dir: std::env::temp_dir(),
@@ -73,10 +73,7 @@ async fn status_reports_not_ready_without_key() {
     let provider = AnthropicProvider::new(&config, test_settings_store(dir.path()));
     let status = provider.status().await;
     assert!(!status.ready);
-    assert_eq!(
-        status.detail,
-        "Set ANTHROPIC_API_KEY in backend/.env to enable."
-    );
+    assert_eq!(status.detail, "Set ANTHROPIC_API_KEY in .env to enable.");
 }
 
 #[tokio::test]

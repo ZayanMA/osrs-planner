@@ -20,8 +20,8 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 /// `frontend/dist`'s folder at dev time, resolved the same way
-/// `planner_core::config::default_backend_root` resolves `backend/`: fixed at compile time from
-/// this crate's own `CARGO_MANIFEST_DIR`, two levels up into `frontend/dist`.
+/// `planner_core::config::default_backend_root` resolves the repo root: fixed at compile time
+/// from this crate's own `CARGO_MANIFEST_DIR`, two levels up into `frontend/dist`.
 /// `PLANNER_FRONTEND_DIST` overrides it.
 pub fn dist_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("PLANNER_FRONTEND_DIST") {
