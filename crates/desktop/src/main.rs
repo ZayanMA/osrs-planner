@@ -36,9 +36,11 @@ fn main() {
     }
 
     let probe = args.iter().any(|a| a == "--smoke-ui");
+    let mut original_config = None;
     let (home, env) = if probe {
         // The window check runs on its own folder (OSRS_PLANNER_HOME, e.g. one with a wiki copy,
-        // or a new temporary one) and port, so it never touches the real install.
+        // or a new temporary one) and port, so it never touches the real install. The port goes
+        // in config.env, as App settings would put it, and the file is put back afterwards.
         let home = match env.get("OSRS_PLANNER_HOME").filter(|v| !v.is_empty()) {
             Some(dir) => PathBuf::from(dir),
             None => smoke::temp_home(),
@@ -47,10 +49,16 @@ fn main() {
             eprintln!("Couldn't set up {}: {err}", home.display());
             std::process::exit(1);
         }
+        original_config = std::fs::read_to_string(home::config_file(&home)).ok();
         let port = smoke::random_port().to_string();
-        let mut env = smoke::smoke_env(env);
-        env.insert("PORT".into(), port);
-        (home, env)
+        if let Err(err) = settings::write(
+            &home::config_file(&home),
+            &HashMap::from([("PORT".to_string(), port)]),
+        ) {
+            eprintln!("Couldn't write config.env: {err}");
+            std::process::exit(1);
+        }
+        (home, smoke::smoke_env(env))
     } else {
         (home::app_home(&env), env)
     };
@@ -93,7 +101,7 @@ fn main() {
             window::launch(handle.clone());
             window::watch(handle.clone());
             if probe {
-                ui_probe::start(handle, frame.clone());
+                ui_probe::start(handle, frame.clone(), original_config.clone());
             }
             Ok(())
         })

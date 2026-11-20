@@ -25,5 +25,12 @@ parallel work on different issues doesn't collide on the same files.
   views, plan checks, group conditions and the per-player tracking change broadcast (#87).
 - **server** (`osrs-planner`) — the axum app: routes, SSE streams, static/embedded frontend, and
   the `osrs-planner` binary. Ports `backend/src/index.ts` and wires the other crates together.
-- **desktop** (not yet added, later) — the Tauri 2 shell that replaces `desktop/` (Electron). See
-  issue #92.
+- **server** is also a library (`osrs_planner::start` → `ServerHandle`), which the binary and
+  the desktop app both run.
+- **desktop** (`osrs-planner-desktop`) — the Tauri 2 app that replaces `desktop/` (Electron, #92):
+  runs the server in-process on its own tokio runtime and shows it in the system webview, with
+  the Electron app's data folder, menu, App settings window and quit behaviour. Build the
+  installers with `cargo tauri build` in `crates/desktop` (it builds and embeds the frontend);
+  `osrs-planner-desktop --smoke` checks a build without a window, `--smoke-ui` checks the
+  window (WebGL and the wiki map's 3D view). Linux needs WebKitGTK 4.1, 2.38 or newer
+  (`libwebkit2gtk-4.1-dev` to build).
