@@ -261,7 +261,18 @@ fn non_empty(value: Option<&str>) -> Option<&str> {
 pub fn load() -> (Config, EnvFile) {
     let cwd = std::env::current_dir().expect("current dir");
     let osrs_planner_home = std::env::var("OSRS_PLANNER_HOME").ok();
-    let env_file = env_file(osrs_planner_home.as_deref(), &cwd);
+    let mut env_file = env_file(osrs_planner_home.as_deref(), &cwd);
+    // A clone set up before the Rust port kept its settings in backend/.env.
+    if env_file.home.is_none() && !env_file.path.exists() {
+        let legacy = cwd.join("backend").join(".env");
+        if legacy.exists() {
+            eprintln!(
+                "Reading settings from {} (move it to .env to keep using it).",
+                legacy.display()
+            );
+            env_file.path = legacy;
+        }
+    }
 
     // dotenvy doesn't override variables already set in the real environment, matching the JS
     // dotenv package's default behaviour.
@@ -271,14 +282,33 @@ pub fn load() -> (Config, EnvFile) {
     let backend_root = default_backend_root();
     let home_dir = dirs_home();
 
-    let config = resolve(
+    let mut config = resolve(
         &env,
         &backend_root,
         &home_dir,
         &cwd,
         env_file.home.as_deref(),
     );
+    // ...and its chats, plans and wiki copy in backend/data, which the old TS backend used. Keep
+    // using that until it's moved, rather than starting an empty data/ beside it.
+    if env_file.home.is_none()
+        && !env.contains_key("DATA_DIR")
+        && let Some(legacy) = legacy_data_dir(&config.data_dir, &backend_root)
+    {
+        eprintln!(
+            "Using the data in {} (move it to {} to keep using it).",
+            legacy.display(),
+            config.data_dir.display()
+        );
+        config.data_dir = legacy;
+    }
     (config, env_file)
+}
+
+/// `backend/data` beside the repo-root `data/` the Rust backend uses, when only the old one exists.
+fn legacy_data_dir(data_dir: &Path, backend_root: &Path) -> Option<PathBuf> {
+    let legacy = backend_root.join("backend").join("data");
+    (!data_dir.exists() && legacy.is_dir()).then_some(legacy)
 }
 
 /// The desktop app's config, with `OSRS_PLANNER_HOME` semantics for `home` (its per-user
@@ -327,6 +357,20 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn falls_back_to_backend_data_only_when_data_is_missing() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        assert_eq!(legacy_data_dir(&data, root.path()), None);
+        std::fs::create_dir_all(root.path().join("backend/data")).unwrap();
+        assert_eq!(
+            legacy_data_dir(&data, root.path()),
+            Some(root.path().join("backend/data"))
+        );
+        std::fs::create_dir_all(&data).unwrap();
+        assert_eq!(legacy_data_dir(&data, root.path()), None);
     }
 
     #[test]

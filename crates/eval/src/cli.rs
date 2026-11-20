@@ -31,6 +31,44 @@ fn arg<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.get(i + 1).map(String::as_str)
 }
 
+const USAGE: &str = "Usage: osrs-planner wiki eval [options]
+
+  --username <name>            include the questions about a player's account
+  --unsynced-username <name>   the account for questions without WikiSync data
+  --provider <id>              claude-code, anthropic-api or ollama (default: the configured one)
+  --model <id>                 another model (not saved to settings)
+  --judge-model <id>           the model that grades answers (default claude-haiku-5-5)
+  --only <id,id,...>           just these questions
+  --repeat <n>                 ask each question n times and report pass rates
+  --compare <a.json> <b.json>  a Markdown table comparing two saved runs (no model calls)
+
+Each run asks a real model, using your Claude usage or API credit.
+";
+
+/// Flags that take a value; `--compare` takes two and is handled on its own.
+const VALUE_FLAGS: [&str; 7] = [
+    "--username",
+    "--unsynced-username",
+    "--provider",
+    "--model",
+    "--judge-model",
+    "--only",
+    "--repeat",
+];
+
+/// The first argument that isn't a known flag or a flag's value, if any.
+fn unknown_arg(args: &[String]) -> Option<&str> {
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--compare" => i += 3,
+            a if VALUE_FLAGS.contains(&a) => i += 2,
+            other => return Some(other),
+        }
+    }
+    None
+}
+
 /// Runs `osrs-planner wiki eval ...`, returning the process's exit code.
 pub async fn run(
     args: &[String],
@@ -39,6 +77,16 @@ pub async fn run(
     osrs: Arc<OsrsContext>,
     state: Arc<StateContext>,
 ) -> i32 {
+    // An eval spends real model usage, so --help, a typo or a stray argument prints the usage
+    // instead of starting one.
+    if let Some(other) = unknown_arg(args) {
+        let help = other == "--help" || other == "-h";
+        if !help {
+            eprintln!("Unknown option: {other}");
+        }
+        eprint!("{USAGE}");
+        return if help { 0 } else { 2 };
+    }
     if let Some(at) = args.iter().position(|a| a == "--compare") {
         let (a, b) = (args.get(at + 1), args.get(at + 2));
         let (Some(a), Some(b)) = (a, b) else {
@@ -325,4 +373,27 @@ async fn run_eval(
     let file = save(&config.data_dir, &saved).map_err(|e| e.to_string())?;
     println!("\nSaved to {}", file.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unknown_arg;
+
+    fn args(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn known_flags_pass_and_anything_else_is_caught() {
+        assert_eq!(
+            unknown_arg(&args(&["--repeat", "3", "--only", "a,b"])),
+            None
+        );
+        assert_eq!(unknown_arg(&args(&["--compare", "a.json", "b.json"])), None);
+        assert_eq!(unknown_arg(&args(&["--help"])), Some("--help"));
+        assert_eq!(
+            unknown_arg(&args(&["--repeat", "3", "--repeats", "2"])),
+            Some("--repeats")
+        );
+    }
 }

@@ -18,7 +18,24 @@ fn mb(bytes: u64) -> String {
 
 /// Runs a sync, printing its progress and what the copy holds afterwards. Returns the process's
 /// exit code: 1 (after printing the error) when the sync fails.
+const USAGE: &str = "Usage: osrs-planner wiki sync [--full]
+
+  osrs-planner wiki sync          fetch only what the copy is missing (the first run, or the rest
+                                  of an interrupted one, downloads everything)
+  osrs-planner wiki sync --full   throw the copy away and re-download everything
+";
+
 pub async fn run(sync: &SyncContext, args: &[String]) -> i32 {
+    // A sync downloads from the live wiki, so anything but --full (a typo, or --help) prints the
+    // usage instead of starting one.
+    if let Some(other) = args.iter().find(|a| *a != "--full") {
+        let help = other == "--help" || other == "-h";
+        if !help {
+            eprintln!("Unknown option: {other}");
+        }
+        eprint!("{USAGE}");
+        return if help { 0 } else { 2 };
+    }
     let full = args.iter().any(|a| a == "--full");
     let last_phase = Mutex::new(String::new());
     let on_progress = |p: SyncProgress| {
