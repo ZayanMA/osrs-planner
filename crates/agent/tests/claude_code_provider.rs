@@ -151,7 +151,7 @@ impl Env {
 
 fn config(data_dir: &Path, claude: &Path) -> Config {
     Config {
-        settings_location: "backend/.env".into(),
+        settings_location: ".env".into(),
         host: "127.0.0.1".into(),
         port: 4100,
         data_dir: data_dir.to_path_buf(),

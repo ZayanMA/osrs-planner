@@ -1,6 +1,6 @@
-//! Reads and writes config.env, the app's copy of backend/.env (the port of the Electron app's
-//! `settings.cjs`). Writing keeps the file's comments and any settings the form doesn't show; an
-//! emptied setting is commented out so its default applies.
+//! Reads and writes config.env, the app's copy of the repo root's `.env` (the port of the
+//! Electron app's `settings.cjs`). Writing keeps the file's comments and any settings the form
+//! doesn't show; an emptied setting is commented out so its default applies.
 
 use std::collections::HashMap;
 use std::io;

@@ -31,7 +31,7 @@ impl ProviderId {
 #[derive(Debug, Clone)]
 pub struct Config {
     /// Where to tell people to change a setting: the app's settings UI (desktop, OSRS_PLANNER_HOME
-    /// set) or `backend/.env` (running from a clone).
+    /// set) or `.env` at the repo root (running from a clone).
     pub settings_location: String,
     pub host: String,
     pub port: u16,
@@ -106,16 +106,16 @@ pub fn env_file(osrs_planner_home: Option<&str>, cwd: &Path) -> EnvFile {
     }
 }
 
-/// `backend/`'s folder at dev time. The Rust binary doesn't live under `backend/`, but
-/// `DATA_DIR`'s "relative to backend/" rule needs *some* folder to resolve against, so this
-/// matches what a TS backend running from the same clone would use: `crates/core`'s own
-/// `CARGO_MANIFEST_DIR` (fixed at compile time) two levels up, then into `backend/`.
+/// The repo root at dev time: `DATA_DIR`'s "relative to the backend root" rule needs *some*
+/// folder to resolve against. Before #95 this was `backend/` (where the old TS backend, and thus
+/// its data folder, lived); now that it's gone, `.env`/`data/` live at the repo root itself —
+/// `crates/core`'s own `CARGO_MANIFEST_DIR` (fixed at compile time), two levels up.
 /// `PLANNER_BACKEND_ROOT` overrides it, for packaging or tests where that layout doesn't hold.
 pub fn default_backend_root() -> PathBuf {
     if let Ok(dir) = std::env::var("PLANNER_BACKEND_ROOT") {
         return PathBuf::from(dir);
     }
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../backend")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 /// Expands a leading `~` the way `config.ts` does: only when it's the whole path or followed by
@@ -160,7 +160,7 @@ pub fn resolve(
 
     let settings_location = match app_home {
         Some(_) => "the app's settings (Settings → App settings in the menu bar)".to_string(),
-        None => "backend/.env".to_string(),
+        None => ".env".to_string(),
     };
 
     let host = get("HOST").unwrap_or("127.0.0.1").to_string();
@@ -354,15 +354,15 @@ mod tests {
 
     #[test]
     fn defaults_match_ts() {
-        let backend_root = Path::new("/repo/backend");
+        let backend_root = Path::new("/repo");
         let home_dir = Path::new("/home/user");
-        let cwd = Path::new("/repo/backend");
+        let cwd = Path::new("/repo");
         let c = resolve(&env(&[]), backend_root, home_dir, cwd, None);
 
-        assert_eq!(c.settings_location, "backend/.env");
+        assert_eq!(c.settings_location, ".env");
         assert_eq!(c.host, "127.0.0.1");
         assert_eq!(c.port, 4100);
-        assert_eq!(c.data_dir, Path::new("/repo/backend/data"));
+        assert_eq!(c.data_dir, Path::new("/repo/data"));
         assert_eq!(c.runelite_dir, Path::new("/home/user/.runelite"));
         assert_eq!(
             c.user_agent,

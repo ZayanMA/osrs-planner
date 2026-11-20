@@ -1,6 +1,7 @@
-//! What backend/src/wiki/golden.ts's buildRecord does for one page, in Rust: the same calls, with
-//! the same arguments, only where sync.ts/db.ts make them. Shared by the golden test and the
-//! benchmark (examples/bench.rs).
+//! What the old TS backend's `golden.ts` (`buildRecord`) did for one page, in Rust: the same
+//! calls, with the same arguments, only where sync.ts/db.ts made them. Shared by the golden test
+//! and the benchmark (examples/bench.rs). `golden.ts` itself was retired with the rest of the TS
+//! backend (#95) — see `tests/golden-sample/` below, now a frozen, committed fixture.
 
 #![allow(dead_code)]
 
@@ -204,11 +205,13 @@ pub fn outputs(c: &Computed) -> Option<Map<String, Value>> {
     Some(out)
 }
 
-/// The committed sample, or the dump in GOLDEN_DIR.
+/// The committed sample, or the dump in GOLDEN_DIR. A full dump can no longer be built with
+/// `--fake` from this repo (that was `golden.ts`, retired with the TS backend in #95); the
+/// committed sample is now a frozen fixture, like `crates/agent/tests/fixtures/ts_tools_dump.json`.
 pub fn golden_dir() -> PathBuf {
     match std::env::var_os("GOLDEN_DIR") {
         Some(d) => PathBuf::from(d),
-        None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../../backend/src/wiki/golden-sample"),
+        None => Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden-sample"),
     }
 }
 
