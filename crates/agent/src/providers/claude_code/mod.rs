@@ -15,7 +15,7 @@
 
 mod locate;
 mod mcp;
-mod sessions;
+pub mod sessions;
 
 pub use locate::{Located, MIN_VERSION, Version, locate, parse_version};
 
@@ -77,7 +77,7 @@ fn transcript(history: &[ChatTurn]) -> String {
 /// `CLAUDE_CODE_ENTRYPOINT` defaults to `sdk-ts` (Claude Code keys its SDK-host behaviour off
 /// it; `CLAUDE_AGENT_SDK_CLIENT_APP` is what names this app), and `NODE_OPTIONS`/`DEBUG` from
 /// the parent aren't passed on.
-fn subprocess_env() -> Vec<(String, String)> {
+pub fn subprocess_env() -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = std::env::vars_os()
         .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
         .filter(|(k, _)| {
