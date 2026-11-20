@@ -171,8 +171,12 @@ pub async fn judge(
 ) -> Result<Verdict, String> {
     let prompt = build_prompt(q, earlier, reply, steps, calls);
     let text = driver.ask(JUDGE_PROMPT, &prompt, model).await?;
-    let json = extract_json(&text)
-        .ok_or_else(|| format!("Judge gave no verdict: {}", &text[..text.len().min(200)]))?;
+    let json = extract_json(&text).ok_or_else(|| {
+        // `text.slice(0, 200)`: like `trim_for_judge`, truncate by UTF-16 code units (and on a
+        // char boundary, so this can't panic on multi-byte text) rather than raw bytes.
+        let shown = truncate_utf16(&text, 200).map_or_else(|| text.clone(), |(head, _)| head);
+        format!("Judge gave no verdict: {shown}")
+    })?;
     let raw: RawVerdict = serde_json::from_str(json).map_err(|e| e.to_string())?;
     let facts = q
         .facts
