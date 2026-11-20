@@ -316,6 +316,12 @@ fn dirs_home() -> PathBuf {
 mod tests {
     use super::*;
 
+    /// What a Unix-style absolute path in these tests resolves to on this OS: itself on Unix, and on
+    /// the current drive on Windows ("/abs" -> "D:\\abs"), as Node's path.resolve does.
+    fn abs(p: &str) -> PathBuf {
+        std::path::absolute(p).unwrap()
+    }
+
     fn env(pairs: &[(&str, &str)]) -> HashMap<String, String> {
         pairs
             .iter()
@@ -327,7 +333,7 @@ mod tests {
     fn env_file_without_home_is_cwd_dot_env() {
         let cwd = Path::new("/work/dir");
         let f = env_file(None, cwd);
-        assert_eq!(f.path, Path::new("/work/dir/.env"));
+        assert_eq!(f.path, abs("/work/dir/.env"));
         assert!(f.home.is_none());
     }
 
@@ -335,15 +341,15 @@ mod tests {
     fn env_file_with_home_is_config_env_under_it() {
         let cwd = Path::new("/work/dir");
         let f = env_file(Some("/app/home"), cwd);
-        assert_eq!(f.path, Path::new("/app/home/config.env"));
-        assert_eq!(f.home, Some(PathBuf::from("/app/home")));
+        assert_eq!(f.path, abs("/app/home/config.env"));
+        assert_eq!(f.home, Some(abs("/app/home")));
     }
 
     #[test]
     fn env_file_home_relative_to_cwd() {
         let cwd = Path::new("/work/dir");
         let f = env_file(Some("sub/home"), cwd);
-        assert_eq!(f.path, Path::new("/work/dir/sub/home/config.env"));
+        assert_eq!(f.path, abs("/work/dir/sub/home/config.env"));
     }
 
     #[test]
@@ -436,7 +442,7 @@ mod tests {
             cwd,
             None,
         );
-        assert_eq!(c.data_dir, Path::new("/repo/backend/mydata"));
+        assert_eq!(c.data_dir, abs("/repo/backend/mydata"));
     }
 
     #[test]
@@ -451,7 +457,7 @@ mod tests {
             cwd,
             None,
         );
-        assert_eq!(c.data_dir, Path::new("/abs/data"));
+        assert_eq!(c.data_dir, abs("/abs/data"));
     }
 
     #[test]
@@ -466,7 +472,7 @@ mod tests {
             cwd,
             None,
         );
-        assert_eq!(c.runelite_dir, Path::new("/home/user/custom"));
+        assert_eq!(c.runelite_dir, abs("/home/user/custom"));
     }
 
     #[test]
@@ -481,7 +487,7 @@ mod tests {
             cwd,
             None,
         );
-        assert_eq!(c.runelite_dir, Path::new("/anywhere/~foo/bar"));
+        assert_eq!(c.runelite_dir, abs("/anywhere/~foo/bar"));
     }
 
     #[test]
