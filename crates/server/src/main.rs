@@ -43,15 +43,27 @@ async fn main() {
         .init();
 
     let (cfg, env_file) = config::load();
-    // `osrs-planner wiki sync [--full]`, in place of `npm run wiki:sync`.
+    // `osrs-planner wiki sync [--full]` and `osrs-planner wiki eval [...]`, in place of
+    // `npm run wiki:sync`/`npm run wiki:eval`.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("wiki") {
-        if args.get(1).map(String::as_str) != Some("sync") {
-            eprintln!("Usage: osrs-planner wiki sync [--full]");
-            std::process::exit(2);
+        match args.get(1).map(String::as_str) {
+            Some("sync") => {
+                let sync = SyncContext::from_config(&cfg);
+                std::process::exit(planner_wiki::sync::cli::run(&sync, &args[2..]).await);
+            }
+            Some("eval") => {
+                let cfg = Arc::new(cfg);
+                let settings = Arc::new(SettingsStore::new(&cfg));
+                let osrs = Arc::new(OsrsContext::new(&cfg));
+                let state = Arc::new(planner_state::StateContext::new(&cfg.data_dir, osrs.clone()));
+                std::process::exit(planner_eval::cli_run(&args[2..], &cfg, settings, osrs, state).await);
+            }
+            _ => {
+                eprintln!("Usage: osrs-planner wiki sync [--full] | osrs-planner wiki eval [...]");
+                std::process::exit(2);
+            }
         }
-        let sync = SyncContext::from_config(&cfg);
-        std::process::exit(planner_wiki::sync::cli::run(&sync, &args[2..]).await);
     }
     let cfg = Arc::new(cfg);
     let settings = Arc::new(SettingsStore::new(&cfg));

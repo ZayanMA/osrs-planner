@@ -17,6 +17,7 @@ embed-frontend = ["rust-embed"]
 [dependencies]
 planner-core = { path = "../core" }
 planner-agent = { path = "../agent" }
+planner-eval = { path = "../eval" }
 planner-osrs = { path = "../osrs" }
 planner-wiki = { path = "../wiki" }
 planner-state = { path = "../state" }

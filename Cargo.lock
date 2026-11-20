@@ -1227,6 +1227,7 @@ dependencies = [
  "mime_guess",
  "planner-agent",
  "planner-core",
+ "planner-eval",
  "planner-osrs",
  "planner-state",
  "planner-wiki",
@@ -1318,6 +1319,23 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+]
+
+[[package]]
+name = "planner-eval"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "planner-agent",
+ "planner-core",
+ "planner-osrs",
+ "planner-state",
+ "planner-wiki",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
