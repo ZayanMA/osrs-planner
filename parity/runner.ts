@@ -15,7 +15,7 @@ import { cp, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { buildFixture, FIXTURE_USERNAME } from "./fixtures/build.js";
 import { startBackend, type BackendHandle } from "./lib/backend.js";
-import { diffNormalised } from "./lib/compare.js";
+import { diffNormalised, normalise } from "./lib/compare.js";
 import { freePort } from "./lib/freePort.js";
 import { GENERATED_ROOT, REPO_ROOT } from "./lib/paths.js";
 import { envFor } from "./lib/env.js";
@@ -83,17 +83,48 @@ async function jsonFiles(dir: string): Promise<Map<string, unknown>> {
   return out;
 }
 
-/** Compares every JSON file (settings, chats, plans, quest-tracking) the two backends wrote, after normalising. */
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * Data files hold generated ids in places the response normaliser doesn't look: as values under
+ * keys of their own (a tracked quest's "quest:<name>" → chat id), inside keys ("group:<hex8>"), and
+ * in file names (chats/<uuid>.json). Blank those too, on top of normalise().
+ */
+function normaliseStored(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(normaliseStored);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k.replace(/^group:[0-9a-f]{8}$/i, "group:<id>")] = normaliseStored(v);
+    return out;
+  }
+  return typeof value === "string" ? value.replace(UUID, "<id>") : value;
+}
+
+/**
+ * Compares every JSON file (settings, chats, plans, quest-tracking) the two backends wrote, after
+ * normalising. Files named after a generated id (each chat) can't be paired by name, so files whose
+ * paths only differ by that id are compared as a set of contents.
+ */
 async function compareDataDirs(dirA: string, dirB: string): Promise<RouteResult[]> {
   const [a, b] = await Promise.all([jsonFiles(dirA), jsonFiles(dirB)]);
+  const group = (files: Map<string, unknown>) => {
+    const byPath = new Map<string, string[]>();
+    for (const [p, json] of files) {
+      const key = p.replace(UUID, "<id>");
+      byPath.set(key, [...(byPath.get(key) ?? []), JSON.stringify(normaliseStored(normalise(json)), null, 2)]);
+    }
+    for (const list of byPath.values()) list.sort();
+    return byPath;
+  };
+  const [ga, gb] = [group(a), group(b)];
   const results: RouteResult[] = [];
-  const paths = new Set([...a.keys(), ...b.keys()]);
-  for (const p of paths) {
-    const name = `data file: ${p}`;
-    if (!a.has(p)) { results.push({ name, status: "diff", detail: "only in B's data dir" }); continue; }
-    if (!b.has(p)) { results.push({ name, status: "diff", detail: "only in A's data dir" }); continue; }
-    const diff = diffNormalised(a.get(p), b.get(p));
-    results.push(diff ? { name, status: "diff", detail: diff } : { name, status: "ok" });
+  for (const p of new Set([...ga.keys(), ...gb.keys()])) {
+    const [la, lb] = [ga.get(p) ?? [], gb.get(p) ?? []];
+    const name = `data file: ${p}${Math.max(la.length, lb.length) > 1 ? ` (${la.length} in A, ${lb.length} in B)` : ""}`;
+    if (!lb.length) { results.push({ name, status: "diff", detail: "only in A's data dir" }); continue; }
+    if (!la.length) { results.push({ name, status: "diff", detail: "only in B's data dir" }); continue; }
+    const same = la.length === lb.length && la.every((x, i) => x === lb[i]);
+    results.push(same ? { name, status: "ok" } : { name, status: "diff", detail: `  A: ${la.join("\n").slice(0, 2000)}\n  B: ${lb.join("\n").slice(0, 2000)}` });
   }
   return results;
 }
