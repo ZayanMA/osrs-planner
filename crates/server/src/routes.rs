@@ -114,9 +114,10 @@ async fn post_wiki_sync(State(state): State<AppState>, body: axum::body::Bytes) 
         .into_response()
 }
 
-/// `GET /api/player/:username`, matching `index.ts`'s route exactly: 404 when neither the
-/// Hiscores nor WikiSync (nor the Quest State Exporter) have the account, 502 with the error's
-/// message on any failure talking to those services, 200 with the `Player` JSON otherwise.
+/// `GET /api/player/:username`: 404 when neither the Hiscores nor WikiSync (nor the Quest State
+/// Exporter) have the account, 502 when neither service could be asked (`get_player` turns that
+/// into a message for the player and logs the detail), 200 with the `Player` JSON otherwise,
+/// including when only one of the two answered.
 async fn get_player(State(state): State<AppState>, Path(username): Path<String>) -> Response {
     match state.osrs.get_player(&username).await {
         Ok(Some(player)) => Json(player).into_response(),
