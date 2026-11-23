@@ -47,6 +47,7 @@ async fn main() {
         config: cfg,
         env_file: env_file.path,
         dist: dist_dir(),
+        desktop: None,
     })
     .await
     {

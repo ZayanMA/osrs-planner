@@ -159,7 +159,7 @@ pub fn resolve(
     let get = |key: &str| env.get(key).map(|s| s.as_str());
 
     let settings_location = match app_home {
-        Some(_) => "the app's settings (Settings → App settings in the menu bar)".to_string(),
+        Some(_) => "the app's settings (Settings → Desktop app → App settings)".to_string(),
         None => ".env".to_string(),
     };
 
@@ -469,7 +469,7 @@ mod tests {
 
         assert_eq!(
             c.settings_location,
-            "the app's settings (Settings → App settings in the menu bar)"
+            "the app's settings (Settings → Desktop app → App settings)"
         );
         assert_eq!(c.data_dir, Path::new("/app/home/data"));
     }
@@ -598,7 +598,7 @@ mod tests {
         assert_eq!(c.data_dir, home.join("data"));
         assert_eq!(
             c.settings_location,
-            "the app's settings (Settings → App settings in the menu bar)"
+            "the app's settings (Settings → Desktop app → App settings)"
         );
 
         // Read again after the file changes: the new value, not the first one.

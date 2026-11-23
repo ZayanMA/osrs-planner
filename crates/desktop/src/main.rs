@@ -83,12 +83,17 @@ fn main() {
             }
         }));
     }
+    // Only macOS gets a menu bar: there it's the system one at the top of the screen, and what
+    // makes Cmd+C/V and Cmd+Q work. On Windows and Linux it would sit inside the window above the
+    // planner's own UI, so its actions are in the planner's Settings dialog instead (#100).
+    if cfg!(target_os = "macos") {
+        builder = builder.menu(menu::build).on_menu_event(menu::handle);
+    }
+    let actions_backend = backend.clone();
     let app = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(backend)
-        .menu(menu::build)
-        .on_menu_event(menu::handle)
         .invoke_handler(tauri::generate_handler![
             window::settings_load,
             window::settings_save,
@@ -98,6 +103,7 @@ fn main() {
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
+            actions_backend.set_desktop(Arc::new(menu::Actions(handle.clone())));
             window::launch(handle.clone());
             window::watch(handle.clone());
             if probe {

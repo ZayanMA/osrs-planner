@@ -6,6 +6,7 @@
 //! gives the URL to open and stops the server with [`ServerHandle::shutdown`].
 
 mod chat;
+mod desktop_routes;
 mod error;
 mod providers;
 mod routes;
@@ -44,6 +45,49 @@ pub struct AppState {
     pub wiki: Arc<planner_wiki::GraphContext>,
     /// Background wiki syncs and the local copy's status (#91).
     pub wiki_sync: Arc<WikiService>,
+    /// The desktop app's own actions, when the server runs inside it (#100); `None` otherwise.
+    pub desktop: Option<Arc<dyn DesktopActions>>,
+}
+
+/// Something the desktop app does outside the web page, asked for from its Settings dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopAction {
+    /// The App settings window: provider, API key, Ollama, port, RuneLite and Claude Code paths.
+    AppSettings,
+    OpenSettingsFile,
+    OpenDataFolder,
+    OpenLog,
+    /// The planner in the player's own browser.
+    OpenInBrowser,
+}
+
+impl DesktopAction {
+    pub const ALL: [DesktopAction; 5] = [
+        DesktopAction::AppSettings,
+        DesktopAction::OpenSettingsFile,
+        DesktopAction::OpenDataFolder,
+        DesktopAction::OpenLog,
+        DesktopAction::OpenInBrowser,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            DesktopAction::AppSettings => "app-settings",
+            DesktopAction::OpenSettingsFile => "open-settings-file",
+            DesktopAction::OpenDataFolder => "open-data-folder",
+            DesktopAction::OpenLog => "open-log",
+            DesktopAction::OpenInBrowser => "open-in-browser",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<DesktopAction> {
+        DesktopAction::ALL.into_iter().find(|a| a.id() == id)
+    }
+}
+
+/// Implemented by the desktop app and handed to [`start`] in [`StartOptions::desktop`].
+pub trait DesktopActions: Send + Sync {
+    fn run(&self, action: DesktopAction);
 }
 
 const JSON_BODY_LIMIT: usize = 1024 * 1024; // 1 MB, matching express.json({ limit: "1mb" }).
@@ -82,6 +126,7 @@ impl AppState {
             osrs,
             wiki,
             wiki_sync,
+            desktop: None,
         }
     }
 }
@@ -95,6 +140,8 @@ pub struct StartOptions {
     /// `frontend/dist`, served from disk when the frontend isn't embedded (the `embed-frontend`
     /// feature); ignored when it is. [`dist_dir`] gives the default.
     pub dist: PathBuf,
+    /// The desktop app's actions, when it's the one starting the server.
+    pub desktop: Option<Arc<dyn DesktopActions>>,
 }
 
 /// Why the server couldn't start.
@@ -210,9 +257,13 @@ pub async fn start(options: StartOptions) -> Result<ServerHandle, StartError> {
         config: cfg,
         env_file,
         dist,
+        desktop,
     } = options;
     let cfg = Arc::new(cfg);
-    let state = AppState::new(cfg.clone());
+    let state = AppState {
+        desktop,
+        ..AppState::new(cfg.clone())
+    };
     let wiki_for_warmup = state.wiki.clone();
     let app = build_app(state, dist);
 
@@ -355,6 +406,7 @@ mod tests {
             osrs,
             wiki,
             wiki_sync,
+            desktop: None,
         }
     }
 
@@ -362,6 +414,92 @@ mod tests {
         let dist = dir.join("empty-dist");
         std::fs::create_dir_all(&dist).unwrap();
         dist
+    }
+
+    /// Records the desktop actions it's asked for, standing in for the desktop app.
+    #[derive(Default)]
+    struct FakeDesktop(std::sync::Mutex<Vec<DesktopAction>>);
+
+    impl DesktopActions for FakeDesktop {
+        fn run(&self, action: DesktopAction) {
+            self.0.lock().unwrap().push(action);
+        }
+    }
+
+    async fn call(app: Router, method: &str, uri: &str, json_body: bool) -> (StatusCode, String) {
+        let mut req = Request::builder().method(method).uri(uri);
+        if json_body {
+            req = req.header("content-type", "application/json");
+        }
+        let res = app
+            .oneshot(
+                req.body(Body::from(if json_body { "{}" } else { "" }))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = res.status();
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    /// Outside the desktop app (#100) there are no desktop actions, so the Settings dialog leaves
+    /// its Desktop app section out.
+    #[tokio::test]
+    async fn desktop_actions_are_404_outside_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = build_app(test_state(dir.path()), empty_dist(dir.path()));
+        assert_eq!(
+            call(app.clone(), "GET", "/api/desktop", false).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            call(app, "POST", "/api/desktop/open-log", true).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn desktop_actions_run_in_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Arc::new(FakeDesktop::default());
+        let state = AppState {
+            desktop: Some(desktop.clone()),
+            ..test_state(dir.path())
+        };
+        let app = build_app(state, empty_dist(dir.path()));
+
+        let (status, body) = call(app.clone(), "GET", "/api/desktop", false).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            r#"{"actions":["app-settings","open-settings-file","open-data-folder","open-log","open-in-browser"]}"#
+        );
+        assert_eq!(
+            call(app.clone(), "POST", "/api/desktop/open-data-folder", true)
+                .await
+                .0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            call(app.clone(), "POST", "/api/desktop/format-disk", true)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+        // Without a JSON content type, as a form on another site would send it.
+        assert_eq!(
+            call(app, "POST", "/api/desktop/app-settings", false)
+                .await
+                .0,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+        assert_eq!(
+            *desktop.0.lock().unwrap(),
+            vec![DesktopAction::OpenDataFolder]
+        );
     }
 
     /// `GET /api/wiki` with no copy yet: the same keys, in the same order, as `wikiStatus()`.
@@ -644,6 +782,7 @@ mod tests {
             config,
             env_file: dir.path().join("config.env"),
             dist: empty_dist(dir.path()),
+            desktop: None,
         })
         .await
         .unwrap();
@@ -694,6 +833,7 @@ Connection: close
             config,
             env_file: dir.path().join("config.env"),
             dist: empty_dist(dir.path()),
+            desktop: None,
         })
         .await
         {

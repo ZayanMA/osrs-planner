@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { api, type SavedSettings, type Settings } from "./api";
+import { api, type DesktopAction, type SavedSettings, type Settings } from "./api";
+import { useDesktopActions } from "./desktop";
 import "./settings.css";
-import { Dialog, Field, Icon, Select, Switch, ThemeSwitch, useToast } from "./ui";
+import { Button, Dialog, Field, Icon, Select, Switch, ThemeSwitch, useToast, type IconName } from "./ui";
 import { WikiSyncSection, type useWikiStatus } from "./WikiSync";
 
 interface Props {
@@ -15,6 +16,7 @@ export default function SettingsDialog({ wiki, onClose, onSaved }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
+  const desktop = useDesktopActions();
 
   useEffect(() => {
     api.settings().then(setSettings).catch((err) => setError(err instanceof Error ? err.message : String(err)));
@@ -73,7 +75,36 @@ export default function SettingsDialog({ wiki, onClose, onSaved }: Props) {
       </section>
 
       <WikiSyncSection {...wiki} />
+
+      {desktop && <DesktopSection actions={desktop} />}
     </Dialog>
+  );
+}
+
+const DESKTOP_BUTTONS: { action: DesktopAction; label: string; icon: IconName }[] = [
+  { action: "app-settings", label: "App settings…", icon: "settings" },
+  { action: "open-data-folder", label: "Open data folder", icon: "folder" },
+  { action: "open-settings-file", label: "Open settings file", icon: "pencil" },
+  { action: "open-log", label: "Open server log", icon: "book" },
+  { action: "open-in-browser", label: "Open in browser", icon: "external" },
+];
+
+/** The desktop app's own settings and folders (#100), which used to be in its menu bar. */
+function DesktopSection({ actions }: { actions: DesktopAction[] }) {
+  return (
+    <section className="settings-section" aria-labelledby="settings-desktop">
+      <h3 id="settings-desktop" className="settings-heading">Desktop app</h3>
+      <p className="settings-muted">
+        App settings has the AI provider, API key, Ollama, port and RuneLite folder. Saving there restarts the planner.
+      </p>
+      <div className="settings-actions">
+        {DESKTOP_BUTTONS.filter((b) => actions.includes(b.action)).map((b) => (
+          <Button key={b.action} size="sm" icon={b.icon} onClick={() => void api.desktopAction(b.action)}>
+            {b.label}
+          </Button>
+        ))}
+      </div>
+    </section>
   );
 }
 
