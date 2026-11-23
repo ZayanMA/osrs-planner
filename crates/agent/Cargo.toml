@@ -1,0 +1,39 @@
+[package]
+name = "planner-agent"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+planner-core = { path = "../core" }
+planner-osrs = { path = "../osrs" }
+planner-wiki = { path = "../wiki" }
+planner-state = { path = "../state" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+reqwest = { workspace = true, features = ["stream"] }
+# JSON Schemas for each tool's input, from the Rust input structs (issue #86), matching what
+# zod-to-json-schema produces for the TS backend's zod schemas as closely as the providers need.
+schemars = "1"
+# membersSkillIn (f2p.rs) and the SQL `IN (...)` list building in the tool registry.
+regex = "1"
+# Async trait methods on `Provider`/`ToolRunner` (object-safe `dyn` trait objects). The 2024
+# edition supports `async fn` in traits natively, but not yet in a way that's object-safe, which
+# both the registry seam and the provider dispatch need.
+async-trait = "0.1"
+# Parses the Anthropic Messages API's SSE stream over a byte stream from reqwest.
+eventsource-stream = "0.2"
+futures-util = "0.3"
+bytes = "1"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+axum = { workspace = true }
+tempfile = "3"
+
+# Its own `main`, so the test binary can also act as the fake `claude` the tests start.
+[[test]]
+name = "claude_code_provider"
+harness = false

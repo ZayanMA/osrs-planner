@@ -1,9 +1,13 @@
-# Builds the desktop app for Windows, macOS and Linux when a version tag is pushed (e.g. v0.2.0),
-# and attaches the installers to a draft GitHub release to check and publish by hand.
-# Running it by hand from the Actions tab builds the same packages as workflow artifacts, without a release.
+# Builds the desktop app (crates/desktop, Tauri 2) for Windows, macOS and Linux when a version tag
+# is pushed (e.g. v0.2.0), and attaches the installers to a draft GitHub release to check and
+# publish by hand. Running it by hand from the Actions tab builds the same packages as workflow
+# artifacts, without a release.
 #
 # The packages aren't code signed yet: Windows SmartScreen and macOS Gatekeeper warn on first launch
 # (the README's Download section says how to get past that).
+#
+# The Electron app that used to live in desktop/ was removed in #95; this builds crates/desktop
+# (Tauri) only.
 name: Release
 
 on:
@@ -22,60 +26,123 @@ jobs:
         include:
           - os: windows-latest
             name: windows
+            bundles: nsis
           - os: macos-latest # Apple Silicon
             name: macos
-          # Intel Macs get their own build on an Intel runner, so the staged backend picks up the
-          # x64 Claude Code binary rather than the arm64 one.
+            bundles: app,dmg
+          # Intel Macs get their own build on an Intel runner, as before.
           - os: macos-15-intel
             name: macos-intel
-          - os: ubuntu-latest
+            bundles: app,dmg
+          # The oldest Ubuntu runner with WebKitGTK 4.1, so the AppImage's glibc is old enough
+          # for most distributions (an AppImage runs on systems at least as new as its build's).
+          - os: ubuntu-22.04
             name: linux
+            bundles: appimage,deb
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
 
+      # The frontend is built (and embedded in the app) by tauri.conf.json's beforeBuildCommand.
       - uses: actions/setup-node@v7
         with:
           node-version: 24
 
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install the Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf xvfb
+
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
       - name: Use the tag as the app version
         if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        working-directory: desktop
-        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          perl -0pi -e 's/(\[workspace\.package\][^\[]*?\nversion = ")[^"]*(")/${1}'"$version"'${2}/' Cargo.toml
+          grep -A3 '^\[workspace.package\]' Cargo.toml
 
-      - name: Install the desktop tooling
-        working-directory: desktop
-        run: npm ci --no-audit --no-fund
-
-      # Builds the frontend and backend, stages them with the backend's production dependencies
-      # (including the Agent SDK's Claude Code for this OS and CPU), then packages the app.
+      # Builds the frontend, then the app with the frontend and the server inside it, then the
+      # installers. macOS builds are ad-hoc signed (signingIdentity "-"), which Apple Silicon
+      # needs to run them at all.
       - name: Build the packages
-        working-directory: desktop
-        # macOS builds are ad-hoc signed (no certificate), which Apple Silicon needs to run them at all.
-        run: npm run dist
+        working-directory: crates/desktop
+        run: cargo tauri build --bundles ${{ matrix.bundles }}
 
-      # Runs the packaged backend with the app's own binary and checks it serves the UI and API,
-      # saves data where it should, starts the bundled Claude Code and stops when asked.
-      - name: Smoke test the package
-        working-directory: desktop
-        run: node scripts/smoke.mjs
+      - name: Name the packages as before
+        run: crates/desktop/scripts/collect.sh dist
+
+      # The app's own check, run with the packaged binary: starts the server in-process on a
+      # temporary data folder, checks the UI and API are served, data lands in that folder and
+      # the log is written, reports whether `claude` is found (the runners don't have it),
+      # restarts it with new settings, and checks quitting stops it within 5 seconds.
+      - name: Smoke test the AppImage
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          chmod +x dist/*.AppImage
+          dist/*.AppImage --smoke
+
+      - name: Smoke test the .deb
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          osrs-planner-desktop --smoke
+
+      - name: Smoke test the macOS app
+        if: runner.os == 'macOS'
+        run: |
+          app="$(ls -d "target/release/bundle/macos/"*.app)"
+          "$app/Contents/MacOS/osrs-planner-desktop" --smoke
+
+      - name: Smoke test the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem dist/*.exe | Select-Object -First 1
+          Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\OSRS Planner" -Filter *.exe -Recurse |
+            Where-Object { $_.Name -notlike 'uninstall*' } | Select-Object -First 1
+          if (-not $exe) { throw "The installer didn't install the app under $env:LOCALAPPDATA\OSRS Planner" }
+          Write-Host "installed: $($exe.FullName)"
+          # A GUI-subsystem program: pipe its output so the step shows it and waits for it.
+          & $exe.FullName --smoke | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "smoke test failed ($LASTEXITCODE)" }
+
+      # The window's check: opens the app, waits for the page, checks it rendered and that WebGL
+      # is there. Informational for now: it needs a display (xvfb on Linux) and hasn't been
+      # proven on the hosted runners.
+      - name: Check the window
+        continue-on-error: true
+        run: |
+          case "$RUNNER_OS" in
+            Linux) xvfb-run -a env APPIMAGE_EXTRACT_AND_RUN=1 dist/*.AppImage --smoke-ui ;;
+            macOS) "$(ls -d target/release/bundle/macos/*.app)/Contents/MacOS/osrs-planner-desktop" --smoke-ui ;;
+            Windows) target/release/osrs-planner-desktop.exe --smoke-ui | cat ;;
+          esac
 
       - name: Check the macOS signature
         if: runner.os == 'macOS'
-        working-directory: desktop/release
-        run: codesign --verify --deep --strict --verbose=2 mac*/*.app
+        run: codesign --verify --deep --strict --verbose=2 target/release/bundle/macos/*.app
+
+      - name: Record the package sizes
+        run: ls -l dist
 
       - uses: actions/upload-artifact@v7
         with:
           name: osrs-planner-${{ matrix.name }}
           if-no-files-found: error
-          path: |
-            desktop/release/*.exe
-            desktop/release/*.dmg
-            desktop/release/*.zip
-            desktop/release/*.AppImage
-            desktop/release/*.deb
+          path: dist/*
 
   release:
     needs: build

@@ -1,0 +1,144 @@
+[
+  { "name": "list_plans", "args": {}, "context": {} },
+
+  { "name": "get_player", "args": { "username": "Lynx Titan" }, "context": {} },
+  { "name": "get_player", "args": { "username": "NoSuchPlayer" }, "context": {} },
+  { "name": "get_player", "args": { "username": "" }, "context": {} },
+  { "name": "get_player", "args": { "username": "WayTooLongUsername" }, "context": {} },
+  { "name": "get_player", "args": { "username": "Lynx Titan", "extra": true }, "context": {} },
+
+  { "name": "wiki_query", "args": { "help": true }, "context": {} },
+  { "name": "wiki_query", "args": {}, "context": {} },
+  { "name": "wiki_query", "args": { "sql": "SELECT title, folder FROM pages WHERE folder = 'quests' ORDER BY title LIMIT 5" }, "context": {} },
+  { "name": "wiki_query", "args": { "sql": "SELECT * FROM money_makers LIMIT 5" }, "context": {} },
+  { "name": "wiki_query", "args": { "sql": "SELECT username, combat_level, total_level FROM player", "username": "Lynx Titan" }, "context": {} },
+  { "name": "wiki_query", "args": { "sql": "SELECT title FROM pages ORDER BY title LIMIT 5" }, "context": { "freeToPlay": true } },
+  { "name": "wiki_query", "args": { "sql": "DELETE FROM pages" }, "context": {} },
+  { "name": "wiki_query", "args": { "sql": "" }, "context": {} },
+  { "name": "wiki_query", "args": { "sql": "SELECT 1", "username": "WayTooLongUsernameXYZ" }, "context": {} },
+  { "name": "wiki_query", "args": { "sql": "SELECT 1", "extraKey": true }, "context": {} },
+  { "name": "wiki_query", "args": { "sql": "SELECT 1", "username": "NoSuchPlayer" }, "context": {} },
+
+  { "name": "wiki_read", "args": { "page": "Dragon Slayer I" }, "context": {} },
+  { "name": "wiki_read", "args": { "page": "DS1" }, "context": {} },
+  { "name": "wiki_read", "args": { "page": "dragon slayer i/quick guide" }, "context": {} },
+  { "name": "wiki_read", "args": { "page": "Dragon Slayer I", "section": "Rewards" }, "context": {} },
+  { "name": "wiki_read", "args": { "page": "NoSuchPageAtAllXYZ" }, "context": {} },
+  { "name": "wiki_read", "args": { "page": "Agility training", "full": true }, "context": {} },
+  { "name": "wiki_read", "args": { "page": "Agility training", "headerOnly": true }, "context": {} },
+  { "name": "wiki_read", "args": { "page": "Dragon Slayer I" }, "context": { "freeToPlay": true } },
+  { "name": "wiki_read", "args": { "page": "" }, "context": {} },
+  { "name": "wiki_read", "args": { "page": "Dragon Slayer I", "section": [1, 2, 3, 4, 5, 6, 7] }, "context": {} },
+  { "name": "wiki_read", "args": { "page": "Dragon Slayer I", "section": true }, "context": {} },
+
+  { "name": "wiki_search", "args": { "query": "Cabbage" }, "context": {} },
+  { "name": "wiki_search", "args": { "query": "NoSuchTermZZZAbsolutelyNothing" }, "context": {} },
+  { "name": "wiki_search", "args": { "query": "" }, "context": {} },
+  { "name": "wiki_search", "args": { "query": "Cabbage", "extra": 1 }, "context": {} },
+
+  { "name": "wiki_page", "args": { "title": "Cabbage" }, "context": {} },
+  { "name": "wiki_page", "args": { "title": "Cabbage", "section": 0 }, "context": {} },
+  { "name": "wiki_page", "args": { "title": "ThisPageDoesNotExist12345XYZ" }, "context": {} },
+  { "name": "wiki_page", "args": { "title": "" }, "context": {} },
+  { "name": "wiki_page", "args": { "title": "Cabbage", "section": -1 }, "context": {} },
+
+  { "name": "ge_price", "args": { "item": "Abyssal whip" }, "context": {} },
+  { "name": "ge_price", "args": { "item": "Abyssal whip" }, "context": { "freeToPlay": true } },
+  { "name": "ge_price", "args": { "item": "Cabbage" }, "context": { "freeToPlay": true } },
+  { "name": "ge_price", "args": { "item": "NoSuchItemXYZ123" }, "context": {} },
+  { "name": "ge_price", "args": { "item": "" }, "context": {} },
+  { "name": "ge_price", "args": { "item": "Cabbage", "extra": 1 }, "context": {} },
+
+  { "name": "quest_progress", "args": {}, "context": { "username": "Parity Tester" } },
+  { "name": "quest_progress", "args": { "username": "Nobody" }, "context": {} },
+  { "name": "quest_progress", "args": { "quest": "Dragon Slayer I" }, "context": { "username": "Parity Tester" } },
+  { "name": "quest_progress", "args": {}, "context": {} },
+  { "name": "quest_progress", "args": { "username": "WayTooLongUsernameXYZ" }, "context": {} },
+
+  { "name": "quest_steps", "args": { "quest": "DS1" }, "context": {} },
+  { "name": "quest_steps", "args": { "quest": "Dragon Slayer I", "from": "2", "count": 1 }, "context": {} },
+  { "name": "quest_steps", "args": { "quest": "Dragon Slayer I", "username": "Guest" }, "context": {} },
+  { "name": "quest_steps", "args": { "quest": "NoSuchQuestXYZ" }, "context": {} },
+  { "name": "quest_steps", "args": { "quest": "Dragon Slayer I", "count": 0 }, "context": {} },
+  { "name": "quest_steps", "args": { "quest": "Dragon Slayer I", "count": 101 }, "context": {} },
+  { "name": "quest_steps", "args": { "quest": "" }, "context": {} },
+
+  { "name": "track_quest", "args": { "quest": "Rune Mysteries" }, "context": { "username": "Parity Tester" } },
+  { "name": "track_quest", "args": { "quest": "Rune Mysteries", "done": ["1"] }, "context": { "username": "Parity Tester" } },
+  { "name": "track_quest", "args": { "quest": "Rune Mysteries", "group": "My Group", "groupConditions": [{ "type": "skill", "skill": "Attack", "level": 40 }] }, "context": { "username": "Parity Tester" } },
+  { "name": "track_quest", "args": { "quest": "Dragon Slayer I", "undone": ["1"] }, "context": { "username": "Parity Tester" } },
+  { "name": "track_quest", "args": { "quest": "Rune Mysteries", "group": null }, "context": { "username": "Parity Tester" } },
+  { "name": "track_quest", "args": { "quest": "Rune Mysteries", "untrack": true }, "context": { "username": "Parity Tester" } },
+  { "name": "track_quest", "args": { "quest": "NoSuchQuestXYZ" }, "context": { "username": "Parity Tester" } },
+  { "name": "track_quest", "args": { "quest": "Dragon Slayer I" }, "context": {} },
+  { "name": "track_quest", "args": { "quest": "" }, "context": {} },
+  { "name": "track_quest", "args": { "quest": "Dragon Slayer I", "group": 123 }, "context": {} },
+
+  { "name": "quest_progress", "args": {}, "context": { "username": "Parity Tester" } },
+
+  {
+    "name": "create_plan",
+    "args": {
+      "title": "Unlock Varrock sewers",
+      "goal": "Get ready for X",
+      "steps": [
+        { "id": "a", "text": "Reach 50 Agility", "check": { "type": "skill", "skill": "Agility", "level": 50 } },
+        { "id": "b", "text": "Complete Rune Mysteries", "check": { "type": "quest", "quest": "Rune Mysteries" }, "dependsOn": ["a"] }
+      ]
+    },
+    "context": { "username": "Parity Tester" },
+    "capture": "plan1"
+  },
+  {
+    "name": "create_plan",
+    "args": {
+      "title": "F2P refused plan",
+      "goal": "test",
+      "steps": [{ "text": "Reach 50 Agility", "check": { "type": "skill", "skill": "Agility", "level": 50 } }]
+    },
+    "context": { "freeToPlay": true }
+  },
+  {
+    "name": "create_plan",
+    "args": {
+      "title": "F2P ok plan",
+      "goal": "test",
+      "steps": [{ "text": "Reach 50 Woodcutting", "check": { "type": "skill", "skill": "Woodcutting", "level": 50 } }]
+    },
+    "context": { "username": "Parity Tester", "freeToPlay": true }
+  },
+  {
+    "name": "create_plan",
+    "args": {
+      "title": "Trackable plan",
+      "goal": "test tracking",
+      "steps": [{ "id": "rm2", "text": "Complete Rune Mysteries", "check": { "type": "quest", "quest": "Rune Mysteries" } }],
+      "trackQuests": true
+    },
+    "context": { "username": "Parity Tester" },
+    "capture": "plan2"
+  },
+  { "name": "create_plan", "args": { "title": "x", "goal": "y", "steps": [] }, "context": {} },
+  { "name": "create_plan", "args": { "title": "", "goal": "y", "steps": [{ "text": "a" }] }, "context": {} },
+  { "name": "create_plan", "args": { "title": "x", "goal": "y", "steps": [{ "notes": "missing text" }] }, "context": {} },
+
+  { "name": "list_plans", "args": {}, "context": {} },
+  { "name": "list_plans", "args": { "extra": 1 }, "context": {} },
+
+  { "name": "get_plan", "args": { "id": "33333333-3333-4333-8333-333333333333" }, "context": {} },
+  { "name": "get_plan", "args": { "id": "$plan1" }, "context": {} },
+  { "name": "get_plan", "args": { "id": "not-a-real-id-zzz" }, "context": {} },
+  { "name": "get_plan", "args": { "id": 123 }, "context": {} },
+
+  { "name": "update_plan", "args": { "id": "$plan1", "add": [{ "id": "c", "text": "New step", "notes": "abc" }] }, "context": {} },
+  { "name": "update_plan", "args": { "id": "$plan1", "edit": [{ "id": "a", "text": "Reach 60 Agility" }] }, "context": {} },
+  { "name": "update_plan", "args": { "id": "$plan1", "order": ["c", "b", "a"] }, "context": {} },
+  { "name": "update_plan", "args": { "id": "$plan1", "remove": ["c"] }, "context": {} },
+  { "name": "update_plan", "args": { "id": "$plan2", "trackQuests": true }, "context": {} },
+  { "name": "update_plan", "args": { "id": "$plan1", "edit": [{ "id": "a", "check": { "type": "skill", "skill": "Agility", "level": 50 } }] }, "context": { "freeToPlay": true } },
+  { "name": "update_plan", "args": { "id": "nonexistent-zzz" }, "context": {} },
+  { "name": "update_plan", "args": { "id": 123 }, "context": {} },
+  { "name": "update_plan", "args": { "id": "$plan1", "add": [{ "text": "" }] }, "context": {} },
+
+  { "name": "list_plans", "args": {}, "context": {} }
+]

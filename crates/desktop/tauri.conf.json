@@ -1,0 +1,58 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OSRS Planner",
+  "identifier": "io.github.zayanma.osrs-planner",
+  "build": {
+    "frontendDist": "ui",
+    "features": ["embed-frontend"],
+    "beforeBuildCommand": {
+      "script": "npm ci --no-audit --no-fund && npm run build",
+      "cwd": "../../frontend"
+    }
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "connect-src": "ipc: http://ipc.localhost"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "dmg", "app", "appimage", "deb"],
+    "publisher": "Zayan",
+    "homepage": "https://github.com/ZayanMA/osrs-planner",
+    "category": "Game",
+    "shortDescription": "OSRS Planner",
+    "longDescription": "An Old School RuneScape planner: chat with an AI that reads a local copy of the OSRS Wiki, plan goals and track quests.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "linux": {
+      "deb": {
+        "section": "games",
+        "conflicts": ["osrs-planner-desktop"],
+        "replaces": ["osrs-planner-desktop"]
+      }
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false,
+      "minimumSystemVersion": "10.15"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

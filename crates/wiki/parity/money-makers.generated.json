@@ -1,0 +1,113 @@
+[
+  {
+    "page": "Zulrah",
+    "url": "https://oldschool.runescape.wiki/w/Zulrah",
+    "activity": "Killing Zulrah",
+    "category": "Bossing",
+    "members": true,
+    "intensity": "High",
+    "profit_per_hour": 2500000,
+    "recurring": false,
+    "profit_per_run": null,
+    "run_minutes": null,
+    "recurrence": null,
+    "requirements": "Magic 75, Ranged 70, Regicide",
+    "other_requirements": null,
+    "missing": "Magic 75 (has 70), Ranged 70 (has 65)",
+    "obsolete": null,
+    "skills": [
+      {
+        "name": "Magic",
+        "level": 75,
+        "optional": false
+      },
+      {
+        "name": "Ranged",
+        "level": 70,
+        "optional": false
+      }
+    ],
+    "quests": [
+      {
+        "name": "Regicide",
+        "level": null,
+        "optional": false
+      }
+    ]
+  },
+  {
+    "page": "Blast furnace",
+    "url": "https://oldschool.runescape.wiki/w/Blast_furnace",
+    "activity": "Smelting at the Blast Furnace",
+    "category": "Smithing",
+    "members": true,
+    "intensity": "Medium",
+    "profit_per_hour": null,
+    "recurring": true,
+    "profit_per_run": 150000,
+    "run_minutes": 5,
+    "recurrence": "5 minutes",
+    "requirements": "Smithing 60",
+    "other_requirements": null,
+    "missing": null,
+    "obsolete": null,
+    "skills": [
+      {
+        "name": "Smithing",
+        "level": 60,
+        "optional": false
+      }
+    ],
+    "quests": []
+  },
+  {
+    "page": "Low level Magic training",
+    "url": "https://oldschool.runescape.wiki/w/Low_level_Magic_training",
+    "activity": "Casting cheap spells",
+    "category": "Magic",
+    "members": false,
+    "intensity": "Low",
+    "profit_per_hour": 10000,
+    "recurring": false,
+    "profit_per_run": null,
+    "run_minutes": null,
+    "recurrence": null,
+    "requirements": "Magic 25",
+    "other_requirements": null,
+    "missing": null,
+    "obsolete": "low profit: under the wiki's minimum",
+    "skills": [
+      {
+        "name": "Magic",
+        "level": 25,
+        "optional": false
+      }
+    ],
+    "quests": []
+  },
+  {
+    "page": "Free-to-play fishing guide",
+    "url": "https://oldschool.runescape.wiki/w/Free-to-play_fishing_guide",
+    "activity": "Fishing shrimp",
+    "category": "Fishing",
+    "members": false,
+    "intensity": "Low",
+    "profit_per_hour": 9000,
+    "recurring": false,
+    "profit_per_run": null,
+    "run_minutes": null,
+    "recurrence": null,
+    "requirements": "Fishing 1",
+    "other_requirements": null,
+    "missing": null,
+    "obsolete": null,
+    "skills": [
+      {
+        "name": "Fishing",
+        "level": 1,
+        "optional": false
+      }
+    ],
+    "quests": []
+  }
+]

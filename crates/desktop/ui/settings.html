@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <!-- The Content-Security-Policy is set in tauri.conf.json (app.security.csp), which also lets the page reach the app's IPC. -->
+  <title>App settings</title>
+  <style>
+    /* The app's colours (frontend/src/styles/tokens.css). */
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f6f4; --surface: #ffffff; --border: #c9c9c3; --text: #18181b; --muted: #5f5f66;
+      --accent: #2f5bd3; --on-accent: #ffffff; --danger: #b42318;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111113; --surface: #18181b; --border: #45454d; --text: #ededef; --muted: #a1a1aa;
+        --accent: #7c9cf5; --on-accent: #0b1020; --danger: #f97066;
+      }
+    }
+    body { margin: 0; padding: 20px 24px 24px; font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 22px 0 8px; }
+    p.note { color: var(--muted); margin: 4px 0 6px; line-height: 1.4; }
+    label { display: block; margin: 10px 0 4px; }
+    input, select { box-sizing: border-box; width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; }
+    .row { display: flex; gap: 8px; }
+    .row input { flex: 1; }
+    button { padding: 7px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+    .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 24px; align-items: center; }
+    .actions .file { margin-right: auto; }
+    #error { color: var(--danger); }
+    a { color: var(--accent); word-break: break-all; }
+  </style>
+</head>
+<body>
+  <h1>App settings</h1>
+  <p class="note">Saved in <a href="#" id="file"></a>. Saving restarts the planner's server. Leave a field empty to use its default.</p>
+
+  <form id="form">
+    <h2>AI</h2>
+    <label for="DEFAULT_PROVIDER">AI selected when the app opens</label>
+    <select id="DEFAULT_PROVIDER">
+      <option value="claude-code">Claude Code: your Claude login (default)</option>
+      <option value="anthropic-api">Anthropic API key</option>
+      <option value="ollama">Local model (Ollama)</option>
+    </select>
+    <p class="note">Claude Code mode uses the Claude account you're logged into with Claude Code on this computer: run <code>claude</code> in a terminal and use <code>/login</code> once.</p>
+
+    <label for="CLAUDE_CODE_PATH">Claude Code program (only if it isn't found on its own)</label>
+    <div class="row">
+      <input id="CLAUDE_CODE_PATH" spellcheck="false" placeholder="found on PATH or in its usual install folder" />
+      <button type="button" id="browse-claude">Browse…</button>
+    </div>
+
+    <label for="ANTHROPIC_API_KEY">Anthropic API key</label>
+    <input id="ANTHROPIC_API_KEY" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" />
+
+    <label for="OLLAMA_URL">Ollama URL</label>
+    <input id="OLLAMA_URL" spellcheck="false" placeholder="http://127.0.0.1:11434" />
+    <label for="OLLAMA_MODEL">Ollama model</label>
+    <input id="OLLAMA_MODEL" spellcheck="false" placeholder="qwen3:8b" />
+
+    <h2>RuneLite</h2>
+    <label for="RUNELITE_DIR">RuneLite folder (for Quest State Exporter)</label>
+    <div class="row">
+      <input id="RUNELITE_DIR" spellcheck="false" placeholder="~/.runelite" />
+      <button type="button" id="browse">Browse…</button>
+    </div>
+
+    <h2>Server</h2>
+    <label for="PORT">Port</label>
+    <input id="PORT" inputmode="numeric" placeholder="4100" />
+    <label for="WIKI_USER_AGENT">Wiki User-Agent (contact info the OSRS Wiki asks API users for)</label>
+    <input id="WIKI_USER_AGENT" spellcheck="false" placeholder="osrs-planner/0.1 (your-discord-or-email)" />
+
+    <div class="actions">
+      <button type="button" class="file" id="open">Edit the file instead</button>
+      <span id="error"></span>
+      <button type="button" id="cancel">Cancel</button>
+      <button type="submit" class="primary" id="save">Save</button>
+    </div>
+  </form>
+  <script src="settings.js"></script>
+</body>
+</html>

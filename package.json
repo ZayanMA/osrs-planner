@@ -1,14 +1,16 @@
 {
   "name": "osrs-planner",
   "private": true,
-  "description": "Shortcuts for running the backend and frontend from the repo root. Each script calls npm in backend/ or frontend/.",
+  "description": "Shortcuts for building and running the Rust server/frontend from the repo root. `setup`/`start`/`dev:backend` call cargo; `dev:frontend` and the frontend half of `setup` call npm in frontend/.",
   "engines": {
     "node": ">=22.12"
   },
   "scripts": {
-    "setup": "npm --prefix frontend install && npm --prefix frontend run build && npm --prefix backend install && npm --prefix backend run build && node -e \"const fs=require('fs');if(!fs.existsSync('backend/.env')){fs.copyFileSync('backend/.env.example','backend/.env');console.log('Created backend/.env from backend/.env.example')}\"",
-    "start": "npm --prefix backend start",
-    "dev:backend": "npm --prefix backend run dev",
-    "dev:frontend": "npm --prefix frontend run dev"
+    "setup": "npm --prefix frontend install && npm --prefix frontend run build && cargo build --release -p osrs-planner && node scripts/setup-files.cjs",
+    "start": "cargo run --release -p osrs-planner",
+    "dev:backend": "command -v cargo-watch >/dev/null 2>&1 && cargo-watch -x 'run -p osrs-planner' || cargo run -p osrs-planner",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "wiki:sync": "cargo run --release -p osrs-planner -- wiki sync",
+    "wiki:eval": "cargo run --release -p osrs-planner -- wiki eval"
   }
 }

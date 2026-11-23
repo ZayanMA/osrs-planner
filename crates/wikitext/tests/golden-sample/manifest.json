@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "dbSchemaVersion": 7,
+  "questFilesVersion": 2,
+  "generatedAt": "2026-11-17T18:52:12.065Z",
+  "gitCommit": "fe550975dc76fe88071786aee3ae42f0190a1b83",
+  "source": "fake",
+  "args": {},
+  "pages": 18,
+  "skipped": 0,
+  "shards": 1
+}
