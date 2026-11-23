@@ -5,6 +5,7 @@
 use indexmap::IndexMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::http::{HttpError, get_json};
 use crate::questexport;
@@ -30,38 +31,104 @@ pub(crate) struct HiscoreResponse {
 }
 
 /// 0 = not started, 1 = in progress, 2 = complete, matching the TS `0 | 1 | 2` union.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "u8")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum QuestStatus {
     NotStarted,
     InProgress,
     Complete,
 }
 
-impl TryFrom<u8> for QuestStatus {
-    type Error = String;
-    fn try_from(v: u8) -> Result<Self, String> {
-        match v {
-            0 => Ok(QuestStatus::NotStarted),
-            1 => Ok(QuestStatus::InProgress),
-            2 => Ok(QuestStatus::Complete),
-            other => Err(format!("invalid quest status {other}")),
+impl QuestStatus {
+    fn from_json(v: &Value) -> Option<Self> {
+        match v.as_u64()? {
+            0 => Some(QuestStatus::NotStarted),
+            1 => Some(QuestStatus::InProgress),
+            2 => Some(QuestStatus::Complete),
+            _ => None,
         }
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct AchievementDiaryTier {
-    complete: bool,
-}
-
-#[derive(Debug, Clone, Deserialize)]
+/// The parts of a WikiSync response the planner uses. Read by hand rather than derived, because
+/// WikiSync's data isn't as tidy as its shape suggests: a diary tier it hasn't synced yet has
+/// `"complete": null` (new areas such as Western Provinces, #98). The TS backend read the JSON
+/// loosely, so odd values just counted as "not done"; this does the same, so one odd value can't
+/// stop the whole account loading.
+#[derive(Debug, Clone)]
 pub(crate) struct WikiSyncResponse {
     username: String,
     timestamp: String,
+    /// Quests whose state is 0, 1 or 2; anything else is left out of every list, as in the TS.
     quests: IndexMap<String, QuestStatus>,
-    achievement_diaries: IndexMap<String, IndexMap<String, AchievementDiaryTier>>,
+    /// Area -> tier -> complete, with JS truthiness (`null` is not complete).
+    achievement_diaries: IndexMap<String, IndexMap<String, bool>>,
+    /// Skills whose level is a whole number.
     levels: IndexMap<String, i64>,
+}
+
+/// JS truthiness, for the TS code's `.filter(([, t]) => t.complete)`.
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+impl WikiSyncResponse {
+    /// `None` when the response has no quests object: WikiSync's answer for an account it has no
+    /// data for, matching the TS `"quests" in data` check.
+    pub(crate) fn from_json(value: &Value) -> Option<Self> {
+        let quests = value
+            .get("quests")?
+            .as_object()?
+            .iter()
+            .filter_map(|(q, v)| Some((q.clone(), QuestStatus::from_json(v)?)))
+            .collect();
+        let achievement_diaries = value
+            .get("achievement_diaries")
+            .and_then(Value::as_object)
+            .map(|areas| {
+                areas
+                    .iter()
+                    .filter_map(|(area, tiers)| {
+                        let tiers = tiers
+                            .as_object()?
+                            .iter()
+                            .map(|(tier, t)| (tier.clone(), t.get("complete").is_some_and(truthy)))
+                            .collect();
+                        Some((area.clone(), tiers))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let levels = value
+            .get("levels")
+            .and_then(Value::as_object)
+            .map(|levels| {
+                levels
+                    .iter()
+                    .filter_map(|(skill, v)| Some((skill.clone(), v.as_i64()?)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let text = |key: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        Some(WikiSyncResponse {
+            username: text("username"),
+            timestamp: text("timestamp"),
+            quests,
+            achievement_diaries,
+            levels,
+        })
+    }
 }
 
 /// `{ completed, inProgress, notStarted }`: the same shape used both inside [`questexport::QuestExport`]
@@ -171,13 +238,8 @@ impl crate::OsrsContext {
                         res.status().as_u16()
                     ))));
                 }
-                let value: serde_json::Value = res.json().await.map_err(HttpError::from)?;
-                if !value.get("quests").is_some_and(|q| !q.is_null()) {
-                    return Ok(None);
-                }
-                let data: WikiSyncResponse = serde_json::from_value(value)
-                    .map_err(|e| OsrsError::from(HttpError::Message(e.to_string())))?;
-                Ok(Some(data))
+                let value: Value = res.json().await.map_err(HttpError::from)?;
+                Ok(WikiSyncResponse::from_json(&value))
             })
             .await
     }
@@ -190,9 +252,15 @@ impl crate::OsrsContext {
             self.fetch_wikisync(name),
             questexport::read_quest_export(&self.runelite_dir, name),
         );
-        let hs = hs?;
-        let ws = ws?;
+        // One service being down shouldn't stop the account loading from the other: use what
+        // answered, and say what didn't in the log. Only when nothing has the account is a failure
+        // the player's problem, and then they get a message they can act on (#98).
+        let (hs, hs_failed) = answered(hs, "the Hiscores", name);
+        let (ws, ws_failed) = answered(ws, "WikiSync", name);
         if hs.is_none() && ws.is_none() && qe.is_none() {
+            if hs_failed || ws_failed {
+                return Err(OsrsError::Message(UNREACHABLE.to_string()));
+            }
             return Ok(None);
         }
 
@@ -244,7 +312,7 @@ impl crate::OsrsContext {
                 .map(|(area, tiers)| {
                     let complete: Vec<String> = tiers
                         .iter()
-                        .filter(|(_, t)| t.complete)
+                        .filter(|(_, complete)| **complete)
                         .map(|(tier, _)| tier.clone())
                         .collect();
                     (area.clone(), complete)
@@ -294,6 +362,24 @@ impl crate::OsrsContext {
             activities,
             levels,
         }))
+    }
+}
+
+/// What the player sees when neither the Hiscores nor WikiSync could be asked about their account.
+const UNREACHABLE: &str = "Couldn't reach the OSRS Hiscores or WikiSync just now, so your account couldn't be loaded. Try again in a minute.";
+
+/// A lookup's answer, or `None` (and `true`, after logging why) when it failed.
+fn answered<T>(
+    result: Result<Option<T>, OsrsError>,
+    service: &str,
+    name: &str,
+) -> (Option<T>, bool) {
+    match result {
+        Ok(v) => (v, false),
+        Err(err) => {
+            tracing::warn!("[player] couldn't look {name} up on {service}: {err}");
+            (None, true)
+        }
     }
 }
 
