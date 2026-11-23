@@ -7,10 +7,10 @@
 
 use crate::home;
 use crate::logging::LogFile;
-use osrs_planner::{ServerHandle, StartOptions};
+use osrs_planner::{DesktopActions, ServerHandle, StartOptions};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// How long quitting (or restarting) waits for the server to stop, at most.
@@ -32,6 +32,8 @@ pub struct Backend {
     running: Mutex<Option<Running>>,
     /// Set while a stop is under way, so the watcher doesn't take it for a crash.
     stopping: Mutex<bool>,
+    /// What the planner's Settings dialog can ask the app to do (#100), set once the app is up.
+    desktop: OnceLock<Arc<dyn DesktopActions>>,
 }
 
 impl Backend {
@@ -42,7 +44,13 @@ impl Backend {
             log,
             running: Mutex::new(None),
             stopping: Mutex::new(false),
+            desktop: OnceLock::new(),
         }
+    }
+
+    /// Hands the server the app's own actions; every start after this passes them on.
+    pub fn set_desktop(&self, actions: Arc<dyn DesktopActions>) {
+        let _ = self.desktop.set(actions);
     }
 
     pub fn home(&self) -> &Path {
@@ -89,6 +97,7 @@ impl Backend {
             config,
             env_file: env_file.path,
             dist: osrs_planner::dist_dir(),
+            desktop: self.desktop.get().cloned(),
         }));
         match started {
             Ok(server) => {

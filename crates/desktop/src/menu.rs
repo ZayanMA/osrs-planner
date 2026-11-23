@@ -1,8 +1,11 @@
-//! The menu bar (main.cjs's `buildMenu`): File (Quit) or the macOS app menu, Settings, Edit,
-//! View, Window and Help, as Electron's standard roles gave them.
+//! The menu bar (main.cjs's `buildMenu`): the macOS app menu, Settings, Edit, View, Window and
+//! Help, as Electron's standard roles gave them. Only macOS shows it, in the system menu bar;
+//! Windows and Linux have none since #100, and its Settings items reach the app through
+//! [`Actions`] from the planner's own Settings dialog instead.
 //!
-//! GTK has no built-in undo/redo, minimize, maximize, close, full-screen or quit items, so those
-//! are the app's own items there; zoom, reload and developer tools are the app's own everywhere.
+//! The non-macOS branches (File → Quit, and GTK's own undo/redo, minimize, maximize, close,
+//! full-screen and quit items, since GTK has no built-in ones) are kept for if a platform's menu
+//! bar comes back; zoom, reload and developer tools are the app's own everywhere.
 
 use crate::backend::Backend;
 use crate::window::{self, MAIN};
@@ -188,8 +191,23 @@ fn target(app: &AppHandle) -> Option<tauri::WebviewWindow> {
 }
 
 pub fn handle(app: &AppHandle, event: MenuEvent) {
+    run(app, event.id().as_ref());
+}
+
+/// The app's actions for the planner's Settings dialog (#100). They have the same ids as the
+/// menu items, and run on the UI thread as menu clicks do.
+pub struct Actions(pub AppHandle);
+
+impl osrs_planner::DesktopActions for Actions {
+    fn run(&self, action: osrs_planner::DesktopAction) {
+        let app = self.0.clone();
+        let _ = self.0.run_on_main_thread(move || run(&app, action.id()));
+    }
+}
+
+/// Carries out a menu item or desktop action by its id.
+fn run(app: &AppHandle, id: &str) {
     let backend = app.state::<Arc<Backend>>().inner().clone();
-    let id = event.id().as_ref();
     match id {
         "quit" => app.exit(0),
         "app-settings" => window::open_settings(app),

@@ -6,6 +6,7 @@
 .settings-heading { margin: 0; font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .settings-row-label { font-size: var(--text-md); font-weight: var(--weight-medium); }
+.settings-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .settings-muted { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
 .settings-error { display: flex; gap: var(--space-1); align-items: flex-start; margin: 0; font-size: var(--text-sm); color: var(--color-danger); }
 .settings-error .icon { margin-top: 3px; }

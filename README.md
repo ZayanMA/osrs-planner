@@ -25,7 +25,7 @@ This app never asks for, sees or stores your Claude login. In Claude Code mode i
 
 Without WikiSync, the planner still has your levels but asks you about quests instead of guessing.
 
-Quest State Exporter writes each quest's state to `~/.runelite/quest-state-exporter/<name>.json` (`%USERPROFILE%.runelite...` on Windows) whenever a quest changes in game, with no network access. When that file exists, the planner uses it or WikiSync, whichever is newer, and the account panel's quest list follows along live while you play. Set `RUNELITE_DIR` (in the desktop app's **Settings → App settings**, or `.env`) if RuneLite's folder is somewhere else.
+Quest State Exporter writes each quest's state to `~/.runelite/quest-state-exporter/<name>.json` (`%USERPROFILE%.runelite...` on Windows) whenever a quest changes in game, with no network access. When that file exists, the planner uses it or WikiSync, whichever is newer, and the account panel's quest list follows along live while you play. Set `RUNELITE_DIR` (in the desktop app's **Settings → Desktop app → App settings**, or `.env`) if RuneLite's folder is somewhere else.
 
 ## Download
 
@@ -39,9 +39,9 @@ The desktop app needs nothing else installed: no Node.js, Git or terminal. Get t
 | Linux (x64) | `OSRS-Planner-<version>-linux-x86_64.AppImage` | Make it executable (`chmod +x`, or the file's Properties) and run it. It bundles WebKitGTK, so it doesn't need anything installed first. |
 | Debian / Ubuntu (x64) | `OSRS-Planner-<version>-linux-amd64.deb` | `sudo apt install ./OSRS-Planner-<version>-linux-amd64.deb`. Needs `libwebkit2gtk-4.1-0` (apt pulls it in as a dependency). |
 
-The app (built with [Tauri](https://tauri.app)) starts the planner's server and opens it in its own window using the system's webview, so it's a single-digit-MB download rather than bundling a whole browser; closing the window stops the server. Use **Settings → Open in browser** if you'd rather use a browser tab while the app is open.
+The app (built with [Tauri](https://tauri.app)) starts the planner's server and opens it in its own window using the system's webview, so it's a single-digit-MB download rather than bundling a whole browser; closing the window stops the server. Use **Open in browser** (in **Settings → Desktop app**) if you'd rather use a browser tab while the app is open.
 
-**Settings** (provider, `ANTHROPIC_API_KEY`, Ollama, `PORT`, `RUNELITE_DIR`) are under **Settings → App settings** in the menu bar. Saving restarts the server. They're stored in `config.env`, which takes the same settings as `.env` below, in the app's data folder:
+**Settings** (provider, `ANTHROPIC_API_KEY`, Ollama, `PORT`, `RUNELITE_DIR`) are under **App settings**, in the **Desktop app** section of the planner's Settings (the cog at the bottom of the sidebar, or Ctrl+,; on macOS also **Settings → App settings** in the menu bar). Saving restarts the server. They're stored in `config.env`, which takes the same settings as `.env` below, in the app's data folder:
 
 | OS | Data folder |
 |---|---|
@@ -49,7 +49,7 @@ The app (built with [Tauri](https://tauri.app)) starts the planner's server and 
 | macOS | `~/Library/Application Support/OSRS Planner` |
 | Linux | `~/.config/OSRS Planner` |
 
-That folder also holds `data/` (chats, plans, model choices and the local wiki copy, the same as the repo's `data/` when running from source) and `logs/backend.log`. **Settings → Open data folder** opens it. Updating or uninstalling the app leaves it alone, so delete it yourself to remove everything — this is also the same folder and layout an older, Electron-based version of the app used, so updating over one of those keeps your chats, plans, tracked quests and wiki copy.
+That folder also holds `data/` (chats, plans, model choices and the local wiki copy, the same as the repo's `data/` when running from source) and `logs/backend.log`. **Open data folder**, in the same section, opens it. Updating or uninstalling the app leaves it alone, so delete it yourself to remove everything — this is also the same folder and layout an older, Electron-based version of the app used, so updating over one of those keeps your chats, plans, tracked quests and wiki copy.
 
 Claude Code mode works the same as below: install your own `claude` first and log in once with `claude` → `/login`. The app doesn't bundle Claude Code.
 
@@ -235,7 +235,7 @@ Packages are much smaller than the old Electron ones: no bundled Node, Electron 
 
 **`Couldn't listen on 127.0.0.1:4100: listen EADDRINUSE`.** Something else is using the port, possibly another copy of the app. Stop it, or set another port in `.env`, e.g. `PORT=4101`, and open that port instead. For `npm run dev:frontend`, also change the `/api` proxy target in `frontend/vite.config.ts`.
 
-**The desktop app says the server couldn't start.** The message shows the reason, and `logs/backend.log` in the app's data folder has the rest. The usual cause is the port being taken, for example by a copy of the planner started with `npm start`: stop that, or pick another port in **Settings → App settings**.
+**The desktop app says the server couldn't start.** The message shows the reason, and `logs/backend.log` in the app's data folder has the rest. The usual cause is the port being taken, for example by a copy of the planner started with `npm start`: stop that, or pick another port with the dialog's **App settings** button.
 
 **Settings in `.env` are ignored.** The server reads `.env` from the folder it's started in. Start it with `npm start` (or `cargo run --release -p osrs-planner`) from the repo root, not with the binary under `target/release/` directly from elsewhere.
 

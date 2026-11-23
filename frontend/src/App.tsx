@@ -9,6 +9,7 @@ import PlayerPanel from "./PlayerPanel";
 import QuestGuideView from "./quest/QuestGuideView";
 import { QuestTrackingProvider } from "./quest/tracking";
 import SettingsDialog from "./SettingsDialog";
+import { useDesktopActions, useDesktopShortcuts } from "./desktop";
 import Sidebar from "./Sidebar";
 import { Button, Icon, IconButton, Select } from "./ui";
 import { describeOutOfDate, FIRST_DOWNLOAD, SyncIndicator, useWikiStatus, wikiMissing, wikiNeedsSync } from "./WikiSync";
@@ -54,6 +55,7 @@ const questFromHash = (): { quest: string | null } | null => {
 
 export default function App() {
   const prefs = loadPrefs();
+  useDesktopShortcuts(useDesktopActions());
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [provider, setProvider] = useState<ProviderId | undefined>(prefs.provider);
   const [nameInput, setNameInput] = useState(prefs.username ?? "");

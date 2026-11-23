@@ -91,6 +91,7 @@ fn app(dir: &std::path::Path, fake: Arc<Fake>) -> (axum::Router, AppState) {
         config,
         settings,
         osrs,
+        desktop: None,
     };
     (
         axum::Router::new()

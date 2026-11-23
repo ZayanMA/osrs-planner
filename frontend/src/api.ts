@@ -329,7 +329,13 @@ const qs = (params: Record<string, string | number>) => new URLSearchParams(Obje
 /** A player's quest tracking url. */
 const quests = (username: string, rest?: string) => `/api/quests/${encodeURIComponent(username)}${rest ? `/${rest}` : ""}`;
 
+/** What the desktop app can do outside the page (#100): its App settings window, and files and folders on this computer. */
+export type DesktopAction = "app-settings" | "open-settings-file" | "open-data-folder" | "open-log" | "open-in-browser";
+
 export const api = {
+  /** The desktop app's actions, or null when the planner isn't running inside it (run from source, or in a browser). */
+  desktop: () => request<{ actions: DesktopAction[] }>("/api/desktop").then((d) => d.actions, () => null),
+  desktopAction: (action: DesktopAction) => request<void>(`/api/desktop/${action}`, json("POST", {})),
   providers: () => request<{ default: ProviderId; providers: ProviderInfo[] }>("/api/providers"),
   settings: () => request<Settings>("/api/settings"),
   updateSettings: (patch: Partial<SavedSettings>) => request<Settings>("/api/settings", json("PATCH", patch)),
