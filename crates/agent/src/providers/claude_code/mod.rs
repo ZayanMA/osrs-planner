@@ -45,7 +45,8 @@ const CLIENT_APP: &str = "osrs-planner/0.1.0";
 /// The SDK keeps this much of the child's stderr for error messages (`MAX_STDERR_TAIL`).
 const STDERR_TAIL_CHARS: usize = 2048;
 
-const NOT_LOGGED_IN: &str = "Claude Code isn't logged in on this machine. Run `claude` in a terminal, use /login, then try again.";
+/// Shown as plain text (not markdown) in the chat, so no backticks.
+const NOT_LOGGED_IN: &str = "You're signed out of Claude Code on this computer. To sign back in, open a terminal, run claude, type /login and follow the steps. Then send your message again.";
 
 fn transcript(history: &[ChatTurn]) -> String {
     let last = &history[history.len() - 1];
@@ -129,11 +130,14 @@ fn cli_args(model: &str, session: Option<&str>, tool_names: &[String]) -> Vec<St
     args
 }
 
-/// The `/not logged in|\/login/i` check: Claude Code's "Not logged in · Please run /login" (and
-/// the like) gets one clear message for the player.
+/// Login failures get one clear message for the player: "Not logged in · Please run /login" when
+/// there's no login, "Failed to authenticate: OAuth session expired ..." when it has run out.
 fn rewrite_login_error(message: String) -> String {
     let lower = message.to_lowercase();
-    if lower.contains("not logged in") || lower.contains("/login") {
+    if lower.contains("not logged in")
+        || lower.contains("/login")
+        || lower.contains("failed to authenticate")
+    {
         NOT_LOGGED_IN.to_string()
     } else {
         message
@@ -379,6 +383,7 @@ impl ClaudeCodeProvider {
         type ToolCall<'a> = Pin<Box<dyn Future<Output = (String, Value, ToolResult)> + Send + 'a>>;
         let mut calls: FuturesUnordered<ToolCall<'_>> = FuturesUnordered::new();
 
+        let mut auth_failed = false;
         let outcome: Result<ChatResult> = loop {
             let line = tokio::select! {
                 line = lines.next_line() => line,
@@ -496,6 +501,17 @@ impl ClaudeCodeProvider {
                             delta: text.to_string(),
                         });
                     }
+                }
+                // Claude Code flags a login failure on the synthetic message it sends before the
+                // error result, whatever the result's wording.
+                Some("assistant")
+                    if message.get("error").and_then(Value::as_str)
+                        == Some("authentication_failed") =>
+                {
+                    auth_failed = true;
+                }
+                Some("result") if auth_failed => {
+                    break Err(ProviderError::msg(NOT_LOGGED_IN));
                 }
                 Some("result") => break read_result(&message, std::mem::take(&mut steps)),
                 // `system`, `assistant`, `user`, `keep_alive`, `control_cancel_request`, ...
@@ -762,6 +778,12 @@ mod tests {
             NOT_LOGGED_IN
         );
         assert_eq!(rewrite_login_error("NOT LOGGED IN".into()), NOT_LOGGED_IN);
+        assert_eq!(
+            rewrite_login_error(
+                "Failed to authenticate: OAuth session expired and could not be refreshed".into()
+            ),
+            NOT_LOGGED_IN
+        );
         assert_eq!(rewrite_login_error("rate limited".into()), "rate limited");
     }
 

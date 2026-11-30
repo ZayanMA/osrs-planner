@@ -25,6 +25,7 @@ use std::sync::Arc;
 
 const CLIENT_APP: &str = "osrs-planner/0.1.0";
 const SCRIPT_FILE: &str = "fake-claude.json";
+const NOT_LOGGED_IN: &str = "You're signed out of Claude Code on this computer. To sign back in, open a terminal, run claude, type /login and follow the steps. Then send your message again.";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -74,6 +75,10 @@ fn main() {
             Box::pin(failure_after_output_is_not_retried())
         }),
         ("not_logged_in_error", || Box::pin(not_logged_in_error())),
+        ("expired_login_error", || Box::pin(expired_login_error())),
+        ("authentication_failed_error", || {
+            Box::pin(authentication_failed_error())
+        }),
         ("is_error_result", || Box::pin(is_error_result())),
         ("non_success_subtype", || Box::pin(non_success_subtype())),
         ("forget_session_deletes_files", || {
@@ -565,10 +570,28 @@ async fn not_logged_in_error() {
     let env = setup();
     env.script("2.1.310", json!([["handshake", "not_logged_in"]]));
     let (result, _) = chat(&env, &[user("Hi")], None).await;
-    assert_eq!(
-        result.unwrap_err().to_string(),
-        "Claude Code isn't logged in on this machine. Run `claude` in a terminal, use /login, then try again."
+    assert_eq!(result.unwrap_err().to_string(), NOT_LOGGED_IN);
+}
+
+async fn expired_login_error() {
+    let env = setup();
+    env.script(
+        "2.1.332",
+        json!([["handshake", { "auth_failed": "Failed to authenticate: OAuth session expired and could not be refreshed" }]]),
     );
+    let (result, _) = chat(&env, &[user("Hi")], None).await;
+    assert_eq!(result.unwrap_err().to_string(), NOT_LOGGED_IN);
+}
+
+/// Whatever Claude Code's wording, the `authentication_failed` flag is what counts.
+async fn authentication_failed_error() {
+    let env = setup();
+    env.script(
+        "2.1.332",
+        json!([["handshake", { "auth_failed": "Something new went wrong signing in" }]]),
+    );
+    let (result, _) = chat(&env, &[user("Hi")], None).await;
+    assert_eq!(result.unwrap_err().to_string(), NOT_LOGGED_IN);
 }
 
 async fn is_error_result() {
@@ -854,7 +877,7 @@ mod fake {
                 match name {
                     "handshake" => self.handshake(),
                     "resume_missing" => self.resume_missing(),
-                    "not_logged_in" => self.not_logged_in(),
+                    "not_logged_in" => self.auth_failed("Not logged in · Please run /login"),
                     "wait_eof" => while self.read().is_some() {},
                     other => panic!("unknown fake step {other}"),
                 }
@@ -862,6 +885,7 @@ mod fake {
             }
             let (kind, arg) = step.as_object().unwrap().iter().next().unwrap();
             match kind.as_str() {
+                "auth_failed" => self.auth_failed(arg.as_str().unwrap()),
                 "text_turn" => {
                     let id = self.message_start();
                     self.stream_event(json!({
@@ -1019,13 +1043,15 @@ mod fake {
 
         /// Recorded run with no login: a synthetic assistant message, then a "success" result
         /// flagged `is_error`, exit code 1.
-        fn not_logged_in(&mut self) {
+        /// Claude Code's login failure: a synthetic assistant message flagged
+        /// `authentication_failed`, then an error result with the same text, then exit 1.
+        fn auth_failed(&mut self, text: &str) {
             self.out(json!({
                 "type": "assistant",
                 "message": {
                     "id": "c5a480db-3e01-4d7b-b626-6426e5de7e5e", "model": "<synthetic>",
                     "role": "assistant", "stop_reason": "stop_sequence", "type": "message",
-                    "content": [{ "type": "text", "text": "Not logged in · Please run /login" }],
+                    "content": [{ "type": "text", "text": text }],
                 },
                 "parent_tool_use_id": null,
                 "session_id": self.session,
@@ -1040,7 +1066,7 @@ mod fake {
                 "duration_ms": 66,
                 "duration_api_ms": 0,
                 "num_turns": 1,
-                "result": "Not logged in · Please run /login",
+                "result": text,
                 "stop_reason": "stop_sequence",
                 "session_id": self.session,
                 "total_cost_usd": 0,
