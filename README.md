@@ -2,6 +2,7 @@
 
 [![Rust](https://github.com/ZayanMA/osrs-planner/actions/workflows/rust.yml/badge.svg)](https://github.com/ZayanMA/osrs-planner/actions/workflows/rust.yml)
 [![Latest release](https://img.shields.io/github/v/release/ZayanMA/osrs-planner)](https://github.com/ZayanMA/osrs-planner/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A self-hosted AI planner for Old School RuneScape. It reads your real account (skills, quests, diaries) and the OSRS Wiki, then recommends money makers, quests and goals you can actually do, with the catches spelled out up front.
 
@@ -164,6 +165,6 @@ See [docs/development.md](docs/development.md) for the project layout, building 
 
 The server only listens on `127.0.0.1`. Don't expose it to a network without adding your own authentication: anyone who can reach it can spend your Claude usage or API credit.
 
-## Attribution
+## License
 
-Wiki content comes from the [Old School RuneScape Wiki](https://oldschool.runescape.wiki) under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/), so keep your local copy for your own use. Old School RuneScape is a trademark of Jagex Ltd; this project isn't affiliated with Jagex.
+The code is [MIT](LICENSE) licensed. Wiki content comes from the [Old School RuneScape Wiki](https://oldschool.runescape.wiki) under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/), so keep your local copy for your own use.

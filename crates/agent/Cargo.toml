@@ -2,6 +2,7 @@
 name = "planner-agent"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 planner-core = { path = "../core" }

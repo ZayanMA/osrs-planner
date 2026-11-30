@@ -2,6 +2,7 @@
 name = "planner-osrs"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 indexmap = { version = "2", features = ["serde"] }
