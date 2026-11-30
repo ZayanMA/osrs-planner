@@ -96,6 +96,7 @@ pub fn questions() -> Vec<Question> {
             facts: vec![
                 "Suggests specific money making methods with an estimated profit per hour",
                 "Only suggests methods the player meets the requirements for, or says what's missing",
+                "Says how much effort or risk (such as the Wilderness) the suggested methods involve",
             ],
             ..Default::default()
         },
