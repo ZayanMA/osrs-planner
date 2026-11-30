@@ -6,10 +6,7 @@
 
 A self-hosted AI planner for Old School RuneScape. It reads your real account (skills, quests, diaries) and the OSRS Wiki, then recommends money makers, quests and goals you can actually do, with the catches spelled out up front.
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/ui-baseline/desktop-04-chat-answer-table-light.png">
-  <img alt="The planner answering which quests to do next, with the account's skills panel beside the chat" src="docs/ui-baseline/desktop-04-chat-answer-table-dark.png">
-</picture>
+![A plan to unlock Vorkath, with steps checked against the account's levels and quests shown alongside](docs/screenshot.png)
 
 ## Features
 
