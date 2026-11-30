@@ -2,6 +2,7 @@
 name = "osrs-planner"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 # The server as a library (`start` → `ServerHandle`), which the binary and the desktop app
 # (crates/desktop) both run.
