@@ -1,23 +1,10 @@
-# Checks the Rust port (crates/) the same way on Linux, macOS and Windows. Only runs when it or
-# the workspace manifests change, so it stays out of the TS/frontend CI. release.yml packages
-# the desktop app (crates/desktop).
+# Checks the Rust port (crates/) the same way on Linux, macOS and Windows. Runs only by hand, from
+# the Actions tab or `gh workflow run rust.yml --ref <branch>`, not on pushes or pull requests.
+# release.yml packages the desktop app (crates/desktop).
 name: Rust
 
 on:
-  push:
-    paths:
-      - "crates/**"
-      - ".env.example"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/rust.yml"
-  pull_request:
-    paths:
-      - "crates/**"
-      - ".env.example"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/rust.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
