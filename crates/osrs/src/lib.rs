@@ -13,6 +13,7 @@ pub mod prices;
 pub mod questexport;
 pub mod wiki;
 pub mod wiki_api;
+pub mod world_map;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -63,6 +64,7 @@ pub struct OsrsContext {
     wiki_search_cache: TtlCache<String, Vec<wiki::SearchResult>>,
     wiki_page_cache: TtlCache<(String, Option<u32>), wiki::WikiPage>,
     money_makers_cache: TtlCache<(), Arc<Vec<money_makers::MoneyMaker>>>,
+    world_map_cache: TtlCache<(), world_map::WorldMapTiles>,
 }
 
 const MINUTE: Duration = http::MINUTE;
@@ -92,6 +94,7 @@ impl OsrsContext {
             wiki_search_cache: TtlCache::new(HOUR),
             wiki_page_cache: TtlCache::new(HOUR),
             money_makers_cache: TtlCache::new(6 * HOUR),
+            world_map_cache: TtlCache::new(6 * HOUR),
         }
     }
 

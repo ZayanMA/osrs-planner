@@ -222,7 +222,8 @@
   font-size: var(--text-md);
   text-decoration: none;
 }
-a.qg-chip:hover { background: var(--color-surface-3); }
+button.qg-chip { border: 0; font: inherit; font-size: var(--text-md); font-weight: var(--weight-regular); cursor: pointer; }
+a.qg-chip:hover, button.qg-chip:hover { background: var(--color-surface-3); }
 .qg-chip .icon { color: var(--color-text-muted); flex-shrink: 0; }
 .qg-chip .qg-chip-icon { color: var(--color-accent); }
 .qg-chip-link { display: inline-flex; align-items: center; gap: 2px; color: var(--color-link); }
@@ -380,7 +381,7 @@ a.qg-chip:hover { background: var(--color-surface-3); }
 .qg-bring-stages dt { font-weight: var(--weight-semibold); }
 .qg-bring-stages dd { margin: 0; color: var(--color-text-muted); }
 .qg-start { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); font-size: var(--text-md); color: var(--color-text-muted); }
-.qg-start a { display: inline-flex; align-items: center; gap: 2px; color: var(--color-link); }
+.qg-start a, .qg-start .link-button { display: inline-flex; align-items: center; gap: 2px; color: var(--color-link); }
 
 /* On a phone: a bar to jump between the step, the list and what to bring. */
 .qg-phone-nav { display: none; }
