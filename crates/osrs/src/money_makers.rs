@@ -27,10 +27,20 @@ struct GuideJson {
     recurrence: Option<String>,
 }
 
+/// The wiki writes `value` and `qty` as a number or a numeric string ("0.16666666666667").
 #[derive(Debug, Clone, Deserialize)]
 struct GuideInput {
-    value: f64,
-    qty: f64,
+    #[serde(default)]
+    value: serde_json::Value,
+    #[serde(default)]
+    qty: serde_json::Value,
+}
+
+impl GuideInput {
+    /// What the input costs per guide unit, or 0 when either part isn't a number.
+    fn cost(&self) -> f64 {
+        value_as_f64(&self.value).unwrap_or(0.0) * value_as_f64(&self.qty).unwrap_or(0.0)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -349,7 +359,7 @@ impl crate::OsrsContext {
                         let has_inputs = ["input", "input_perhour", "input_perkill"]
                             .iter()
                             .any(|k| j.prices.get(*k).map(positive).unwrap_or(false))
-                            || j.inputs.iter().any(|i| i.value * i.qty > 0.0);
+                            || j.inputs.iter().any(|i| i.cost() > 0.0);
                         let run_minutes = if recurring {
                             j.time.as_ref().and_then(value_as_f64).filter(|n| *n > 0.0)
                         } else {
@@ -484,6 +494,22 @@ pub fn missing_for(m: &MoneyMaker, player: &Player) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn guide_inputs_accept_numeric_strings() {
+        let j: GuideJson = serde_json::from_str(
+            r#"{"activity":"a","category":"c","members":true,"inputs":[
+                {"name":"Amulet of glory","value":10912,"qty":"0.16666666666667"},
+                {"name":"Zulrah's scales","value":"446","qty":"4.35"},
+                {"name":"Nothing","value":"","qty":1}
+            ]}"#,
+        )
+        .unwrap();
+        let costs: Vec<f64> = j.inputs.iter().map(GuideInput::cost).collect();
+        assert!((costs[0] - 10912.0 / 6.0).abs() < 0.01);
+        assert!((costs[1] - 446.0 * 4.35).abs() < 0.01);
+        assert_eq!(costs[2], 0.0);
+    }
 
     #[test]
     fn plain_strips_skill_spans_tags_and_links() {
