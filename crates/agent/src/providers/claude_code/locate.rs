@@ -15,6 +15,17 @@ use std::time::Duration;
 ///
 /// The Agent SDK the TS backend used (0.3.296) bundled 2.1.296, so this is a little older than
 /// what the TS version ran.
+/// Stops Windows opening a console window for `claude`. The desktop app is a GUI process, so
+/// any console program it starts gets a fresh console unless told not to — one per chat turn.
+pub(super) fn hide_console(cmd: &mut tokio::process::Command) -> &mut tokio::process::Command {
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 pub const MIN_VERSION: Version = Version(2, 1, 281);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -161,7 +172,8 @@ pub async fn read_version(
     cwd: Option<&Path>,
 ) -> Result<Version, String> {
     let mut cmd = tokio::process::Command::new(exe);
-    cmd.arg("--version")
+    hide_console(&mut cmd)
+        .arg("--version")
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
         .stdin(std::process::Stdio::null())
