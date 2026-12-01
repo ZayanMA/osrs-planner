@@ -21,6 +21,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/settings", get(get_settings).patch(patch_settings))
         .route("/wiki", get(get_wiki))
         .route("/wiki/sync", post(post_wiki_sync))
+        .route("/world-map", get(get_world_map))
         .route("/player/{username}", get(get_player))
         .route(
             "/player/{username}/quests/live",
@@ -32,6 +33,18 @@ pub fn api_router() -> Router<AppState> {
         .fallback(api_fallback)
         // Express answers a known path with the wrong method the same as an unknown path.
         .method_not_allowed_fallback(api_fallback)
+}
+
+/// Where the wiki's world map tiles are, for the in-app map; 502 when the wiki can't be asked.
+async fn get_world_map(State(state): State<AppState>) -> Response {
+    match state.osrs.world_map_tiles().await {
+        Ok(tiles) => Json(tiles).into_response(),
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
 }
 
 /// `{ ...settings, options: MODEL_OPTIONS }`, field order matching the TS object spread

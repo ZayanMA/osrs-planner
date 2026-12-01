@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
 import { api, type ChatTarget, type Player, type ProviderId, type QuestGuide, type QuestPrices, type QuestDetails, type QuestRequirement, type QuestStage, type QuestStep, type TrackingOverview } from "../api";
 import { Markdown } from "../chat/Markdown";
 import "../plan/plan.css";
 import { Button, Card, Collapsible, Icon, Input, ProgressBar, Tag, cx, formatGp, useToast } from "../ui";
 import { groupLabel, levelsPlanPrompt, loose, plainText, STATUS_TAG, statusOf, wikiLink } from "./model";
-import { detailsItems, fairyCodes, splitDetails, stepWhere, waitMinutes } from "./steps";
+import { detailsItems, fairyCodes, placeKey, questMapPoints, splitDetails, stepWhere, waitMinutes } from "./steps";
 import "./quest.css";
 import { DockedChat } from "./DockedChat";
 import TrackedQuests from "./TrackedQuests";
 import { useTracking, type TrackingActions } from "./tracking";
 import { WikiMissingNote } from "../WikiSync";
+
+// Leaflet and the map load when a map is first opened.
+const QuestMap = lazy(() => import("./QuestMap"));
 
 interface Props {
   /** The quest whose guide is open (#quest/<name>); null for the landing page with the tracked quests (#quest). */
@@ -113,9 +116,6 @@ export default function QuestGuideView({ quest, player, onOpenAccount, onOpenQue
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 const floor = (plane: number) => (plane === 0 ? "ground floor" : `${ordinal(plane)} floor (UK)`);
 
-/** The wiki's interactive map at a point: zoom/plane/map/x/y. */
-const mapLink = (l: NonNullable<QuestStep["location"]>) => `https://maps.runescape.wiki/osrs/#3/${l.plane}/${l.mapId ?? 0}/${l.x}/${l.y}`;
-
 
 interface GuideProps {
   quest: string;
@@ -144,6 +144,8 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
   const [pick, setPick] = useState("");
   // A step picked from the list to look at; the Now card shows the first unticked step otherwise.
   const [viewing, setViewing] = useState<string | null>(null);
+  // The quest's map, when open: centred on a place by its key, or on every place with null.
+  const [mapFocus, setMapFocus] = useState<string | null | undefined>(undefined);
   const nowRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -185,6 +187,7 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
 
   const steps = useMemo(() => guide?.stages.flatMap((s) => s.steps) ?? [], [guide]);
   const current = steps.find((s) => !s.done) ?? null;
+  const mapPoints = useMemo(() => questMapPoints(steps, current, guide?.questDetails?.start), [steps, current, guide]);
   const done = steps.filter((s) => s.done).length;
   const status = guide ? statusOf(player, guide.quest) : null;
   const tracked = guide ? overview?.quests.find((q) => loose(q.quest) === loose(guide.quest)) : undefined;
@@ -285,7 +288,7 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
               <span className="qg-label">Start</span>
               <span>{guide.questDetails.start.text}</span>
               {guide.questDetails.start.map && (
-                <a href={mapLink({ title: "", ...guide.questDetails.start.map })} target="_blank" rel="noopener noreferrer">Map<Icon name="external" size={11} /></a>
+                <button type="button" className="link-button" onClick={() => setMapFocus("start")}><Icon name="map" size={12} />Map</button>
               )}
             </p>
           )}
@@ -299,6 +302,7 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
           <div className="qg-actions">
             {username && !tracked && <Button size="sm" variant="primary" icon="listChecks" onClick={() => actions.track(guide.quest)}>Track this quest</Button>}
             {username && <Button size="sm" icon="chat" onClick={() => onAsk(guide.quest)}>{current ? "Ask about this step" : "Ask about this quest"}</Button>}
+            {mapPoints.length > 0 && <Button size="sm" icon="map" onClick={() => setMapFocus(null)}>Map</Button>}
             <a className="qg-wiki" href={guide.url} target="_blank" rel="noopener noreferrer">Wiki guide<Icon name="external" size={12} /></a>
             {tracked && <Button size="sm" variant="ghost" onClick={() => actions.untrack(guide.quest)}>Stop tracking</Button>}
           </div>
@@ -349,6 +353,7 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
                 setViewing(null);
               }}
               onReturn={() => setViewing(null)}
+              onMap={(key) => setMapFocus(key)}
             />
           ) : (
             <Card as="section" className="qg-finished">
@@ -406,6 +411,12 @@ function Guide({ quest, player, overview, questNames, actions, onTicked, onOpenA
         {picker}
       </Card>
 
+      {mapFocus !== undefined && (
+        <Suspense fallback={null}>
+          <QuestMap open quest={guide.quest} points={mapPoints} focus={mapFocus} onClose={() => setMapFocus(undefined)} onView={view} />
+        </Suspense>
+      )}
+
       <nav className="qg-phone-nav" aria-label="Guide sections">
         <button type="button" onClick={() => document.getElementById("qg-now")?.scrollIntoView({ behavior: "smooth" })}>Now</button>
         <button type="button" onClick={() => document.getElementById("qg-all")?.scrollIntoView({ behavior: "smooth" })}>All steps</button>
@@ -446,11 +457,13 @@ interface NowCardProps {
   onUntick: () => void;
   onBack: () => void;
   onReturn: () => void;
+  /** Opens the quest's map on a place, by its key. */
+  onMap: (key: string) => void;
   ref?: Ref<HTMLElement>;
 }
 
 /** The step to do now, in full: where, who, what to say, how long to wait and what to watch out for. */
-function NowCard({ quest, step, stage, total, isCurrent, wikiItems, canBack, onDone, onUntick, onBack, onReturn, ref }: NowCardProps) {
+function NowCard({ quest, step, stage, total, isCurrent, wikiItems, canBack, onDone, onUntick, onBack, onReturn, onMap, ref }: NowCardProps) {
   const loc = step.location;
   const codes = fairyCodes(step.text);
   const wait = waitMinutes(step.text);
@@ -470,11 +483,11 @@ function NowCard({ quest, step, stage, total, isCurrent, wikiItems, canBack, onD
       {(loc || step.npcs.length > 0 || codes.length > 0 || step.items.length > 0) && (
         <div className="qg-chips">
           {loc && (
-            <a className="qg-chip" href={mapLink(loc)} target="_blank" rel="noopener noreferrer" title={`${loc.x}, ${loc.y}${loc.plane ? `, ${floor(loc.plane)}` : ""}: open on the wiki's world map`}>
+            <button type="button" className="qg-chip" onClick={() => onMap(placeKey(loc))} title={`${loc.x}, ${loc.y}${loc.plane ? `, ${floor(loc.plane)}` : ""}: show it on the map`}>
               <Icon name="map" size={14} className="qg-chip-icon" />
               {loc.title}{loc.plane ? ` · ${floor(loc.plane)}` : ""}
-              <span className="qg-chip-link">Map<Icon name="external" size={11} /></span>
-            </a>
+              <span className="qg-chip-link">Map</span>
+            </button>
           )}
           {step.npcs.filter((n) => n !== loc?.title).map((n) => (
             <a key={n} className="qg-chip" href={wikiLink(n)} target="_blank" rel="noopener noreferrer"><Icon name="user" size={14} />{n}</a>

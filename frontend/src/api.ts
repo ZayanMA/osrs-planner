@@ -340,6 +340,8 @@ export const api = {
   settings: () => request<Settings>("/api/settings"),
   updateSettings: (patch: Partial<SavedSettings>) => request<Settings>("/api/settings", json("PATCH", patch)),
   player: (name: string) => request<Player>(`/api/player/${encodeURIComponent(name)}`),
+  /** Where the wiki's world map tiles are this week, for the in-app map. */
+  worldMap: () => request<{ tiles: string }>("/api/world-map"),
   /** Calls onUpdate each time the account's Quest State Exporter file changes; returns a function that stops listening. */
   liveQuests: (name: string, onUpdate: (exp: QuestExport) => void) => {
     const source = new EventSource(`/api/player/${encodeURIComponent(name)}/quests/live`);

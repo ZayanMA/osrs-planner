@@ -47,6 +47,16 @@ fn is_app_page(url: &Url) -> bool {
     url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
 }
 
+/// Turns a click on a `target="_blank"` web link into a plain navigation, which `on_navigation`
+/// sends to the user's browser, rather than leaving it to the webview's new-window path (which
+/// WebKitGTK's popup blocker can drop before `on_new_window` hears of it).
+const BLANK_LINKS: &str = r#"document.addEventListener("click", (e) => {
+  const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+  if (!a || e.defaultPrevented || e.button !== 0 || a.target !== "_blank" || !/^(https?|mailto):/.test(a.href)) return;
+  e.preventDefault();
+  location.href = a.href;
+});"#;
+
 /// Opens a link in the user's browser (only web and mail links).
 pub fn open_external(app: &AppHandle, url: &str) {
     if (url.starts_with("http:") || url.starts_with("https:") || url.starts_with("mailto:"))
@@ -71,6 +81,7 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .inner_size(1400.0, 900.0)
         .min_inner_size(800.0, 500.0)
         .visible(false)
+        .initialization_script(BLANK_LINKS)
         // Links to the wiki and elsewhere open in the normal browser, not in the app.
         .on_navigation(move |url| {
             let ours = nav_backend

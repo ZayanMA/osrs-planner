@@ -1,4 +1,6 @@
 import type { QuestStep } from "../api";
+import { plainText } from "./model";
+import type { MapPoint } from "./QuestMap";
 
 /** Fairy ring codes a step names, in order: "air, dlr, djq, ajs" -> ["AIR", "DLR", "DJQ", "AJS"]. Only in a step about fairy rings, since "air" is also a word. */
 export function fairyCodes(text: string): string[] {
@@ -48,4 +50,34 @@ export function detailsItems(details: string): string | null {
     if (on && line.trim()) out.push(line);
   }
   return out.length ? out.join("\n").trim() : null;
+}
+
+/** A place's key on the quest's map: steps at the same square share a pin. */
+export const placeKey = (l: { x: number; y: number; plane: number; mapId?: number }) => `${l.mapId ?? -1}:${l.plane}:${l.x}:${l.y}`;
+
+/** The quest's map pins: one per place its steps happen at, and its start. */
+export function questMapPoints(steps: QuestStep[], current: QuestStep | null, start?: { text: string; map?: { x: number; y: number; plane: number } }): MapPoint[] {
+  const points = new Map<string, MapPoint>();
+  for (const s of steps) {
+    const loc = s.location;
+    if (!loc) continue;
+    const key = placeKey(loc);
+    let p = points.get(key);
+    if (!p) {
+      p = { key, x: loc.x, y: loc.y, plane: loc.plane, mapId: loc.mapId, label: s.id, title: loc.title, state: "done", steps: [] };
+      points.set(key, p);
+    }
+    p.steps.push({ id: s.id, text: plainText(s.text) });
+    if (s === current) p.state = "current";
+    else if (!s.done && p.state === "done") p.state = "todo";
+  }
+  for (const p of points.values()) {
+    // The step to do next there, else the first.
+    const next = steps.find((s) => !s.done && p.steps.some((x) => x.id === s.id));
+    p.label = next?.id ?? p.steps[0].id;
+    if (p.steps.length > 1) p.label += "+";
+  }
+  const list = [...points.values()];
+  if (start?.map) list.unshift({ key: "start", ...start.map, label: "S", title: `Start: ${plainText(start.text)}`, state: "start", steps: [] });
+  return list;
 }

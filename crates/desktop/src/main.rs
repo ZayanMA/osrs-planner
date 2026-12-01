@@ -91,7 +91,14 @@ fn main() {
     }
     let actions_backend = backend.clone();
     let app = builder
-        .plugin(tauri_plugin_opener::init())
+        // Its click script would send target="_blank" links to the plugin over IPC, which the
+        // planner's page (served by the backend, with no capabilities) isn't allowed to call, so
+        // they did nothing. Without it they reach window.rs's on_new_window, which opens them.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .manage(backend)
         .invoke_handler(tauri::generate_handler![

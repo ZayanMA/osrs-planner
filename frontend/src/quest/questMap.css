@@ -1,0 +1,111 @@
+/* The quest's map (QuestMap.tsx): the wiki's world map in a wide dialog, with a pin per place. */
+.dialog.qmap-dialog { width: min(1100px, calc(100vw - 2 * var(--space-4))); }
+.qmap-dialog .dialog-body { gap: var(--space-3); }
+.qmap-dialog .dialog-foot { justify-content: space-between; align-items: center; }
+
+.qmap { position: relative; display: flex; flex-direction: column; gap: var(--space-2); }
+.qmap-canvas {
+  height: min(68dvh, 640px);
+  min-height: 280px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  /* The wiki's map is black off its edges. */
+  background: #000;
+  font: inherit;
+}
+.qmap-status {
+  position: absolute;
+  inset: auto 0 0 0;
+  top: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  color: #e6e6e6;
+  font-size: var(--text-md);
+  pointer-events: none;
+}
+
+.qmap-floors { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.qmap-floors button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-sm);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.qmap-floors button:hover { background: var(--color-surface-2); }
+.qmap-floors button.is-on { border-color: var(--color-accent); background: var(--color-accent-soft); color: var(--color-accent-hover); font-weight: var(--weight-medium); }
+.qmap-floor-count { min-width: 1.4em; padding: 0 4px; border-radius: var(--radius-pill); background: var(--color-surface-3); color: var(--color-text-muted); font-size: var(--text-xs); text-align: center; }
+
+/* A pin: a numbered disc. Its icon box is 28px; the disc fills it. */
+.qmap-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: var(--weight-bold);
+  line-height: 1;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.6);
+  font-variant-numeric: tabular-nums;
+}
+.qmap-pin.is-current { background: var(--color-warn); color: #111; }
+.qmap-pin.is-todo { background: var(--color-accent); }
+.qmap-pin.is-done { background: #6b6b6b; color: #f2f2f2; }
+.qmap-pin.is-start { background: var(--color-ok); color: #fff; }
+.qmap-pin.is-focus { outline: 3px solid var(--color-warn); outline-offset: 2px; transform: scale(1.15); }
+.qmap-pin.is-other-floor { opacity: 0.45; border-style: dashed; }
+.leaflet-marker-icon:focus-visible .qmap-pin { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+
+.qmap-legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--color-text-muted); }
+.qmap-legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
+.qmap-legend .qmap-pin { width: 14px; height: 14px; border-width: 1.5px; box-shadow: none; }
+.qmap-out { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-sm); color: var(--color-link); }
+
+/* Leaflet's popup and controls, in the app's colours. */
+.qmap .leaflet-popup-content-wrapper, .qmap .leaflet-popup-tip { background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-md); }
+.qmap .leaflet-popup-content-wrapper { border-radius: var(--radius-lg); }
+.qmap .leaflet-popup-content { margin: var(--space-3); font-size: var(--text-md); line-height: var(--leading); }
+.qmap .leaflet-container a.leaflet-popup-close-button { color: var(--color-text-muted); }
+.qmap .leaflet-bar a { background: var(--color-surface); color: var(--color-text); border-color: var(--color-border); }
+.qmap .leaflet-bar a:hover { background: var(--color-surface-2); }
+.qmap .leaflet-control-attribution { background: rgb(0 0 0 / 0.55); color: #ddd; }
+.qmap .leaflet-control-attribution a { color: #fff; }
+
+.qmap-popup { display: flex; flex-direction: column; gap: var(--space-2); }
+.qmap-popup ol { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; max-height: 220px; overflow: auto; }
+.qmap-popup ol button, .qmap-popup-floor {
+  display: flex;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.qmap-popup ol button:hover { background: var(--color-surface-2); }
+.qmap-popup ol .num { flex-shrink: 0; min-width: 1.6em; color: var(--color-text-muted); font-family: var(--font-mono); }
+.qmap-popup ol span:last-child { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.qmap-popup-floor { color: var(--color-link); padding-left: 0; }
