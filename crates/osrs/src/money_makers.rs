@@ -158,10 +158,11 @@ fn parse_skills(html: Option<&str>) -> Vec<Requirement> {
         let spans: Vec<regex::Captures> = skill_span_regex().captures_iter(line).collect();
         for (i, m) in spans.iter().enumerate() {
             let level_str = m.get(2).map(|g| g.as_str());
-            let level: Option<i64> = match level_str {
-                Some(s) if !s.is_empty() => s.parse::<i64>().ok(),
-                _ => None,
-            };
+            // Most guides write levels as "80+", so read the leading digits as `parseInt` did.
+            let level: Option<i64> = level_str.and_then(|s| {
+                let digits: String = s.trim().chars().take_while(char::is_ascii_digit).collect();
+                digits.parse::<i64>().ok()
+            });
             let Some(level) = level else { continue };
             let whole = m.get(0).unwrap();
             let after_start = whole.end();
@@ -476,7 +477,13 @@ pub fn missing_for(m: &MoneyMaker, player: &Player) -> Option<String> {
         match &known {
             None => missing.push(format!("{short} (quest progress unknown)")),
             Some(known) => {
-                if known.contains(&name) && !done.as_ref().unwrap().contains(&name) {
+                // Guides use the wiki's short names ("Desert Treasure II") where RuneLite has the
+                // full one ("Desert Treasure II - The Fallen Empire").
+                let subtitled = format!("{name} - ");
+                let has = |set: &HashSet<String>| {
+                    set.contains(&name) || set.iter().any(|q| q.starts_with(&subtitled))
+                };
+                if has(known) && !has(done.as_ref().unwrap()) {
                     missing.push(short);
                 }
             }
@@ -533,6 +540,15 @@ mod tests {
             r#"<span class="scp" data-skill="Hunter" data-level="44">44</span> (91 recommended)"#;
         let reqs = parse_skills(Some(line));
         assert_eq!(reqs[0].level, Some(44));
+        assert!(!reqs[0].optional);
+    }
+
+    #[test]
+    fn parse_skills_reads_levels_written_with_a_plus() {
+        let line = r#"<span class="scp" data-skill="Hunter" data-level="80+">80+ </span>"#;
+        let reqs = parse_skills(Some(line));
+        assert_eq!(reqs.len(), 1);
+        assert_eq!(reqs[0].level, Some(80));
         assert!(!reqs[0].optional);
     }
 
@@ -671,5 +687,31 @@ mod tests {
             missing_for(&m, &player),
             Some("Hunter 57 (has 40), Children of the Sun (quest progress unknown)".to_string())
         );
+
+        // A guide's short quest name matches RuneLite's subtitled one.
+        let m = MoneyMaker {
+            skills: vec![],
+            quests: vec![Requirement {
+                name: "Desert Treasure II".into(),
+                level: None,
+                optional: false,
+            }],
+            ..m
+        };
+        let mut player = Player {
+            quests: Some(crate::player::QuestLists {
+                completed: vec![],
+                in_progress: vec![],
+                not_started: vec!["Desert Treasure II - The Fallen Empire".into()],
+            }),
+            ..player
+        };
+        assert_eq!(
+            missing_for(&m, &player),
+            Some("Desert Treasure II".to_string())
+        );
+        player.quests.as_mut().unwrap().completed =
+            player.quests.as_ref().unwrap().not_started.clone();
+        assert_eq!(missing_for(&m, &player), None);
     }
 }
