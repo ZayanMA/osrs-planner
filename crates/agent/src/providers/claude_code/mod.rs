@@ -312,7 +312,7 @@ impl ClaudeCodeProvider {
         let tool_names: Vec<String> = specs.iter().map(|t| t.name.clone()).collect();
         let model = self.current_model()?;
 
-        let mut child = tokio::process::Command::new(exe)
+        let mut child = locate::hide_console(&mut tokio::process::Command::new(exe))
             .args(cli_args(&model, session, &tool_names))
             .current_dir(&self.session_dir)
             .env_clear()
