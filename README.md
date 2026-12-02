@@ -8,6 +8,12 @@ A self-hosted AI planner for Old School RuneScape. It reads your real account (s
 
 ![A plan to unlock Vorkath, with steps checked against the account's levels and quests shown alongside](docs/screenshot.png)
 
+## Video
+
+[![OSRS Planner - An AI Planner for Old School RuneScape](https://img.youtube.com/vi/b02Cs1XRkCQ/hqdefault.jpg)](https://www.youtube.com/watch?v=b02Cs1XRkCQ&t=312s)
+
+A walkthrough of the app on YouTube.
+
 ## Features
 
 - **Advice that fits your account.** Answers are checked against your levels, quests and diaries, so it tells you what's blocking you rather than guessing.
